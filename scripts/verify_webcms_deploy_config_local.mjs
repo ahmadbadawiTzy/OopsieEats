@@ -59,9 +59,11 @@ check('header: Permissions-Policy (camera/mic/geo/payment off)',
   /microphone=\(\)/.test(headerMap.get('permissions-policy') || '') &&
   /geolocation=\(\)/.test(headerMap.get('permissions-policy') || '') &&
   /payment=\(\)/.test(headerMap.get('permissions-policy') || ''));
-for (const d of ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'"]) {
+for (const d of ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "form-action 'self'"]) {
   check(`CSP contains "${d}"`, csp.includes(d));
 }
+check('CSP restricts base-uri (none or self)', csp.includes("base-uri 'none'") || csp.includes("base-uri 'self'"));
+check('vercel.json installCommand=npm ci', cfg.installCommand === 'npm ci');
 check('CSP connect-src allows Supabase (wss + https)', /connect-src[^;]*supabase\.co/.test(csp));
 check('CSP connect-src allows Firebase/Google', /connect-src[^;]*googleapis\.com/.test(csp));
 check('CSP does NOT contain unsafe-eval', !csp.includes('unsafe-eval'));

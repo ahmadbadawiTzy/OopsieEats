@@ -2,7 +2,7 @@ import { AccountStatus, ArticleStatus, PermissionKey, RbacSubject, UserRole } fr
 
 const ROLE_BASE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
   user: [],
-  staff: ['cms:access', 'foods:read'],
+  staff: ['cms:access', 'dashboard:view', 'foods:read', 'foods:write'],
   content_editor: [
     'cms:access',
     'dashboard:view',

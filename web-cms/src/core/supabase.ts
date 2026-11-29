@@ -9,6 +9,7 @@ export const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
 export const isSupabaseConfigured =
   SUPABASE_URL.trim() !== '' && SUPABASE_ANON_KEY.trim() !== '';
 export const SUPABASE_MEDIA_BUCKET = 'food-history-images';
+export const SUPABASE_PUBLIC_MEDIA_BUCKET = 'cms-public-media';
 export const SIGNED_URL_TTL_SECONDS = 3600; // 1 jam
 
 export const ALLOWED_MEDIA_MIMES = ['image/jpeg', 'image/png', 'image/webp'] as const;
@@ -49,7 +50,7 @@ export function isSafeCmsStoragePath(storagePath: string, expectedOwnerUid?: str
   if (!storagePath || storagePath.includes('..') || storagePath.includes('\\')) {
     return false;
   }
-  const match = storagePath.match(/^cms-media\/([a-zA-Z0-9_-]+)\/[a-zA-Z0-9._-]+$/);
+  const match = storagePath.match(/^(?:cms-media|cms-public-media)\/([a-zA-Z0-9_-]+)\/[a-zA-Z0-9._-]+$/);
   if (!match) {
     return false;
   }
@@ -114,6 +115,34 @@ export async function uploadPrivateMediaToStorage(
   return { storagePath, signedUrl, expiresAt };
 }
 
+export async function uploadPublicCoverToStorage(
+  uid: string,
+  fileName: string,
+  mimeType: string,
+  fileBlob: Blob,
+): Promise<{ storagePath: string; publicUrl: string }> {
+  const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '-');
+  const storagePath = `cms-public-media/${uid}/${Date.now()}-${safeName}`;
+  if (!isSafeCmsStoragePath(storagePath, uid)) {
+    throw new Error('Path penyimpanan cover publik tidak valid.');
+  }
+
+  const supabase = getSupabaseClient();
+  const { error: uploadErr } = await supabase.storage
+    .from(SUPABASE_PUBLIC_MEDIA_BUCKET)
+    .upload(storagePath, fileBlob, {
+      contentType: mimeType,
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    throw new Error(`Gagal mengunggah cover artikel ke bucket publik: ${uploadErr.message}`);
+  }
+
+  const { data } = supabase.storage.from(SUPABASE_PUBLIC_MEDIA_BUCKET).getPublicUrl(storagePath);
+  return { storagePath, publicUrl: data.publicUrl };
+}
+
 export async function createSignedMediaUrl(
   storagePath: string,
   expiresInSeconds = SIGNED_URL_TTL_SECONDS,
@@ -133,12 +162,16 @@ export async function createSignedMediaUrl(
   return { signedUrl: data.signedUrl, expiresAt };
 }
 
-export async function deletePrivateMediaFromStorage(storagePath: string, ownerUid?: string): Promise<void> {
+export async function deletePrivateMediaFromStorage(
+  storagePath: string,
+  ownerUid?: string,
+  bucket: 'food-history-images' | 'cms-public-media' = SUPABASE_MEDIA_BUCKET,
+): Promise<void> {
   if (!isSafeCmsStoragePath(storagePath, ownerUid)) {
     throw new Error('Akses ditolak: Path media tidak valid atau bukan milik Anda.');
   }
   const supabase = getSupabaseClient();
-  const { error } = await supabase.storage.from(SUPABASE_MEDIA_BUCKET).remove([storagePath]);
+  const { error } = await supabase.storage.from(bucket).remove([storagePath]);
   if (error) {
     throw new Error(`Gagal menghapus file dari Supabase Storage: ${error.message}`);
   }

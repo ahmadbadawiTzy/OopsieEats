@@ -196,10 +196,10 @@ Sesuai instruksi keamanan, akun administratif diprovisioning menggunakan akun ri
 
 | No | Nama Lengkap | Email Terdaftar | UID Firebase Auth | Role Ditetapkan | Status Akun | Status Email |
 |---|---|---|---|---|---|---|
-| 1 | Ahmad Badawi | `ahmadbadawi.bm.azpro@gmail.com` | `uK0GL8DMRSPDSBfQU28ofdJvpBj2` | `super_admin` | Aktif (`active`) | Terverifikasi (`true`) |
-| 2 | Ahmad Badawi (Admin) | `ahmadbadawi.biu.si@gmail.com` | `NBnuIXPqtXeukIDDS7u1RGNNWWj1` | `admin` | Aktif (`active`) | Terverifikasi (`true`) |
-| 3 | Ahmad Badawi (Editor) | `ahmadbadawitujuhjuni@gmail.com` | `xM16GtEzjCWuTpxabW9LRnjWYsV2` | `content_editor` | Aktif (`active`) | Terverifikasi (`true`) |
-| 4 | Ahmad Badawi (Staff) | `ahmadbadawii076@gmail.com` | `xYEHEQ0Jl4dVvG7HxXmvzDkY8m93` | `staff` | Aktif (`active`) | Terverifikasi (`true`) |
+| 1 | Staff Super Admin | `[REDACTED_SUPER_ADMIN_EMAIL]` | `[REDACTED_SUPER_ADMIN_UID]` | `super_admin` | Aktif (`active`) | Terverifikasi (`true`) |
+| 2 | Staff Admin | `[REDACTED_ADMIN_EMAIL]` | `[REDACTED_ADMIN_UID]` | `admin` | Aktif (`active`) | Terverifikasi (`true`) |
+| 3 | Staff Editor | `[REDACTED_EDITOR_EMAIL]` | `[REDACTED_EDITOR_UID]` | `content_editor` | Aktif (`active`) | Terverifikasi (`true`) |
+| 4 | Staff Operasional | `[REDACTED_STAFF_EMAIL]` | `[REDACTED_STAFF_UID]` | `staff` | Aktif (`active`) | Terverifikasi (`true`) |
 
 *Catatan Integritas Data*: Seluruh dokumen pada koleksi `users/{uid}` telah disinkronkan menggunakan Firebase Admin/MCP Tool dengan field `role`, `status: 'active'`, `is_active: true`, dan `updated_at` yang valid.
 
@@ -287,7 +287,7 @@ Perintah: `node scripts/migrate_users_rbac.test.mjs`
    - *Mitigasi Lanjutan*: Menjalankan pembaruan versi mayor Vitest setelah rilis stabil berikutnya tanpa menurunkan versi SDK Firebase.
 
 2. **Aktivasi MFA pada Konsol Firebase untuk Super Admin**:
-   - Kode aplikasi telah dilengkapi guard pengecekan `signInSecondFactor`. Namun, pendaftaran metode autentikasi kedua (TOTP Authenticator App atau SMS) wajib diselesaikan oleh pemilik akun (`ahmadbadawi.bm.azpro@gmail.com`) melalui UI Firebase Auth Console agar sesi token MFA valid saat login.
+   - Kode aplikasi telah dilengkapi guard pengecekan `signInSecondFactor`. Namun, pendaftaran metode autentikasi kedua (TOTP Authenticator App atau SMS) wajib diselesaikan oleh pemilik akun (`[REDACTED_SUPER_ADMIN_EMAIL]`) melalui UI Firebase Auth Console agar sesi token MFA valid saat login.
 
 3. **Pembersihan Akun Demo Lama**:
    - Dokumen profil demo lama (`demo.admin@oopsieeats.com`) yang dibuat pada fase inisiasi awal telah dinonaktifkan di level autentikasi (`emailVerified: false`) sehingga tidak dapat login ke CMS, namun dianjurkan untuk dihapus permanen dari koleksi Firestore jika sudah tidak digunakan dalam pengujian.

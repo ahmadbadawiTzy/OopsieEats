@@ -80,12 +80,16 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
       is_active: true,
     };
 
-    it('limits staff to read-only catalog access', () => {
+    it('scopes staff to least-privilege food operator capabilities', () => {
       const staff = { ...admin, role: 'staff' as const };
       expect(canAccessCms(staff)).toBe(true);
+      expect(hasPermission(staff, 'dashboard:view')).toBe(true);
       expect(hasPermission(staff, 'foods:read')).toBe(true);
+      expect(hasPermission(staff, 'foods:write')).toBe(true);
+      expect(hasPermission(staff, 'foods:delete')).toBe(false);
       expect(hasPermission(staff, 'staff:manage')).toBe(false);
-      expect(hasPermission(staff, 'foods:write')).toBe(false);
+      expect(hasPermission(staff, 'users:read')).toBe(false);
+      expect(hasPermission(staff, 'system_config:manage')).toBe(false);
       expect(canAccessCms({ ...staff, status: 'pending_profile' })).toBe(false);
     });
 

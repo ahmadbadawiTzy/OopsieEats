@@ -13,7 +13,6 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
 } from 'firebase/firestore';
 import {
   EmailAuthProvider,
@@ -40,9 +39,17 @@ import {
   deletePrivateMediaFromStorage,
   isSignedUrlExpired,
   SIGNED_URL_TTL_SECONDS,
+  SUPABASE_MEDIA_BUCKET,
+  SUPABASE_PUBLIC_MEDIA_BUCKET,
   uploadPrivateMediaToStorage,
+  uploadPublicCoverToStorage,
   validateMediaUploadFile,
 } from '../core/supabase';
+import {
+  isSafeHttpsUrl,
+  stripUndefined,
+  validateImageMagicBytes,
+} from '../core/security';
 import {
   CmsAnnouncementRecord,
   CmsArticleRecord,
@@ -51,6 +58,7 @@ import {
   CmsDashboardSummary,
   CmsFoodRecord,
   CmsMediaRecord,
+  CmsSessionInfo,
   CmsSystemConfig,
   CmsUserRecord,
 } from '../types/models';
@@ -68,12 +76,16 @@ export class CmsAuthError extends Error {
 export interface UpsertFoodInput {
   id?: string;
   name: string;
+  name_en?: string;
   category: string;
   yolo_class: string;
   calories_per_100g: number;
   protein_per_100g: number;
   carbs_per_100g: number;
   fat_per_100g: number;
+  serving_size_g?: number;
+  source?: string;
+  deactivation_reason?: string;
   is_active: boolean;
 }
 
@@ -108,12 +120,15 @@ export interface UploadMediaInput {
   type: string;
   size: number;
   file?: Blob;
+  visibility?: 'private' | 'public';
 }
 
 export interface CmsDataService {
   onSessionExpired?(callback: () => void): () => void;
   loginStaff(email: string, password: string): Promise<CmsUserRecord>;
   logoutStaff(): Promise<void>;
+  reauthenticateStaff?(password: string): Promise<void>;
+  getSessionInfo?(): Promise<CmsSessionInfo>;
   getCurrentActor(): CmsUserRecord | null;
   setCurrentActor(actor: CmsUserRecord | null): void;
   expireSession(): void;
@@ -135,6 +150,16 @@ export interface CmsDataService {
 
   listFoods(actor: CmsUserRecord): Promise<CmsFoodRecord[]>;
   upsertFood(actor: CmsUserRecord, input: UpsertFoodInput): Promise<CmsFoodRecord>;
+  toggleFoodActive(
+    actor: CmsUserRecord,
+    foodId: string,
+    isActive: boolean,
+    reason?: string,
+  ): Promise<CmsFoodRecord>;
+  bulkUpsertFoods(
+    actor: CmsUserRecord,
+    items: UpsertFoodInput[],
+  ): Promise<{ imported: number; failed: number }>;
   deleteFood(actor: CmsUserRecord, foodId: string): Promise<void>;
 
   listCategories(actor: CmsUserRecord): Promise<CmsCategoryRecord[]>;
@@ -143,12 +168,22 @@ export interface CmsDataService {
 
   listArticles(actor: CmsUserRecord): Promise<CmsArticleRecord[]>;
   upsertArticle(actor: CmsUserRecord, input: UpsertArticleInput): Promise<CmsArticleRecord>;
+  transitionArticleStatus(
+    actor: CmsUserRecord,
+    articleId: string,
+    nextStatus: ArticleStatus,
+  ): Promise<CmsArticleRecord>;
   deleteArticle(actor: CmsUserRecord, articleId: string): Promise<void>;
 
   listAnnouncements(actor: CmsUserRecord): Promise<CmsAnnouncementRecord[]>;
   upsertAnnouncement(
     actor: CmsUserRecord,
     input: UpsertAnnouncementInput,
+  ): Promise<CmsAnnouncementRecord>;
+  toggleAnnouncementActive(
+    actor: CmsUserRecord,
+    announcementId: string,
+    isActive: boolean,
   ): Promise<CmsAnnouncementRecord>;
   deleteAnnouncement(actor: CmsUserRecord, announcementId: string): Promise<void>;
 
@@ -211,6 +246,7 @@ function mapFirestoreUser(id: string, data: Record<string, unknown>): CmsUserRec
     is_active: status === 'active' || status === 'pending_profile',
     is_profile_complete: isProfileCompleteFromDoc(data as Parameters<typeof isProfileCompleteFromDoc>[0]),
     permissions: Array.isArray(data.permissions) ? (data.permissions as PermissionKey[]) : [],
+    mfa_enforced: data.mfa_enforced === true,
     deactivation_reason: typeof data.deactivation_reason === 'string' ? data.deactivation_reason : undefined,
     created_at: typeof data.created_at === 'string' ? data.created_at : new Date().toISOString(),
     updated_at: typeof data.updated_at === 'string' ? data.updated_at : undefined,
@@ -315,11 +351,20 @@ export function resolveCategoryPreservedFields(
 export async function cleanupOrphanedMediaUpload(
   storagePath: string | null | undefined,
   ownerUid: string,
-  remove: (path: string, ownerUid?: string) => Promise<void> = deletePrivateMediaFromStorage,
+  remove: (
+    path: string,
+    ownerUid?: string,
+    bucket?: typeof SUPABASE_MEDIA_BUCKET | typeof SUPABASE_PUBLIC_MEDIA_BUCKET,
+  ) => Promise<void> = deletePrivateMediaFromStorage,
+  bucket?: typeof SUPABASE_MEDIA_BUCKET | typeof SUPABASE_PUBLIC_MEDIA_BUCKET,
 ): Promise<boolean> {
   if (!storagePath || typeof storagePath !== 'string' || !storagePath.trim()) return false;
   try {
-    await remove(storagePath, ownerUid);
+    if (bucket) {
+      await remove(storagePath, ownerUid, bucket);
+    } else {
+      await remove(storagePath, ownerUid);
+    }
     return true;
   } catch {
     return false;
@@ -634,10 +679,35 @@ export class InMemoryCmsDataService implements CmsDataService {
     this.currentActor = null;
   }
 
+  public async reauthenticateStaff(password: string): Promise<void> {
+    if (!password || password === 'wrong-password') {
+      throw new CmsAuthError('INVALID_CREDENTIALS', 'Kata sandi konfirmasi tidak cocok.');
+    }
+  }
+
+  public async getSessionInfo(): Promise<CmsSessionInfo> {
+    const now = Date.now();
+    return {
+      mode: 'in_memory',
+      authTimeIso: new Date(now).toISOString(),
+      expiresAtIso: new Date(now + 8 * 60 * 60 * 1000).toISOString(),
+      remainingMinutes: 480,
+      emailVerified: true,
+      mfaSupported: false,
+      persistenceMode: 'memory',
+    };
+  }
+
   public async getDashboardSummary(actor: CmsUserRecord): Promise<CmsDashboardSummary> {
     this.verifyActiveSession(actor);
     assertPermission(actor, 'dashboard:view');
     const isAdmin = hasPermission(actor, 'users:read');
+    const foodsActive = this.foods.filter((f) => f.is_active).length;
+    const foodsUnmappedYolo = this.foods.filter((f) => f.is_active && !f.yolo_class.trim()).length;
+    const foodsHighDev = this.foods.filter((f) => {
+      const check = validateAtwater(f, this.systemConfig.atwater_max_deviation_percent);
+      return !check.isValid;
+    }).length;
     return {
       users: isAdmin
         ? {
@@ -646,8 +716,9 @@ export class InMemoryCmsDataService implements CmsDataService {
             pending_profile: this.users.filter((u) => u.status === 'pending_profile').length,
             suspended: this.users.filter((u) => u.status === 'suspended').length,
             staff_count: this.users.filter((u) => u.role !== 'user').length,
+            capped: false,
           }
-        : { total: 0, active: 0, pending_profile: 0, suspended: 0, staff_count: 0 },
+        : { total: 0, active: 0, pending_profile: 0, suspended: 0, staff_count: 0, capped: false },
       content: {
         articles_total: this.articles.length,
         articles_published: this.articles.filter((a) => a.status === 'published').length,
@@ -656,6 +727,9 @@ export class InMemoryCmsDataService implements CmsDataService {
         articles_archived: this.articles.filter((a) => a.status === 'archived').length,
         categories_total: this.categories.length,
         foods_total: this.foods.length,
+        foods_active: foodsActive,
+        foods_unmapped_yolo: foodsUnmappedYolo,
+        foods_high_deviation: foodsHighDev,
         announcements_active: this.announcements.filter((a) => a.is_active).length,
         media_total: this.media.length,
       },
@@ -769,8 +843,8 @@ export class InMemoryCmsDataService implements CmsDataService {
     this.verifyActiveSession(actor);
     assertPermission(actor, 'foods:write');
 
-    if (!input.name.trim() || !input.yolo_class.trim()) {
-      throw new CmsAuthError('VALIDATION_ERROR', 'Nama makanan dan kelas YOLO wajib diisi.');
+    if (!input.name.trim()) {
+      throw new CmsAuthError('VALIDATION_ERROR', 'Nama makanan wajib diisi.');
     }
 
     const atwater = validateAtwater(
@@ -786,31 +860,87 @@ export class InMemoryCmsDataService implements CmsDataService {
       throw new CmsAuthError('ATWATER_VALIDATION_ERROR', atwater.errorMessage ?? 'Nilai Atwater tidak valid.');
     }
 
-    const id = input.id ?? `food-${Date.now()}`;
+    const id = input.id ?? `food-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const existing = this.foods.find((f) => f.id === id);
     const record: CmsFoodRecord = {
       id,
       name: input.name.trim(),
+      name_en: input.name_en?.trim() || undefined,
       category: input.category.trim() || 'Makanan Utama',
       yolo_class: input.yolo_class.trim(),
       calories_per_100g: input.calories_per_100g,
       protein_per_100g: input.protein_per_100g,
       carbs_per_100g: input.carbs_per_100g,
       fat_per_100g: input.fat_per_100g,
+      serving_size_g: input.serving_size_g && input.serving_size_g > 0 ? input.serving_size_g : undefined,
+      source: input.source?.trim() || undefined,
+      has_nutrition_data: true,
+      deactivation_reason: input.is_active ? undefined : input.deactivation_reason?.trim() || existing?.deactivation_reason,
       is_active: input.is_active,
+      created_at: existing?.created_at ?? new Date().toISOString(),
       updated_at: new Date().toISOString(),
       updated_by: actor.id,
     };
 
-    const exists = this.foods.some((f) => f.id === id);
+    const exists = Boolean(existing);
     this.foods = exists ? this.foods.map((f) => (f.id === id ? record : f)) : [record, ...this.foods];
     this.recordAudit(
       actor,
-      exists ? 'FOOD_UPDATE' : 'FOOD_CREATE',
+      exists ? 'FOOD_UPSERT' : 'FOOD_UPSERT',
       'food',
       record.id,
       `Simpan ${record.name} (${record.calories_per_100g} kkal/100g)`,
     );
     return record;
+  }
+
+  public async toggleFoodActive(
+    actor: CmsUserRecord,
+    foodId: string,
+    isActive: boolean,
+    reason?: string,
+  ): Promise<CmsFoodRecord> {
+    this.verifyActiveSession(actor);
+    assertPermission(actor, 'foods:write');
+    const target = this.foods.find((f) => f.id === foodId);
+    if (!target) {
+      throw new CmsAuthError('NOT_FOUND', 'Item makanan tidak ditemukan.');
+    }
+    const updated: CmsFoodRecord = {
+      ...target,
+      is_active: isActive,
+      deactivation_reason: isActive ? undefined : reason?.trim() || 'Diarsipkan melalui CMS',
+      updated_at: new Date().toISOString(),
+      updated_by: actor.id,
+    };
+    this.foods = this.foods.map((f) => (f.id === foodId ? updated : f));
+    this.recordAudit(
+      actor,
+      'FOOD_STATUS_UPDATE',
+      'food',
+      updated.id,
+      `${isActive ? 'Pulihkan' : 'Arsipkan'} ${updated.name}${updated.deactivation_reason ? `: ${updated.deactivation_reason}` : ''}`,
+    );
+    return updated;
+  }
+
+  public async bulkUpsertFoods(
+    actor: CmsUserRecord,
+    items: UpsertFoodInput[],
+  ): Promise<{ imported: number; failed: number }> {
+    this.verifyActiveSession(actor);
+    assertPermission(actor, 'foods:write');
+    let imported = 0;
+    let failed = 0;
+    for (const item of items) {
+      try {
+        await this.upsertFood(actor, item);
+        imported++;
+      } catch {
+        failed++;
+      }
+    }
+    return { imported, failed };
   }
 
   public async deleteFood(actor: CmsUserRecord, foodId: string): Promise<void> {
@@ -852,7 +982,7 @@ export class InMemoryCmsDataService implements CmsDataService {
     this.categories = existing
       ? this.categories.map((c) => (c.id === id ? record : c))
       : [record, ...this.categories];
-    this.recordAudit(actor, existing ? 'CATEGORY_UPDATE' : 'CATEGORY_CREATE', 'category', record.id, `Kategori ${record.name}`);
+    this.recordAudit(actor, 'CATEGORY_UPSERT', 'category', record.id, `Kategori ${record.name}`);
     return record;
   }
 
@@ -880,6 +1010,9 @@ export class InMemoryCmsDataService implements CmsDataService {
     if (!input.title.trim() || !input.content_markdown.trim()) {
       throw new CmsAuthError('VALIDATION_ERROR', 'Judul dan konten artikel wajib diisi.');
     }
+    if (input.cover_image_url?.trim() && !isSafeHttpsUrl(input.cover_image_url)) {
+      throw new CmsAuthError('VALIDATION_ERROR', 'URL gambar sampul harus memakai protokol HTTPS yang valid.');
+    }
     if (!canTransitionArticleStatus(actor, input.status)) {
       throw new CmsAuthError(
         'FORBIDDEN_PUBLISH',
@@ -899,7 +1032,7 @@ export class InMemoryCmsDataService implements CmsDataService {
       category_name: category?.name ?? existing?.category_name ?? 'Umum',
       summary: input.summary.trim(),
       content_markdown: input.content_markdown,
-      cover_image_url: input.cover_image_url,
+      cover_image_url: input.cover_image_url?.trim() || undefined,
       status: input.status,
       author_id: existing?.author_id ?? actor.id,
       author_name: existing?.author_name ?? actor.name,
@@ -921,6 +1054,27 @@ export class InMemoryCmsDataService implements CmsDataService {
       `Artikel "${record.title}" -> ${record.status}`,
     );
     return record;
+  }
+
+  public async transitionArticleStatus(
+    actor: CmsUserRecord,
+    articleId: string,
+    nextStatus: ArticleStatus,
+  ): Promise<CmsArticleRecord> {
+    const existing = this.articles.find((a) => a.id === articleId);
+    if (!existing) {
+      throw new CmsAuthError('NOT_FOUND', 'Artikel tidak ditemukan.');
+    }
+    return this.upsertArticle(actor, {
+      id: existing.id,
+      title: existing.title,
+      slug: existing.slug,
+      category_id: existing.category_id,
+      summary: existing.summary,
+      content_markdown: existing.content_markdown,
+      cover_image_url: existing.cover_image_url,
+      status: nextStatus,
+    });
   }
 
   public async deleteArticle(actor: CmsUserRecord, articleId: string): Promise<void> {
@@ -976,6 +1130,24 @@ export class InMemoryCmsDataService implements CmsDataService {
     return record;
   }
 
+  public async toggleAnnouncementActive(
+    actor: CmsUserRecord,
+    announcementId: string,
+    isActive: boolean,
+  ): Promise<CmsAnnouncementRecord> {
+    const existing = this.announcements.find((a) => a.id === announcementId);
+    if (!existing) {
+      throw new CmsAuthError('NOT_FOUND', 'Pengumuman tidak ditemukan.');
+    }
+    return this.upsertAnnouncement(actor, {
+      id: existing.id,
+      title: existing.title,
+      body: existing.body,
+      severity: existing.severity,
+      is_active: isActive,
+    });
+  }
+
   public async deleteAnnouncement(actor: CmsUserRecord, announcementId: string): Promise<void> {
     this.verifyActiveSession(actor);
     assertPermission(actor, 'announcements:write');
@@ -1001,15 +1173,30 @@ export class InMemoryCmsDataService implements CmsDataService {
     if (!check.isValid) {
       throw new CmsAuthError('MEDIA_VALIDATION_ERROR', check.errorMessage ?? 'File media tidak valid.');
     }
+    if (file.file) {
+      const magic = await validateImageMagicBytes(file.file);
+      if (!magic.valid) {
+        throw new CmsAuthError('MEDIA_VALIDATION_ERROR', magic.message);
+      }
+    }
 
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '-');
-    const storagePath = `cms-media/${actor.id}/${Date.now()}-${safeName}`;
+    const isPublic = file.visibility === 'public';
+    const bucket = isPublic ? SUPABASE_PUBLIC_MEDIA_BUCKET : SUPABASE_MEDIA_BUCKET;
+    const storagePath = `${isPublic ? 'cms-public-media' : 'cms-media'}/${actor.id}/${Date.now()}-${safeName}`;
+    const publicUrl = isPublic
+      ? `https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/public/${SUPABASE_PUBLIC_MEDIA_BUCKET}/${storagePath}`
+      : undefined;
     const record: CmsMediaRecord = {
       id: `media-${Date.now()}`,
       file_name: safeName,
       storage_path: storagePath,
-      signed_url: `https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/sign/food-history-images/${storagePath}?token=sim-signed`,
+      signed_url:
+        publicUrl ??
+        `https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/sign/food-history-images/${storagePath}?token=sim-signed`,
       signed_url_expires_at: new Date(Date.now() + SIGNED_URL_TTL_SECONDS * 1000).toISOString(),
+      public_url: publicUrl,
+      bucket,
       mime_type: file.type,
       size_bytes: file.size,
       uploaded_by: actor.id,
@@ -1159,7 +1346,15 @@ export class FirebaseCmsDataService implements CmsDataService {
     }
     try {
       await user.getIdToken();
-    } catch {
+      const tokenResult = await user.getIdTokenResult();
+      const authMs = Date.parse(tokenResult.authTime);
+      if (!Number.isNaN(authMs) && authMs + 8 * 60 * 60 * 1000 <= Date.now()) {
+        this.expireSession();
+        await signOut(getFirebaseAuth());
+        throw new CmsAuthError('SESSION_EXPIRED', 'Sesi melebihi batas maksimal 8 jam. Silakan masuk kembali.');
+      }
+    } catch (err) {
+      if (err instanceof CmsAuthError) throw err;
       this.expireSession();
       throw new CmsAuthError('SESSION_EXPIRED', 'Sesi telah berakhir.');
     }
@@ -1177,9 +1372,62 @@ export class FirebaseCmsDataService implements CmsDataService {
   private async requireRecentLogin(): Promise<void> {
     const token = await getFirebaseAuth().currentUser?.getIdTokenResult();
     if (!token || Date.parse(token.authTime) + 300_000 <= Date.now()) {
-      this.expireSession();
-      await signOut(getFirebaseAuth());
-      throw new CmsAuthError('SESSION_EXPIRED', 'Silakan masuk kembali sebelum mengubah akun.');
+      throw new CmsAuthError(
+        'REAUTH_REQUIRED',
+        'Demi keamanan, masukkan ulang kata sandi Anda karena konfirmasi login terakhir lebih dari 5 menit yang lalu.',
+      );
+    }
+  }
+
+  public async reauthenticateStaff(password: string): Promise<void> {
+    const user = getFirebaseAuth().currentUser;
+    if (!user || !user.email) {
+      throw new CmsAuthError('SESSION_EXPIRED', 'Sesi autentikasi tidak ditemukan. Silakan masuk kembali.');
+    }
+    try {
+      const cred = EmailAuthProvider.credential(user.email, password);
+      await reauthenticateWithCredential(user, cred);
+      await user.getIdToken(true);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/too-many-requests') {
+        throw new CmsAuthError('TOO_MANY_REQUESTS', 'Terlalu banyak percobaan gagal. Silakan tunggu beberapa saat.');
+      }
+      throw new CmsAuthError('INVALID_CREDENTIALS', 'Kata sandi konfirmasi tidak cocok.');
+    }
+  }
+
+  public async getSessionInfo(): Promise<CmsSessionInfo> {
+    const user = getFirebaseAuth().currentUser;
+    if (!user) {
+      return {
+        mode: 'firebase',
+        emailVerified: false,
+        mfaSupported: false,
+        persistenceMode: 'memory',
+      };
+    }
+    try {
+      const token = await user.getIdTokenResult();
+      const authMs = Date.parse(token.authTime);
+      const expMs = Number.isNaN(authMs) ? undefined : authMs + 8 * 60 * 60 * 1000;
+      const remainingMinutes = expMs ? Math.max(0, Math.round((expMs - Date.now()) / 60000)) : undefined;
+      return {
+        mode: 'firebase',
+        authTimeIso: Number.isNaN(authMs) ? undefined : new Date(authMs).toISOString(),
+        expiresAtIso: expMs ? new Date(expMs).toISOString() : undefined,
+        remainingMinutes,
+        emailVerified: Boolean(user.emailVerified),
+        mfaSupported: Boolean(token.signInSecondFactor),
+        persistenceMode: 'memory',
+      };
+    } catch {
+      return {
+        mode: 'firebase',
+        emailVerified: Boolean(user.emailVerified),
+        mfaSupported: false,
+        persistenceMode: 'memory',
+      };
     }
   }
 
@@ -1227,9 +1475,9 @@ export class FirebaseCmsDataService implements CmsDataService {
       const snap = await getDocFromServer(doc(getFirebaseDb(), 'users', user.uid));
       const actor = snap.exists() ? mapFirestoreUser(user.uid, snap.data()) : null;
       if (!user.emailVerified || !actor || !canAccessCms(actor)) throw new Error();
-      if (actor.role === 'super_admin') {
+      if (actor.role === 'super_admin' && actor.mfa_enforced) {
         const token = await user.getIdTokenResult();
-        if ((actor.mfa_enforced || process.env.NODE_ENV === 'test') && !token.signInSecondFactor) {
+        if (!token.signInSecondFactor) {
           throw new Error('MFA_REQUIRED');
         }
       }
@@ -1249,7 +1497,7 @@ export class FirebaseCmsDataService implements CmsDataService {
       if (errCode === 'auth/too-many-requests') {
         throw new CmsAuthError(
           'TOO_MANY_REQUESTS',
-          'Terlalu banyak percobaan masuk yang gagal. Akses sementara dijeda demi keamanan oleh Firebase. Silakan tunggu beberapa saat lagi atau hubungi administrator.'
+          'Terlalu banyak percobaan masuk yang gagal. Akses sementara dijeda oleh Firebase Authentication. Tunggu beberapa saat atau hubungi Super Admin.',
         );
       }
       throw new CmsAuthError('INVALID_CREDENTIALS', 'Email atau kata sandi salah, atau akses tidak tersedia.');
@@ -1259,10 +1507,14 @@ export class FirebaseCmsDataService implements CmsDataService {
   public async logoutStaff(): Promise<void> {
     const actor = this.currentActor;
     clearTimeout(this.expiryTimer);
+    if (actor) {
+      await Promise.race([
+        this.writeAuditLog(actor, 'LOGOUT', 'user', actor.id, 'Keluar CMS').catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+      ]);
+    }
     this.currentActor = null;
     this.sessionExpiredFlag = true;
-    // Firestore queues offline writes. Logout must never wait on the audit network request.
-    if (actor) void this.writeAuditLog(actor, 'LOGOUT', 'user', actor.id, 'Keluar CMS').catch(() => {});
     await signOut(getFirebaseAuth());
   }
 
@@ -1270,27 +1522,42 @@ export class FirebaseCmsDataService implements CmsDataService {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'dashboard:view');
     const db = getFirebaseDb();
+    const isEditorialCapable = actor.role !== 'staff';
 
-    const [articlesSnap, categoriesSnap, foodsSnap, announcementsSnap, mediaSnap, usersSnap, logsSnap] =
+    const [articlesSnap, categoriesSnap, foodsSnap, announcementsSnap, mediaSnap, usersSnap, logsSnap, configSnap] =
       await Promise.all([
-        getDocs(query(collection(db, 'cms_articles'), limit(200))),
-        getDocs(query(collection(db, 'cms_categories'), limit(100))),
+        isEditorialCapable ? getDocs(query(collection(db, 'cms_articles'), limit(200))) : Promise.resolve(null),
+        isEditorialCapable ? getDocs(query(collection(db, 'cms_categories'), limit(100))) : Promise.resolve(null),
         getDocs(query(collection(db, 'foods'), limit(200))),
-        getDocs(query(collection(db, 'cms_announcements'), limit(100))),
-        getDocs(query(collection(db, 'cms_media'), limit(100))),
+        isEditorialCapable ? getDocs(query(collection(db, 'cms_announcements'), limit(100))) : Promise.resolve(null),
+        isEditorialCapable ? getDocs(query(collection(db, 'cms_media'), limit(100))) : Promise.resolve(null),
         hasPermission(actor, 'users:read')
           ? getDocs(query(collection(db, 'users'), limit(200)))
           : Promise.resolve(null),
-        // Gunakan orderBy(documentId(), 'desc') agar selalu mengambil ID log terbaru
-        // (log-${Date.now()}) tanpa konflik tipe campuran created_at, lalu urutkan di klien.
         hasPermission(actor, 'audit_logs:read')
           ? getDocs(query(collection(db, 'cms_audit_logs'), orderBy(documentId(), 'desc'), limit(20)))
           : Promise.resolve(null),
+        getDoc(doc(db, 'cms_config', 'global')).catch(() => null),
       ]);
 
-    const articles = articlesSnap.docs.map((d) => d.data() as Partial<CmsArticleRecord>);
-    const announcements = announcementsSnap.docs.map((d) => d.data() as Partial<CmsAnnouncementRecord>);
+    const articles = articlesSnap ? articlesSnap.docs.map((d) => d.data() as Partial<CmsArticleRecord>) : [];
+    const announcements = announcementsSnap ? announcementsSnap.docs.map((d) => d.data() as Partial<CmsAnnouncementRecord>) : [];
     const users = usersSnap ? usersSnap.docs.map((d) => mapFirestoreUser(d.id, d.data() as Record<string, unknown>)) : [];
+    const maxDev =
+      configSnap?.exists() && typeof configSnap.data()?.atwater_max_deviation_percent === 'number'
+        ? Number(configSnap.data()?.atwater_max_deviation_percent)
+        : 30;
+    const foods = foodsSnap.docs.map((d) => {
+      const data = d.data() as Record<string, unknown>;
+      return {
+        is_active: data.is_active !== false,
+        yolo_class: String(data.yolo_class ?? ''),
+        calories_per_100g: Number(data.calories_kcal_per_100g ?? data.calories_per_100g ?? 0),
+        protein_per_100g: Number(data.protein_g_per_100g ?? data.protein_per_100g ?? 0),
+        carbs_per_100g: Number(data.carbs_g_per_100g ?? data.carbs_per_100g ?? 0),
+        fat_per_100g: Number(data.fat_g_per_100g ?? data.fat_per_100g ?? 0),
+      };
+    });
 
     return {
       users: usersSnap
@@ -1300,18 +1567,22 @@ export class FirebaseCmsDataService implements CmsDataService {
             pending_profile: users.filter((u) => u.status === 'pending_profile').length,
             suspended: users.filter((u) => u.status === 'suspended').length,
             staff_count: users.filter((u) => u.role !== 'user').length,
+            capped: usersSnap.docs.length >= 200,
           }
-        : { total: 0, active: 0, pending_profile: 0, suspended: 0, staff_count: 0 },
+        : { total: 0, active: 0, pending_profile: 0, suspended: 0, staff_count: 0, capped: false },
       content: {
         articles_total: articles.length,
         articles_published: articles.filter((a) => a.status === 'published').length,
         articles_in_review: articles.filter((a) => a.status === 'in_review').length,
         articles_draft: articles.filter((a) => a.status === 'draft').length,
         articles_archived: articles.filter((a) => a.status === 'archived').length,
-        categories_total: categoriesSnap.size,
-        foods_total: foodsSnap.size,
+        categories_total: categoriesSnap?.size ?? 0,
+        foods_total: foods.length,
+        foods_active: foods.filter((f) => f.is_active).length,
+        foods_unmapped_yolo: foods.filter((f) => f.is_active && !f.yolo_class.trim()).length,
+        foods_high_deviation: foods.filter((f) => !validateAtwater(f, maxDev).isValid).length,
         announcements_active: announcements.filter((a) => a.is_active === true).length,
-        media_total: mediaSnap.size,
+        media_total: mediaSnap?.size ?? 0,
       },
       recent_logs: logsSnap
         ? sortAuditLogsByCreatedAtDesc(
@@ -1419,6 +1690,18 @@ export class FirebaseCmsDataService implements CmsDataService {
     const sanitizedPermissions = newRole === 'content_editor' ? permissions.filter((p) => p === 'articles:publish') : [];
     const nowIso = new Date().toISOString();
     const nextIsProfileComplete = newRole !== 'user' ? true : target.is_profile_complete;
+    const nextStatus =
+      newRole !== 'user' && target.status === 'pending_profile' ? 'active' : target.status;
+    const updateFields: Record<string, unknown> = {
+      role: newRole,
+      permissions: sanitizedPermissions,
+      is_profile_complete: nextIsProfileComplete,
+      updated_at: nowIso,
+      updated_by: actor.id,
+    };
+    if (nextStatus !== target.status) {
+      updateFields.status = nextStatus;
+    }
 
     await this.writeAuditLog(
       actor,
@@ -1428,18 +1711,13 @@ export class FirebaseCmsDataService implements CmsDataService {
       `Role ${target.role} -> ${newRole}; permissions=[${sanitizedPermissions.join(', ')}]`,
       target.id,
       target.email,
-      { ref, fields: {
-      role: newRole,
-      permissions: sanitizedPermissions,
-      is_profile_complete: nextIsProfileComplete,
-      updated_at: nowIso,
-      updated_by: actor.id,
-} },
+      { ref, fields: updateFields },
     );
 
     return {
       ...target,
       role: newRole,
+      status: nextStatus,
       permissions: sanitizedPermissions,
       is_profile_complete: nextIsProfileComplete,
       updated_at: nowIso,
@@ -1457,14 +1735,24 @@ export class FirebaseCmsDataService implements CmsDataService {
       return {
         id: d.id,
         name: String(data.name ?? ''),
+        name_en: typeof data.name_en === 'string' && data.name_en.trim() ? data.name_en : undefined,
         category: String(data.category ?? 'Makanan Utama'),
         yolo_class: String(data.yolo_class ?? ''),
         calories_per_100g: Number(data.calories_kcal_per_100g ?? data.calories_per_100g ?? 0),
         protein_per_100g: Number(data.protein_g_per_100g ?? data.protein_per_100g ?? 0),
         carbs_per_100g: Number(data.carbs_g_per_100g ?? data.carbs_per_100g ?? 0),
         fat_per_100g: Number(data.fat_g_per_100g ?? data.fat_per_100g ?? 0),
+        serving_size_g: typeof data.serving_size_g === 'number' ? data.serving_size_g : undefined,
+        source: typeof data.source === 'string' && data.source.trim() ? data.source : undefined,
+        has_nutrition_data:
+          typeof data.has_nutrition_data === 'boolean' ? data.has_nutrition_data : true,
+        deactivation_reason:
+          typeof data.deactivation_reason === 'string' && data.deactivation_reason.trim()
+            ? data.deactivation_reason
+            : undefined,
         is_active: data.is_active !== false,
-        updated_at: String(data.updated_at ?? ''),
+        created_at: normalizeAuditLogCreatedAt(data.created_at) || undefined,
+        updated_at: normalizeAuditLogCreatedAt(data.updated_at) || String(data.updated_at ?? ''),
         updated_by: String(data.updated_by ?? ''),
       };
     });
@@ -1474,8 +1762,8 @@ export class FirebaseCmsDataService implements CmsDataService {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'foods:write');
 
-    if (!input.name.trim() || !input.yolo_class.trim()) {
-      throw new CmsAuthError('VALIDATION_ERROR', 'Nama makanan dan kelas YOLO wajib diisi.');
+    if (!input.name.trim()) {
+      throw new CmsAuthError('VALIDATION_ERROR', 'Nama makanan wajib diisi.');
     }
 
     const config = await this.getSystemConfig(actor);
@@ -1493,53 +1781,151 @@ export class FirebaseCmsDataService implements CmsDataService {
     }
 
     const db = getFirebaseDb();
-    const numericId = input.id && /^\d+$/.test(input.id) ? Number(input.id) : Date.now();
+    const existingSnap = input.id ? await getDoc(doc(db, 'foods', input.id)) : null;
+    const existingData = existingSnap?.exists() ? (existingSnap.data() as Record<string, unknown>) : null;
+    const existingNumericId =
+      typeof existingData?.id === 'number' && Number.isFinite(existingData.id) ? existingData.id : null;
+    const numericId =
+      existingNumericId ?? (input.id && /^\d+$/.test(input.id) ? Number(input.id) : Date.now());
     const id = input.id ?? String(numericId);
     const nowIso = new Date().toISOString();
+    const createdAt = normalizeAuditLogCreatedAt(existingData?.created_at) || nowIso;
+    const hasNutrition =
+      input.calories_per_100g > 0 ||
+      input.protein_per_100g > 0 ||
+      input.carbs_per_100g > 0 ||
+      input.fat_per_100g > 0;
+
     const record: CmsFoodRecord = {
       id,
       name: input.name.trim(),
+      name_en: input.name_en?.trim() || undefined,
       category: input.category.trim() || 'Makanan Utama',
       yolo_class: input.yolo_class.trim(),
       calories_per_100g: input.calories_per_100g,
       protein_per_100g: input.protein_per_100g,
       carbs_per_100g: input.carbs_per_100g,
       fat_per_100g: input.fat_per_100g,
+      serving_size_g:
+        typeof input.serving_size_g === 'number' && input.serving_size_g > 0
+          ? input.serving_size_g
+          : undefined,
+      source: input.source?.trim() || 'Manual CMS',
+      has_nutrition_data: hasNutrition,
+      deactivation_reason: !input.is_active ? input.deactivation_reason?.trim() || undefined : undefined,
       is_active: input.is_active,
+      created_at: createdAt,
       updated_at: nowIso,
       updated_by: actor.id,
     };
 
     // Dual-write field Flutter (`calories_kcal_per_100g`, `protein_g_per_100g`, `carbs_g_per_100g`, `fat_g_per_100g`, int `id`)
-    await setDoc(
-      doc(db, 'foods', id),
-      {
-        id: numericId,
-        name: record.name,
-        category: record.category,
-        yolo_class: record.yolo_class,
-        calories_kcal_per_100g: record.calories_per_100g,
-        protein_g_per_100g: record.protein_per_100g,
-        carbs_g_per_100g: record.carbs_per_100g,
-        fat_g_per_100g: record.fat_per_100g,
-        calories_per_100g: record.calories_per_100g,
-        protein_per_100g: record.protein_per_100g,
-        carbs_per_100g: record.carbs_per_100g,
-        fat_per_100g: record.fat_per_100g,
-        is_active: record.is_active,
-        updated_at: nowIso,
-        updated_by: actor.id,
-      },
-      { merge: true },
-    );
+    const payload = stripUndefined({
+      id: numericId,
+      name: record.name,
+      name_en: record.name_en ?? null,
+      category: record.category,
+      yolo_class: record.yolo_class,
+      calories_kcal_per_100g: record.calories_per_100g,
+      protein_g_per_100g: record.protein_per_100g,
+      carbs_g_per_100g: record.carbs_per_100g,
+      fat_g_per_100g: record.fat_per_100g,
+      calories_per_100g: record.calories_per_100g,
+      protein_per_100g: record.protein_per_100g,
+      carbs_per_100g: record.carbs_per_100g,
+      fat_per_100g: record.fat_per_100g,
+      serving_size_g: record.serving_size_g ?? null,
+      source: record.source,
+      has_nutrition_data: record.has_nutrition_data,
+      deactivation_reason: record.is_active ? null : (record.deactivation_reason ?? null),
+      is_active: record.is_active,
+      created_at: createdAt,
+      updated_at: nowIso,
+      updated_by: actor.id,
+    });
+
+    await setDoc(doc(db, 'foods', id), payload, { merge: true });
     await this.writeAuditLog(
       actor,
-      input.id ? 'FOOD_UPDATE' : 'FOOD_CREATE',
+      'FOOD_UPSERT',
       'food',
       id,
       `Simpan ${record.name} (${record.calories_per_100g} kkal/100g)`,
     );
     return record;
+  }
+
+  public async toggleFoodActive(
+    actor: CmsUserRecord,
+    foodId: string,
+    isActive: boolean,
+    reason?: string,
+  ): Promise<CmsFoodRecord> {
+    await this.ensureLiveSession(actor);
+    assertPermission(actor, 'foods:write');
+    const db = getFirebaseDb();
+    const ref = doc(db, 'foods', foodId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      throw new CmsAuthError('NOT_FOUND', 'Item makanan tidak ditemukan.');
+    }
+    const data = snap.data() as Record<string, unknown>;
+    const nowIso = new Date().toISOString();
+    const cleanReason = !isActive ? reason?.trim() || undefined : undefined;
+    const payload = stripUndefined({
+      is_active: isActive,
+      deactivation_reason: isActive ? null : (cleanReason ?? null),
+      updated_at: nowIso,
+      updated_by: actor.id,
+    });
+    await setDoc(ref, payload, { merge: true });
+    await this.writeAuditLog(
+      actor,
+      'FOOD_STATUS_UPDATE',
+      'food',
+      foodId,
+      isActive
+        ? `Mengaktifkan kembali makanan ${String(data.name ?? foodId)}`
+        : `Menonaktifkan makanan ${String(data.name ?? foodId)}${cleanReason ? `: ${cleanReason}` : ''}`,
+    );
+    return {
+      id: snap.id,
+      name: String(data.name ?? ''),
+      name_en: typeof data.name_en === 'string' && data.name_en.trim() ? data.name_en : undefined,
+      category: String(data.category ?? 'Makanan Utama'),
+      yolo_class: String(data.yolo_class ?? ''),
+      calories_per_100g: Number(data.calories_kcal_per_100g ?? data.calories_per_100g ?? 0),
+      protein_per_100g: Number(data.protein_g_per_100g ?? data.protein_per_100g ?? 0),
+      carbs_per_100g: Number(data.carbs_g_per_100g ?? data.carbs_per_100g ?? 0),
+      fat_per_100g: Number(data.fat_g_per_100g ?? data.fat_per_100g ?? 0),
+      serving_size_g: typeof data.serving_size_g === 'number' ? data.serving_size_g : undefined,
+      source: typeof data.source === 'string' && data.source.trim() ? data.source : undefined,
+      has_nutrition_data: typeof data.has_nutrition_data === 'boolean' ? data.has_nutrition_data : true,
+      deactivation_reason: cleanReason,
+      is_active: isActive,
+      created_at: normalizeAuditLogCreatedAt(data.created_at) || undefined,
+      updated_at: nowIso,
+      updated_by: actor.id,
+    };
+  }
+
+  public async bulkUpsertFoods(
+    actor: CmsUserRecord,
+    items: UpsertFoodInput[],
+  ): Promise<{ imported: number; failed: number }> {
+    await this.ensureLiveSession(actor);
+    assertPermission(actor, 'foods:write');
+    let imported = 0;
+    let failed = 0;
+    for (const item of items) {
+      try {
+        await this.upsertFood(actor, item);
+        imported += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { imported, failed };
   }
 
   public async deleteFood(actor: CmsUserRecord, foodId: string): Promise<void> {
@@ -1612,7 +1998,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     );
     await this.writeAuditLog(
       actor,
-      input.id ? 'CATEGORY_UPDATE' : 'CATEGORY_CREATE',
+      'CATEGORY_UPSERT',
       'category',
       id,
       `Kategori ${record.name}`,
@@ -1659,6 +2045,13 @@ export class FirebaseCmsDataService implements CmsDataService {
     if (!input.title.trim() || !input.content_markdown.trim()) {
       throw new CmsAuthError('VALIDATION_ERROR', 'Judul dan konten artikel wajib diisi.');
     }
+    const cleanCover = input.cover_image_url?.trim() || undefined;
+    if (cleanCover && !isSafeHttpsUrl(cleanCover)) {
+      throw new CmsAuthError(
+        'VALIDATION_ERROR',
+        'URL gambar sampul harus menggunakan protokol HTTPS yang valid.',
+      );
+    }
     if (!canTransitionArticleStatus(actor, input.status)) {
       throw new CmsAuthError(
         'FORBIDDEN_PUBLISH',
@@ -1677,9 +2070,6 @@ export class FirebaseCmsDataService implements CmsDataService {
       existingNumericId ?? (input.id && /^\d+$/.test(input.id) ? Number(input.id) : fallbackNumericId);
     const nowIso = new Date().toISOString();
 
-    // Denormalisasi `category_name` + `category_id` numerik agar sesuai
-    // `ArticleItem.fromJson` Flutter (`category_id as int?`) dan tidak menampilkan "Umum"
-    // untuk artikel baru yang kategorinya valid.
     let numericCategoryId = /^\d+$/.test(input.category_id) ? Number(input.category_id) : null;
     let categoryName =
       typeof existingData?.category_name === 'string' && existingData.category_name
@@ -1702,6 +2092,11 @@ export class FirebaseCmsDataService implements CmsDataService {
       }
     }
 
+    const publishedAt =
+      input.status === 'published'
+        ? (typeof existingData?.published_at === 'string' ? existingData.published_at : nowIso)
+        : (typeof existingData?.published_at === 'string' ? existingData.published_at : undefined);
+
     const record: CmsArticleRecord = {
       id,
       title: input.title.trim(),
@@ -1710,39 +2105,91 @@ export class FirebaseCmsDataService implements CmsDataService {
       category_name: categoryName,
       summary: input.summary.trim(),
       content_markdown: input.content_markdown,
-      cover_image_url: input.cover_image_url,
+      cover_image_url: cleanCover,
       status: input.status,
       author_id: String(existingData?.author_id ?? actor.id),
       author_name: String(existingData?.author_name ?? actor.name),
       updated_at: nowIso,
-      published_at:
-        input.status === 'published'
-          ? (typeof existingData?.published_at === 'string' ? existingData.published_at : nowIso)
-          : (typeof existingData?.published_at === 'string' ? existingData.published_at : undefined),
+      published_at: publishedAt,
     };
 
-    // Simpan `id` & `category_id` sebagai int/null + `excerpt` agar kompatibel dengan `ArticleItem.fromJson` di Flutter
-    await setDoc(
-      doc(db, 'cms_articles', id),
-      {
-        ...record,
-        id: numericId,
-        category_id: numericCategoryId,
-        excerpt: record.summary,
-        content: record.content_markdown,
-        created_at: existingData?.created_at ?? nowIso,
-      },
-      { merge: true },
-    );
+    const payload = stripUndefined({
+      ...record,
+      id: numericId,
+      category_id: numericCategoryId,
+      excerpt: record.summary,
+      content: record.content_markdown,
+      cover_image_url: cleanCover ?? null,
+      created_at: existingData?.created_at ?? nowIso,
+    });
+
+    await setDoc(doc(db, 'cms_articles', id), payload, { merge: true });
 
     await this.writeAuditLog(
       actor,
-      `ARTICLE_${input.status.toUpperCase()}`,
+      'ARTICLE_UPSERT',
       'article',
       id,
       `Artikel "${record.title}" -> ${record.status}`,
     );
     return record;
+  }
+
+  public async transitionArticleStatus(
+    actor: CmsUserRecord,
+    articleId: string,
+    nextStatus: ArticleStatus,
+  ): Promise<CmsArticleRecord> {
+    await this.ensureLiveSession(actor);
+    if (!canTransitionArticleStatus(actor, nextStatus)) {
+      throw new CmsAuthError(
+        'FORBIDDEN_PUBLISH',
+        `Otorisasi ditolak: Role ${actor.role} tidak memiliki izin mengubah status artikel menjadi '${nextStatus}'.`,
+      );
+    }
+
+    const db = getFirebaseDb();
+    const ref = doc(db, 'cms_articles', articleId);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      throw new CmsAuthError('NOT_FOUND', 'Artikel tidak ditemukan.');
+    }
+    const data = snap.data() as Record<string, unknown>;
+    const nowIso = new Date().toISOString();
+    const publishedAt =
+      nextStatus === 'published'
+        ? (typeof data.published_at === 'string' ? data.published_at : nowIso)
+        : (typeof data.published_at === 'string' ? data.published_at : undefined);
+
+    const payload = stripUndefined({
+      status: nextStatus,
+      updated_at: nowIso,
+      published_at: publishedAt,
+    });
+    await setDoc(ref, payload, { merge: true });
+    await this.writeAuditLog(
+      actor,
+      'ARTICLE_STATUS_UPDATE',
+      'article',
+      articleId,
+      `Status artikel "${String(data.title ?? articleId)}" -> ${nextStatus}`,
+    );
+
+    return {
+      id: snap.id,
+      title: String(data.title ?? ''),
+      slug: String(data.slug ?? snap.id),
+      category_id: data.category_id != null ? String(data.category_id) : '',
+      category_name: String(data.category_name ?? 'Umum'),
+      summary: String(data.summary ?? data.excerpt ?? ''),
+      content_markdown: String(data.content_markdown ?? data.content ?? ''),
+      cover_image_url: typeof data.cover_image_url === 'string' ? data.cover_image_url : undefined,
+      status: nextStatus,
+      author_id: String(data.author_id ?? ''),
+      author_name: String(data.author_name ?? 'Staf'),
+      updated_at: nowIso,
+      published_at: publishedAt,
+    };
   }
 
   public async deleteArticle(actor: CmsUserRecord, articleId: string): Promise<void> {
@@ -1805,14 +2252,13 @@ export class FirebaseCmsDataService implements CmsDataService {
     // Dual-write `message`, `type`, `id` (int) agar kompatibel dengan `AnnouncementItem.fromJson` di Flutter
     await setDoc(
       doc(db, 'cms_announcements', id),
-      {
+      stripUndefined({
         ...record,
         id: numericId,
         message: record.body,
         type: record.severity,
-        // Pertahankan waktu pembuatan asli saat update (jangan reset ke now).
         created_at: normalizeAuditLogCreatedAt(existingData?.created_at) || nowIso,
-      },
+      }),
       { merge: true },
     );
     await this.writeAuditLog(
@@ -1823,6 +2269,28 @@ export class FirebaseCmsDataService implements CmsDataService {
       `Pengumuman "${record.title}" (${record.is_active ? 'AKTIF' : 'NONAKTIF'})`,
     );
     return record;
+  }
+
+  public async toggleAnnouncementActive(
+    actor: CmsUserRecord,
+    announcementId: string,
+    isActive: boolean,
+  ): Promise<CmsAnnouncementRecord> {
+    await this.ensureLiveSession(actor);
+    assertPermission(actor, 'announcements:write');
+    const db = getFirebaseDb();
+    const snap = await getDoc(doc(db, 'cms_announcements', announcementId));
+    if (!snap.exists()) {
+      throw new CmsAuthError('NOT_FOUND', 'Pengumuman tidak ditemukan.');
+    }
+    const data = snap.data() as Record<string, unknown>;
+    return this.upsertAnnouncement(actor, {
+      id: snap.id,
+      title: String(data.title ?? ''),
+      body: String(data.body ?? data.message ?? ''),
+      severity: ((data.severity ?? data.type) as CmsAnnouncementRecord['severity']) ?? 'info',
+      is_active: isActive,
+    });
   }
 
   public async deleteAnnouncement(actor: CmsUserRecord, announcementId: string): Promise<void> {
@@ -1844,36 +2312,44 @@ export class FirebaseCmsDataService implements CmsDataService {
     const db = getFirebaseDb();
     const snap = await getDocs(query(collection(db, 'cms_media'), orderBy('created_at', 'desc'), limit(100)));
 
-    const records: CmsMediaRecord[] = [];
-    for (const d of snap.docs) {
-      const data = d.data() as Partial<CmsMediaRecord>;
-      let signedUrl = data.signed_url ?? '';
-      let expiresAt = data.signed_url_expires_at ?? '';
+    return Promise.all(
+      snap.docs.map(async (d) => {
+        const data = d.data() as Partial<CmsMediaRecord>;
+        const bucket =
+          data.bucket ??
+          (data.storage_path?.startsWith('cms-public-media/')
+            ? SUPABASE_PUBLIC_MEDIA_BUCKET
+            : SUPABASE_MEDIA_BUCKET);
+        const isPublic = bucket === SUPABASE_PUBLIC_MEDIA_BUCKET && Boolean(data.public_url);
+        let signedUrl = isPublic ? (data.public_url ?? '') : (data.signed_url ?? '');
+        let expiresAt = isPublic ? '' : (data.signed_url_expires_at ?? '');
 
-      if (data.storage_path && (!signedUrl || isSignedUrlExpired(expiresAt))) {
-        try {
-          const refreshed = await createSignedMediaUrl(data.storage_path);
-          signedUrl = refreshed.signedUrl;
-          expiresAt = refreshed.expiresAt;
-        } catch {
-          // Biarkan kosong jika storage gagal agar UI menampilkan tombol refresh
+        if (!isPublic && data.storage_path && (!signedUrl || isSignedUrlExpired(expiresAt))) {
+          try {
+            const refreshed = await createSignedMediaUrl(data.storage_path);
+            signedUrl = refreshed.signedUrl;
+            expiresAt = refreshed.expiresAt;
+          } catch {
+            // Biarkan kosong jika storage gagal agar UI menampilkan tombol refresh
+          }
         }
-      }
 
-      records.push({
-        id: d.id,
-        file_name: data.file_name ?? d.id,
-        storage_path: data.storage_path ?? '',
-        signed_url: signedUrl,
-        signed_url_expires_at: expiresAt,
-        mime_type: data.mime_type ?? 'image/webp',
-        size_bytes: Number(data.size_bytes ?? 0),
-        uploaded_by: data.uploaded_by ?? '',
-        uploaded_by_name: data.uploaded_by_name ?? 'Staf',
-        created_at: data.created_at ?? '',
-      });
-    }
-    return records;
+        return {
+          id: d.id,
+          file_name: data.file_name ?? d.id,
+          storage_path: data.storage_path ?? '',
+          signed_url: signedUrl,
+          signed_url_expires_at: expiresAt,
+          public_url: data.public_url,
+          bucket,
+          mime_type: data.mime_type ?? 'image/webp',
+          size_bytes: Number(data.size_bytes ?? 0),
+          uploaded_by: data.uploaded_by ?? '',
+          uploaded_by_name: data.uploaded_by_name ?? 'Staf',
+          created_at: normalizeAuditLogCreatedAt(data.created_at) || String(data.created_at ?? ''),
+        };
+      }),
+    );
   }
 
   public async uploadMedia(actor: CmsUserRecord, file: UploadMediaInput): Promise<CmsMediaRecord> {
@@ -1888,12 +2364,39 @@ export class FirebaseCmsDataService implements CmsDataService {
       throw new CmsAuthError('MEDIA_VALIDATION_ERROR', 'Pilih file gambar asli sebelum mengunggah ke Supabase Storage.');
     }
 
-    const { storagePath, signedUrl, expiresAt } = await uploadPrivateMediaToStorage(
-      actor.id,
-      file.name,
-      file.type,
-      file.file,
-    );
+    const magic = await validateImageMagicBytes(file.file);
+    if (!magic.valid) {
+      throw new CmsAuthError('MEDIA_VALIDATION_ERROR', magic.message);
+    }
+
+    const isPublic = file.visibility === 'public';
+    const targetBucket = isPublic ? SUPABASE_PUBLIC_MEDIA_BUCKET : SUPABASE_MEDIA_BUCKET;
+    let storagePath = '';
+    let signedUrl = '';
+    let expiresAt = '';
+    let publicUrl: string | undefined;
+
+    if (isPublic) {
+      const uploaded = await uploadPublicCoverToStorage(
+        actor.id,
+        file.name,
+        magic.detectedMime ?? file.type,
+        file.file,
+      );
+      storagePath = uploaded.storagePath;
+      publicUrl = uploaded.publicUrl;
+      signedUrl = uploaded.publicUrl;
+    } else {
+      const uploaded = await uploadPrivateMediaToStorage(
+        actor.id,
+        file.name,
+        magic.detectedMime ?? file.type,
+        file.file,
+      );
+      storagePath = uploaded.storagePath;
+      signedUrl = uploaded.signedUrl;
+      expiresAt = uploaded.expiresAt;
+    }
 
     const db = getFirebaseDb();
     const id = `media-${Date.now()}`;
@@ -1903,7 +2406,9 @@ export class FirebaseCmsDataService implements CmsDataService {
       storage_path: storagePath,
       signed_url: signedUrl,
       signed_url_expires_at: expiresAt,
-      mime_type: file.type,
+      public_url: publicUrl,
+      bucket: targetBucket,
+      mime_type: magic.detectedMime ?? file.type,
       size_bytes: file.size,
       uploaded_by: actor.id,
       uploaded_by_name: actor.name,
@@ -1911,13 +2416,22 @@ export class FirebaseCmsDataService implements CmsDataService {
     };
 
     try {
-      const { signed_url: _unused, ...firestorePayload } = record;
+      const firestorePayload = stripUndefined({
+        id: record.id,
+        file_name: record.file_name,
+        storage_path: record.storage_path,
+        signed_url_expires_at: expiresAt || undefined,
+        public_url: publicUrl,
+        bucket: targetBucket,
+        mime_type: record.mime_type,
+        size_bytes: record.size_bytes,
+        uploaded_by: record.uploaded_by,
+        uploaded_by_name: record.uploaded_by_name,
+        created_at: record.created_at,
+      });
       await setDoc(doc(db, 'cms_media', id), firestorePayload);
     } catch (error) {
-      // Objek Storage sudah terunggah tetapi metadata Firestore gagal ditulis.
-      // Best-effort hapus agar tidak menjadi orphan; error asli tetap dilempar ulang
-      // dalam bentuk yang jelas (tanpa isi file maupun token signed URL).
-      await cleanupOrphanedMediaUpload(storagePath, actor.id);
+      await cleanupOrphanedMediaUpload(storagePath, actor.id, deletePrivateMediaFromStorage, targetBucket);
       const reason = error instanceof Error ? error.message : 'kesalahan tidak diketahui';
       throw new CmsAuthError(
         'MEDIA_UPLOAD_FAILED',
@@ -1930,7 +2444,7 @@ export class FirebaseCmsDataService implements CmsDataService {
       'MEDIA_UPLOAD',
       'media',
       id,
-      `Mengunggah ${record.file_name} (${Math.round(record.size_bytes / 1024)} KB) ke ${storagePath}`,
+      `Mengunggah ${record.file_name} (${Math.round(record.size_bytes / 1024)} KB) ke ${targetBucket}/${storagePath}`,
     );
     return record;
   }
@@ -1944,14 +2458,26 @@ export class FirebaseCmsDataService implements CmsDataService {
       throw new CmsAuthError('NOT_FOUND', 'File media tidak ditemukan di Firestore.');
     }
     const data = snap.data() as CmsMediaRecord;
+    const bucket =
+      data.bucket ??
+      (data.storage_path?.startsWith('cms-public-media/')
+        ? SUPABASE_PUBLIC_MEDIA_BUCKET
+        : SUPABASE_MEDIA_BUCKET);
+    if (bucket === SUPABASE_PUBLIC_MEDIA_BUCKET && data.public_url) {
+      return {
+        ...data,
+        id: snap.id,
+        bucket,
+        signed_url: data.public_url,
+        signed_url_expires_at: '',
+      };
+    }
     const { signedUrl, expiresAt } = await createSignedMediaUrl(data.storage_path);
-    await updateDoc(ref, {
-      signed_url: signedUrl,
-      signed_url_expires_at: expiresAt,
-    });
+    // Token signed URL hanya disimpan di memori sesi klien (tidak ditulis kembali ke Firestore).
     return {
       ...data,
       id: snap.id,
+      bucket,
       signed_url: signedUrl,
       signed_url_expires_at: expiresAt,
     };
@@ -1968,14 +2494,23 @@ export class FirebaseCmsDataService implements CmsDataService {
       throw new CmsAuthError('NOT_FOUND', 'File media tidak ditemukan.');
     }
     const data = snap.data() as CmsMediaRecord;
-    if (data.uploaded_by && data.uploaded_by !== actor.id) {
+    if (data.uploaded_by && data.uploaded_by !== actor.id && actor.role !== 'super_admin') {
       throw new CmsAuthError(
         'FORBIDDEN_OWNERSHIP',
-        'Akses ditolak: Penghapusan aset media lintas pemilik tidak diizinkan secara langsung dari klien.',
+        'Akses ditolak: Hanya pemilik file atau Super Admin yang dapat menghapus aset media ini.',
       );
     }
     if (data.storage_path) {
-      await deletePrivateMediaFromStorage(data.storage_path, actor.id);
+      const bucket =
+        data.bucket ??
+        (data.storage_path.startsWith('cms-public-media/')
+          ? SUPABASE_PUBLIC_MEDIA_BUCKET
+          : SUPABASE_MEDIA_BUCKET);
+      await deletePrivateMediaFromStorage(
+        data.storage_path,
+        actor.role === 'super_admin' ? undefined : actor.id,
+        bucket,
+      );
     }
     await deleteDoc(ref);
     await this.writeAuditLog(actor, 'MEDIA_DELETE', 'media', mediaId, `Menghapus aset media ${data.file_name}`);
@@ -2052,6 +2587,12 @@ export class FirebaseCmsDataService implements CmsDataService {
     newPassword: string,
   ): Promise<void> {
     await this.ensureLiveSession(actor);
+    if (newPassword.length < 8) {
+      throw new CmsAuthError(
+        'WEAK_PASSWORD',
+        'Kata sandi baru minimal 8 karakter dengan kombinasi huruf, angka, dan simbol.',
+      );
+    }
     const auth = getFirebaseAuth();
     const user = auth.currentUser;
     if (!user || !user.email) {

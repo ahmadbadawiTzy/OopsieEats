@@ -19,13 +19,19 @@ export interface CmsUserRecord {
 export interface CmsFoodRecord {
   id: string;
   name: string;
+  name_en?: string;
   category: string;
   yolo_class: string;
   calories_per_100g: number;
   protein_per_100g: number;
   carbs_per_100g: number;
   fat_per_100g: number;
+  serving_size_g?: number;
+  source?: string;
+  has_nutrition_data?: boolean;
+  deactivation_reason?: string;
   is_active: boolean;
+  created_at?: string;
   updated_at: string;
   updated_by: string;
 }
@@ -71,6 +77,8 @@ export interface CmsMediaRecord {
   storage_path: string;
   signed_url: string;
   signed_url_expires_at: string;
+  public_url?: string;
+  bucket?: 'food-history-images' | 'cms-public-media';
   mime_type: string;
   size_bytes: number;
   uploaded_by: string;
@@ -80,7 +88,7 @@ export interface CmsMediaRecord {
 
 /**
  * Selaras dengan whitelist `isValidAuditLog` di `firestore.rules`:
- * keys: id, user_id, user_email, performed_by, action, entity_type, entity_id, details, created_at
+ * keys: id, user_id, user_email, performed_by, actor_role, action, entity_type, entity_id, details, created_at
  */
 export interface CmsAuditLogRecord {
   id: string;
@@ -104,6 +112,16 @@ export interface CmsSystemConfig {
   updated_by: string;
 }
 
+export interface CmsSessionInfo {
+  mode: 'firebase' | 'in_memory';
+  authTimeIso?: string;
+  expiresAtIso?: string;
+  remainingMinutes?: number;
+  emailVerified: boolean;
+  mfaSupported: boolean;
+  persistenceMode: 'memory';
+}
+
 export interface CmsDashboardSummary {
   users: {
     total: number;
@@ -111,6 +129,7 @@ export interface CmsDashboardSummary {
     pending_profile: number;
     suspended: number;
     staff_count: number;
+    capped?: boolean;
   };
   content: {
     articles_total: number;
@@ -120,6 +139,9 @@ export interface CmsDashboardSummary {
     articles_archived: number;
     categories_total: number;
     foods_total: number;
+    foods_active?: number;
+    foods_unmapped_yolo?: number;
+    foods_high_deviation?: number;
     announcements_active: number;
     media_total: number;
   };

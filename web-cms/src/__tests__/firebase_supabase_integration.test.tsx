@@ -270,7 +270,7 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
     const cfg = await svc.updateSystemConfig(superAdmin, { atwater_max_deviation_percent: 25 });
     expect(cfg.atwater_max_deviation_percent).toBe(25);
     const logs = await svc.listAuditLogs(superAdmin);
-    expect(logs.some((l) => l.action === 'FOOD_CREATE' && l.entity_type === 'food')).toBe(true);
+    expect(logs.some((l) => l.action === 'FOOD_UPSERT' && l.entity_type === 'food')).toBe(true);
     expect(logs.some((l) => l.action === 'SYSTEM_CONFIG_UPDATE')).toBe(true);
   });
 
@@ -296,7 +296,9 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
     const svc = new FirebaseCmsDataService();
     const admin = await svc.loginStaff('admin@oopsieeats.com', 'password123');
 
-    const blob = new Blob(['fake-webp-bytes'], { type: 'image/webp' });
+    // Valid WEBP magic bytes: RIFF....WEBP
+    const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+    const blob = new Blob([webpBytes], { type: 'image/webp' });
     const uploaded = await svc.uploadMedia(admin, {
       name: 'piring-sehat.webp',
       type: 'image/webp',
@@ -315,13 +317,17 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
     expect(isSignedUrlExpired('2020-01-01T00:00:00.000Z')).toBe(true);
     mockFirestoreStore.set(`cms_media/${uploaded.id}`, {
       ...uploaded,
-      signed_url: '',
+      signed_url: undefined,
       signed_url_expires_at: '2020-01-01T00:00:00.000Z',
     });
 
     const refreshedList = await svc.listMedia(admin);
     expect(refreshedList[0].signed_url).toContain('token=signed-');
     expect(isSignedUrlExpired(refreshedList[0].signed_url_expires_at)).toBe(false);
+
+    const refreshedOne = await svc.refreshMediaSignedUrl(admin, uploaded.id);
+    expect(refreshedOne.signed_url).toContain('token=signed-');
+    expect(mockFirestoreStore.get(`cms_media/${uploaded.id}`)?.signed_url).toBeUndefined();
 
     await svc.deleteMedia(admin, uploaded.id);
     expect((await svc.listMedia(admin)).length).toBe(0);
@@ -352,7 +358,8 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
     await expect(svc.listFoods(limited)).rejects.toThrow(CmsAuthError);
   });
 
-  it('demands a provider second factor for super_admin', async () => {
+  it('demands a provider second factor for super_admin when mfa_enforced is true', async () => {
+    mockFirestoreStore.get('users/sa-live')!.mfa_enforced = true;
     mockSecondFactor = null;
     const svc = new FirebaseCmsDataService();
     await expect(svc.loginStaff('super@oopsieeats.com', 'test-password')).rejects.toThrow(/akses tidak tersedia/i);
