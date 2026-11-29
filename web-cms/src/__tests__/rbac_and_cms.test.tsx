@@ -344,5 +344,29 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
         expect(screen.getByTestId('btn-publish-article')).toBeDisabled();
       });
     });
+
+    it('mengunci tombol dan menampilkan countdown lockout setelah 5 kali gagal berturut-turut', async () => {
+      const service = new InMemoryCmsDataService();
+      render(<App service={service} initialActor={null} />);
+
+      const emailInput = screen.getByTestId('input-email');
+      const pwdInput = screen.getByTestId('input-password');
+      const submitBtn = screen.getByTestId('btn-login-submit');
+
+      fireEvent.change(emailInput, { target: { value: 'wrong@oopsieeats.com' } });
+      fireEvent.change(pwdInput, { target: { value: 'wrong-pass' } });
+
+      for (let i = 0; i < 5; i++) {
+        fireEvent.click(submitBtn);
+        await waitFor(() => {
+          expect(screen.getByTestId('auth-error-banner') || screen.queryByTestId('lockout-banner')).toBeInTheDocument();
+        });
+      }
+
+      await waitFor(() => {
+        expect(screen.getByTestId('lockout-banner')).toHaveTextContent(/Terlalu banyak percobaan gagal \(5\/5\)/i);
+        expect(screen.getByTestId('btn-login-submit')).toBeDisabled();
+      });
+    });
   });
 });

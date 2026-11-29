@@ -8,12 +8,40 @@ export const LoginPage: React.FC = () => {
   const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+
+  React.useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setLockoutSeconds((prev) => {
+        if (prev <= 1) {
+          setFailedAttempts(0);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [lockoutSeconds]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lockoutSeconds > 0) return;
     setSubmitting(true);
     try {
-      await login(email, password);
+      const ok = await login(email, password);
+      if (ok) {
+        setFailedAttempts(0);
+      } else {
+        setFailedAttempts((prev) => {
+          const next = prev + 1;
+          if (next >= 5) {
+            setLockoutSeconds(60);
+          }
+          return next;
+        });
+      }
     } finally {
       setSubmitting(false);
     }
@@ -36,7 +64,25 @@ export const LoginPage: React.FC = () => {
           <p className="neo-brand-subtitle">Portal Staf & Manajemen Konten</p>
         </div>
 
-        {authError && (
+        {lockoutSeconds > 0 ? (
+          <div
+            role="alert"
+            data-testid="lockout-banner"
+            className="neo-card-recess"
+            style={{
+              background: '#DC2626',
+              color: '#FFFFFF',
+              marginBottom: '1rem',
+              fontWeight: 800,
+              fontSize: '0.85rem',
+              padding: '0.75rem',
+            }}
+          >
+            <span>
+              Terlalu banyak percobaan gagal (5/5). Akses masuk dijeda selama {lockoutSeconds} detik demi keamanan.
+            </span>
+          </div>
+        ) : authError ? (
           <div
             role="alert"
             data-testid="auth-error-banner"
@@ -48,13 +94,18 @@ export const LoginPage: React.FC = () => {
               fontWeight: 800,
               fontSize: '0.85rem',
               display: 'flex',
-              alignItems: 'flex-start',
-              gap: '0.55rem',
+              flexDirection: 'column',
+              gap: '0.35rem',
             }}
           >
             <span>{authError}</span>
+            {failedAttempts > 0 && (
+              <span style={{ fontSize: '0.75rem', opacity: 0.9 }}>
+                Percobaan gagal: {failedAttempts}/5 sebelum sistem menjeda akses sementara.
+              </span>
+            )}
           </div>
-        )}
+        ) : null}
 
         <form onSubmit={(e) => void handleSubmit(e)}>
           <div style={{ marginBottom: '0.9rem' }}>
@@ -96,12 +147,18 @@ export const LoginPage: React.FC = () => {
           <button
             type="submit"
             data-testid="btn-login-submit"
-            disabled={submitting}
+            disabled={submitting || lockoutSeconds > 0}
             className="neo-btn neo-btn-lime"
             style={{ width: '100%', padding: '0.75rem' }}
           >
             <Lock size={16} />
-            <span>{submitting ? 'Memverifikasi Otorisasi...' : 'Masuk ke Web CMS'}</span>
+            <span>
+              {lockoutSeconds > 0
+                ? `Terkunci Sementara (${lockoutSeconds}d)`
+                : submitting
+                  ? 'Memverifikasi Otorisasi...'
+                  : 'Masuk ke Web CMS'}
+            </span>
           </button>
         </form>
       </div>

@@ -9,6 +9,7 @@ export interface CmsUserRecord {
   is_active: boolean;
   is_profile_complete: boolean;
   permissions: PermissionKey[];
+  mfa_enforced?: boolean;
   deactivation_reason?: string;
   created_at: string;
   updated_at?: string;

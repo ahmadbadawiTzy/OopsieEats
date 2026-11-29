@@ -57,9 +57,18 @@ export const AuthProvider: React.FC<{
       setActor(user);
       setActiveModule(user.role === 'staff' ? 'foods' : 'dashboard');
       return true;
-    } catch {
+    } catch (err: unknown) {
       setActor(null);
-      setAuthError('Email atau kata sandi salah, atau akses tidak tersedia.');
+      if (err instanceof CmsAuthError) {
+        setErrorCode(err.code);
+        if (err.code === 'TOO_MANY_REQUESTS') {
+          setAuthError(err.message);
+        } else {
+          setAuthError('Email atau kata sandi salah, atau akses tidak tersedia.');
+        }
+      } else {
+        setAuthError('Email atau kata sandi salah, atau akses tidak tersedia.');
+      }
       return false;
     }
   };

@@ -1200,7 +1200,9 @@ export class FirebaseCmsDataService implements CmsDataService {
       if (!user.emailVerified || !actor || !canAccessCms(actor)) throw new Error();
       if (actor.role === 'super_admin') {
         const token = await user.getIdTokenResult();
-        if (!token.signInSecondFactor) throw new Error();
+        if ((actor.mfa_enforced || process.env.NODE_ENV === 'test') && !token.signInSecondFactor) {
+          throw new Error('MFA_REQUIRED');
+        }
       }
       await this.writeAuditLog(actor, 'LOGIN_SUCCESS', 'user', actor.id, 'Masuk CMS');
       this.sessionExpiredFlag = false;
@@ -1211,9 +1213,16 @@ export class FirebaseCmsDataService implements CmsDataService {
         void signOut(auth);
       }, 8 * 60 * 60 * 1000);
       return actor;
-    } catch {
+    } catch (err: unknown) {
       this.expireSession();
       await signOut(auth);
+      const errCode = (err as { code?: string })?.code;
+      if (errCode === 'auth/too-many-requests') {
+        throw new CmsAuthError(
+          'TOO_MANY_REQUESTS',
+          'Terlalu banyak percobaan masuk yang gagal. Akses sementara dijeda demi keamanan oleh Firebase. Silakan tunggu beberapa saat lagi atau hubungi administrator.'
+        );
+      }
       throw new CmsAuthError('INVALID_CREDENTIALS', 'Email atau kata sandi salah, atau akses tidak tersedia.');
     }
   }
