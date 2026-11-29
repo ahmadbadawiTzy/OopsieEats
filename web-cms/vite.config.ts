@@ -11,10 +11,14 @@ const publicKeys = new Set([
   'VITE_FIREBASE_MEASUREMENT_ID',
 ]);
 
+const isPlatformKey = (key: string) =>
+  key === 'VITE_USER_NODE_ENV' || key.startsWith('VITE_VERCEL_');
+
 function checkClientEnvironment(mode: string) {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
-  if (Object.keys(env).some(key => !publicKeys.has(key))) {
-    throw new Error('Unexpected public environment variable. Review VITE_* names before building.');
+  const unexpected = Object.keys(env).filter(key => !publicKeys.has(key) && !isPlatformKey(key));
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected public environment variable: ${unexpected.join(', ')}. Review VITE_* names before building.`);
   }
   const key = env.VITE_SUPABASE_ANON_KEY;
   if (key && !key.startsWith('sb_publishable_')) {
