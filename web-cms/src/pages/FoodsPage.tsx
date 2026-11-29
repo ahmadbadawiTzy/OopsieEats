@@ -1,352 +1,1013 @@
-import React, { useEffect, useState } from 'react';
-import { Calculator, Edit3, Plus, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Archive,
+  Download,
+  PenLine,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { validateAtwater } from '../core/atwater';
+import {
+  buildSafeCsv,
+  parseFoodImportPayload,
+} from '../core/security';
+import {
+  FOOD_CATEGORY_PRESETS,
+  YOLO_FOOD_CLASSES,
+} from '../core/yoloClasses';
+import {
+  ConfirmDialog,
+  EmptyState,
+  FieldHelp,
+  InlineAlert,
+  NeoModal,
+  PageHeader,
+  SkeletonBlock,
+} from '../components/NeoPrimitives';
+import { UpsertFoodInput } from '../services/cmsRepository';
 import { CmsFoodRecord } from '../types/models';
 
+const PAGE_SIZE = 15;
+
+interface FoodFormState {
+  id?: string;
+  name: string;
+  name_en: string;
+  category: string;
+  yolo_class: string;
+  calories_per_100g: string;
+  protein_per_100g: string;
+  carbs_per_100g: string;
+  fat_per_100g: string;
+  serving_size_g: string;
+  source: string;
+  is_active: boolean;
+}
+
+const EMPTY_FORM: FoodFormState = {
+  id: undefined,
+  name: '',
+  name_en: '',
+  category: FOOD_CATEGORY_PRESETS[0],
+  yolo_class: '',
+  calories_per_100g: '',
+  protein_per_100g: '',
+  carbs_per_100g: '',
+  fat_per_100g: '',
+  serving_size_g: '100',
+  source: 'Manual CMS',
+  is_active: true,
+};
+
+type QualityFilter = 'all' | 'active' | 'inactive' | 'unmapped_yolo' | 'high_deviation';
+
 export const FoodsPage: React.FC = () => {
-  const { actor, service, checkPermission, handleServiceError } = useAuth();
+  const {
+    actor,
+    service,
+    handleServiceError,
+    checkPermission,
+    showToast,
+    setIsDirty,
+    moduleFilter,
+    clearModuleFilter,
+  } = useAuth();
+
   const [foods, setFoods] = useState<CmsFoodRecord[]>([]);
-  const [editingId, setEditingId] = useState<string | undefined>(undefined);
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('Hidangan Utama');
-  const [yoloClass, setYoloClass] = useState('');
-  const [calories, setCalories] = useState('165');
-  const [protein, setProtein] = useState('31');
-  const [carbs, setCarbs] = useState('0');
-  const [fat, setFat] = useState('3.6');
-  const [maxDeviationPercent, setMaxDeviationPercent] = useState(30);
+  const [maxDeviation, setMaxDeviation] = useState<number>(30);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState<FoodFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
-  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [qualityFilter, setQualityFilter] = useState<QualityFilter>('all');
+  const [page, setPage] = useState(1);
+
+  const [deleteTarget, setDeleteTarget] = useState<CmsFoodRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
-    if (!actor || !checkPermission('foods:read')) return;
-    Promise.all([service.listFoods(actor), checkPermission('foods:write') ? service.getSystemConfig(actor) : null])
-      .then(([foodRows, cfg]) => {
-        setFoods(foodRows);
-        if (cfg) setMaxDeviationPercent(cfg.atwater_max_deviation_percent);
-      })
-      .catch(handleServiceError);
-  }, [actor, service, checkPermission, handleServiceError]);
+    if (
+      moduleFilter === 'active' ||
+      moduleFilter === 'inactive' ||
+      moduleFilter === 'unmapped_yolo' ||
+      moduleFilter === 'high_deviation' ||
+      moduleFilter === 'all'
+    ) {
+      setQualityFilter(moduleFilter);
+      setPage(1);
+      clearModuleFilter();
+    }
+  }, [moduleFilter, clearModuleFilter]);
 
-  if (!actor || !checkPermission('foods:read')) {
-    return (
-      <div className="neo-card" role="alert">
-        Akses Ditolak: Hanya Admin dan Super Admin yang diizinkan mengelola Katalog Makanan & Nutrisi.
-      </div>
+  useEffect(() => {
+    return () => setIsDirty(false);
+  }, [setIsDirty]);
+
+  const loadData = useCallback(async () => {
+    if (!actor) return;
+    setLoading(true);
+    try {
+      const [foodList, config] = await Promise.all([
+        service.listFoods(actor),
+        service.getSystemConfig(actor).catch(() => null),
+      ]);
+      setFoods(foodList);
+      if (config && typeof config.atwater_max_deviation_percent === 'number') {
+        setMaxDeviation(config.atwater_max_deviation_percent);
+      }
+    } catch (err) {
+      handleServiceError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [actor, service, handleServiceError]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const parsedFormNumbers = useMemo(() => {
+    const calories = Number(form.calories_per_100g);
+    const protein = Number(form.protein_per_100g);
+    const carbs = Number(form.carbs_per_100g);
+    const fat = Number(form.fat_per_100g);
+    const hasAnyNumber =
+      form.calories_per_100g.trim() !== '' ||
+      form.protein_per_100g.trim() !== '' ||
+      form.carbs_per_100g.trim() !== '' ||
+      form.fat_per_100g.trim() !== '';
+    return {
+      hasAnyNumber,
+      calories: Number.isFinite(calories) ? calories : 0,
+      protein: Number.isFinite(protein) ? protein : 0,
+      carbs: Number.isFinite(carbs) ? carbs : 0,
+      fat: Number.isFinite(fat) ? fat : 0,
+    };
+  }, [form.calories_per_100g, form.protein_per_100g, form.carbs_per_100g, form.fat_per_100g]);
+
+  const atwaterPreview = useMemo(() => {
+    if (!parsedFormNumbers.hasAnyNumber) return null;
+    return validateAtwater(
+      {
+        calories_per_100g: parsedFormNumbers.calories,
+        protein_per_100g: parsedFormNumbers.protein,
+        carbs_per_100g: parsedFormNumbers.carbs,
+        fat_per_100g: parsedFormNumbers.fat,
+      },
+      maxDeviation,
     );
-  }
+  }, [parsedFormNumbers, maxDeviation]);
 
-  const numericInput = {
-    calories_per_100g: Number(calories),
-    protein_per_100g: Number(protein),
-    carbs_per_100g: Number(carbs),
-    fat_per_100g: Number(fat),
+  const duplicateWarning = useMemo(() => {
+    const cleanName = form.name.trim().toLowerCase();
+    const cleanYolo = form.yolo_class.trim().toLowerCase();
+    const sameName = cleanName
+      ? foods.find((f) => f.id !== form.id && f.name.trim().toLowerCase() === cleanName)
+      : undefined;
+    const sameYolo = cleanYolo
+      ? foods.find((f) => f.id !== form.id && f.yolo_class.trim().toLowerCase() === cleanYolo)
+      : undefined;
+    if (sameName) {
+      return `Sudah ada item dengan nama serupa ("${sameName.name}"). Pastikan tidak membuat entri ganda.`;
+    }
+    if (sameYolo) {
+      return `Kelas YOLO "${sameYolo.yolo_class}" sudah digunakan oleh "${sameYolo.name}".`;
+    }
+    return null;
+  }, [foods, form.id, form.name, form.yolo_class]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(FOOD_CATEGORY_PRESETS);
+    foods.forEach((f) => {
+      if (f.category) set.add(f.category);
+    });
+    return Array.from(set);
+  }, [foods]);
+
+  const filteredFoods = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return foods.filter((f) => {
+      if (categoryFilter !== 'all' && f.category !== categoryFilter) return false;
+      if (qualityFilter === 'active' && !f.is_active) return false;
+      if (qualityFilter === 'inactive' && f.is_active) return false;
+      if (qualityFilter === 'unmapped_yolo' && (!f.is_active || f.yolo_class.trim() !== '')) return false;
+      if (qualityFilter === 'high_deviation' && validateAtwater(f, maxDeviation).isValid) return false;
+      if (!q) return true;
+      return (
+        f.name.toLowerCase().includes(q) ||
+        (f.name_en ?? '').toLowerCase().includes(q) ||
+        f.yolo_class.toLowerCase().includes(q) ||
+        f.category.toLowerCase().includes(q) ||
+        (f.source ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [foods, search, categoryFilter, qualityFilter, maxDeviation]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredFoods.length / PAGE_SIZE));
+  const pagedFoods = useMemo(
+    () => filteredFoods.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredFoods, page],
+  );
+
+  const importPreview = useMemo(() => {
+    if (!importText.trim()) return null;
+    return parseFoodImportPayload(importText, foods, maxDeviation);
+  }, [importText, foods, maxDeviation]);
+
+  const validImportRows = useMemo(
+    () => (importPreview?.rows ?? []).filter((row) => row.status === 'valid'),
+    [importPreview],
+  );
+
+  if (!actor) return null;
+
+  const canWrite = checkPermission('foods:write');
+  const canDelete = checkPermission('foods:delete');
+
+  const updateFormField = <K extends keyof FoodFormState>(key: K, value: FoodFormState[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    setIsDirty(true);
+    setFormError(null);
   };
-
-  const liveAtwater = validateAtwater(numericInput, maxDeviationPercent);
 
   const resetForm = () => {
-    setEditingId(undefined);
-    setName('');
-    setCategory('Hidangan Utama');
-    setYoloClass('');
-    setCalories('165');
-    setProtein('31');
-    setCarbs('0');
-    setFat('3.6');
+    setForm(EMPTY_FORM);
     setFormError(null);
+    setIsDirty(false);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const startEdit = (food: CmsFoodRecord) => {
+    setForm({
+      id: food.id,
+      name: food.name,
+      name_en: food.name_en ?? '',
+      category: food.category || FOOD_CATEGORY_PRESETS[0],
+      yolo_class: food.yolo_class,
+      calories_per_100g: String(food.calories_per_100g),
+      protein_per_100g: String(food.protein_per_100g),
+      carbs_per_100g: String(food.carbs_per_100g),
+      fat_per_100g: String(food.fat_per_100g),
+      serving_size_g: food.serving_size_g ? String(food.serving_size_g) : '100',
+      source: food.source ?? 'Manual CMS',
+      is_active: food.is_active,
+    });
     setFormError(null);
-    setFormSuccess(null);
+    setIsDirty(false);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canWrite) return;
+    setFormError(null);
+
+    if (!form.name.trim()) {
+      setFormError('Nama makanan (ID) wajib diisi.');
+      return;
+    }
+
+    const payload: UpsertFoodInput = {
+      id: form.id,
+      name: form.name.trim(),
+      name_en: form.name_en.trim() || undefined,
+      category: form.category.trim() || FOOD_CATEGORY_PRESETS[0],
+      yolo_class: form.yolo_class.trim(),
+      calories_per_100g: parsedFormNumbers.calories,
+      protein_per_100g: parsedFormNumbers.protein,
+      carbs_per_100g: parsedFormNumbers.carbs,
+      fat_per_100g: parsedFormNumbers.fat,
+      serving_size_g: Number(form.serving_size_g) > 0 ? Number(form.serving_size_g) : undefined,
+      source: form.source.trim() || 'Manual CMS',
+      is_active: form.is_active,
+    };
+
+    setSaving(true);
     try {
-      const saved = await service.upsertFood(actor, {
-        id: editingId,
-        name,
-        category,
-        yolo_class: yoloClass,
-        ...numericInput,
-        is_active: true,
-      });
-      setFoods((prev) => {
-        const exists = prev.some((f) => f.id === saved.id);
-        return exists ? prev.map((f) => (f.id === saved.id ? saved : f)) : [saved, ...prev];
-      });
-      setFormSuccess(`Makanan "${saved.name}" berhasil disimpan (Deviasi Atwater: ${liveAtwater.deviationPercent}%).`);
+      await service.upsertFood(actor, payload);
+      showToast('success', form.id ? `Perubahan "${payload.name}" disimpan.` : `Makanan "${payload.name}" ditambahkan.`);
       resetForm();
-    } catch (err) {
-      if (err instanceof Error) {
-        setFormError(err.message);
-      } else {
-        handleServiceError(err);
-      }
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan data makanan.';
+      setFormError(msg);
+      handleServiceError(err);
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleDelete = async (foodId: string) => {
+  const handleToggleActive = async (food: CmsFoodRecord) => {
     try {
-      await service.deleteFood(actor, foodId);
-      setFoods((prev) => prev.filter((f) => f.id !== foodId));
-      setFormSuccess('Data makanan berhasil dihapus.');
+      await service.toggleFoodActive(
+        actor,
+        food.id,
+        !food.is_active,
+        food.is_active ? 'Dinonaktifkan dari CMS' : undefined,
+      );
+      showToast(
+        'success',
+        food.is_active
+          ? `"${food.name}" dinonaktifkan dari aplikasi mobile.`
+          : `"${food.name}" diaktifkan kembali.`,
+      );
+      await loadData();
     } catch (err) {
       handleServiceError(err);
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await service.deleteFood(actor, deleteTarget.id);
+      showToast('success', `Makanan "${deleteTarget.name}" dihapus permanen.`);
+      if (form.id === deleteTarget.id) resetForm();
+      setDeleteTarget(null);
+      await loadData();
+    } catch (err) {
+      handleServiceError(err);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      'id',
+      'name',
+      'name_en',
+      'category',
+      'yolo_class',
+      'calories_per_100g',
+      'protein_per_100g',
+      'carbs_per_100g',
+      'fat_per_100g',
+      'serving_size_g',
+      'source',
+      'is_active',
+    ];
+    const rows = filteredFoods.map((f) => [
+      f.id,
+      f.name,
+      f.name_en ?? '',
+      f.category,
+      f.yolo_class,
+      f.calories_per_100g,
+      f.protein_per_100g,
+      f.carbs_per_100g,
+      f.fat_per_100g,
+      f.serving_size_g ?? '',
+      f.source ?? '',
+      f.is_active ? 'true' : 'false',
+    ]);
+    const csv = buildSafeCsv(headers, rows);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `oopsieeats-foods-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('success', `${filteredFoods.length} item makanan diekspor ke CSV.`);
+  };
+
+  const handleRunBulkImport = async () => {
+    if (validImportRows.length === 0) return;
+    setImporting(true);
+    try {
+      const items: UpsertFoodInput[] = validImportRows.map((r) => ({
+        name: r.data.name,
+        name_en: r.data.name_en,
+        category: r.data.category,
+        yolo_class: r.data.yolo_class,
+        calories_per_100g: r.data.calories_per_100g,
+        protein_per_100g: r.data.protein_per_100g,
+        carbs_per_100g: r.data.carbs_per_100g,
+        fat_per_100g: r.data.fat_per_100g,
+        serving_size_g: r.data.serving_size_g,
+        source: r.data.source ?? 'Impor Massal CMS',
+        is_active: r.data.is_active ?? true,
+      }));
+      const result = await service.bulkUpsertFoods(actor, items);
+      showToast(
+        result.failed > 0 ? 'warning' : 'success',
+        `Impor selesai: ${result.imported} berhasil${result.failed > 0 ? `, ${result.failed} gagal` : ''}.`,
+      );
+      setShowImportModal(false);
+      setImportText('');
+      await loadData();
+    } catch (err) {
+      handleServiceError(err);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <div className="neo-card">
-        <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
-          Katalog Makanan (Per 100g) & Simulator Formula Atwater
-        </h2>
-        <p style={{ margin: '0.25rem 0 0', fontSize: '0.86rem', color: 'var(--neo-ink-secondary)' }}>
-          Setiap entri divalidasi dengan rumus energi Atwater <strong>4P + 4C + 9F</strong> (toleransi deviasi maksimum 30%).
-        </p>
-      </div>
+    <div className="neo-stack">
+      <PageHeader
+        title="Katalog Makanan"
+        subtitle={`Kelola nutrisi per 100g dan pemetaan 29 kelas YOLO. Toleransi Atwater aktif: ${maxDeviation}%.`}
+        actions={
+          <>
+            {canWrite && (
+              <button
+                type="button"
+                className="neo-btn neo-btn-sm neo-btn-hazard"
+                onClick={() => setShowImportModal(true)}
+              >
+                <Upload size={15} aria-hidden="true" />
+                <span>Impor Massal</span>
+              </button>
+            )}
+            {canDelete && (
+              <button
+                type="button"
+                className="neo-btn neo-btn-sm"
+                onClick={handleExportCsv}
+                disabled={filteredFoods.length === 0}
+              >
+                <Download size={15} aria-hidden="true" />
+                <span>Ekspor CSV</span>
+              </button>
+            )}
+          </>
+        }
+      />
 
-      {formError && (
-        <div
-          role="alert"
-          data-testid="food-form-error"
-          className="neo-card"
-          style={{ background: 'var(--neo-alert)', color: '#FFFFFF', fontWeight: 800 }}
-        >
-          {formError}
-        </div>
+      {/* Food Editor Form */}
+      {canWrite && (
+        <section className="neo-card" aria-label="Formulir Data Makanan">
+          <div className="neo-row-between" style={{ marginBottom: 14 }}>
+            <h2 className="neo-section-title" style={{ margin: 0 }}>
+              {form.id ? `Edit Makanan: ${form.name}` : 'Tambah Makanan Baru'}
+            </h2>
+            {form.id && (
+              <button type="button" className="neo-btn neo-btn-sm" onClick={resetForm}>
+                <RotateCcw size={14} aria-hidden="true" />
+                <span>Batal Edit</span>
+              </button>
+            )}
+          </div>
+
+          <form className="neo-stack" onSubmit={(e) => void handleSave(e)}>
+            {formError && <InlineAlert tone="error">{formError}</InlineAlert>}
+            {duplicateWarning && (
+              <InlineAlert tone="warning" title="Potensi duplikat terdeteksi">
+                {duplicateWarning}
+              </InlineAlert>
+            )}
+
+            <div className="neo-grid-2">
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-name">
+                  Nama Makanan (ID)
+                </label>
+                <input
+                  id="food-name"
+                  className="neo-input"
+                  value={form.name}
+                  onChange={(e) => updateFormField('name', e.target.value)}
+                  placeholder="Contoh: Rendang Sapi"
+                  required
+                />
+              </div>
+
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-name-en">
+                  Nama Inggris (Opsional)
+                </label>
+                <input
+                  id="food-name-en"
+                  className="neo-input"
+                  value={form.name_en}
+                  onChange={(e) => updateFormField('name_en', e.target.value)}
+                  placeholder="Contoh: Beef Rendang"
+                />
+              </div>
+
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-category">
+                  Kategori
+                </label>
+                <select
+                  id="food-category"
+                  className="neo-select"
+                  value={form.category}
+                  onChange={(e) => updateFormField('category', e.target.value)}
+                >
+                  {categories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-yolo">
+                  Kelas Deteksi YOLO (29 Kelas Resmi)
+                </label>
+                <select
+                  id="food-yolo"
+                  className="neo-select"
+                  value={form.yolo_class}
+                  onChange={(e) => updateFormField('yolo_class', e.target.value)}
+                >
+                  <option value="">— Belum dipetakan ke kamera YOLO —</option>
+                  {YOLO_FOOD_CLASSES.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
+                </select>
+                <FieldHelp>
+                  Digunakan aplikasi mobile untuk mencocokkan hasil pindai kamera secara otomatis.
+                </FieldHelp>
+              </div>
+            </div>
+
+            <div className="neo-grid-4">
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-cal">
+                  Kalori (kkal / 100g)
+                </label>
+                <input
+                  id="food-cal"
+                  data-testid="input-food-calories"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="5000"
+                  className="neo-input"
+                  value={form.calories_per_100g}
+                  onChange={(e) => updateFormField('calories_per_100g', e.target.value)}
+                  placeholder="0"
+                  required
+                />
+              </div>
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-protein">
+                  Protein (g)
+                </label>
+                <input
+                  id="food-protein"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="500"
+                  className="neo-input"
+                  value={form.protein_per_100g}
+                  onChange={(e) => updateFormField('protein_per_100g', e.target.value)}
+                  placeholder="0"
+                  required
+                />
+              </div>
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-carbs">
+                  Karbohidrat (g)
+                </label>
+                <input
+                  id="food-carbs"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="500"
+                  className="neo-input"
+                  value={form.carbs_per_100g}
+                  onChange={(e) => updateFormField('carbs_per_100g', e.target.value)}
+                  placeholder="0"
+                  required
+                />
+              </div>
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-fat">
+                  Lemak (g)
+                </label>
+                <input
+                  id="food-fat"
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="500"
+                  className="neo-input"
+                  value={form.fat_per_100g}
+                  onChange={(e) => updateFormField('fat_per_100g', e.target.value)}
+                  placeholder="0"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="neo-grid-2">
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-serving">
+                  Ukuran Porsi Standar (gram)
+                </label>
+                <input
+                  id="food-serving"
+                  type="number"
+                  min="1"
+                  max="10000"
+                  className="neo-input"
+                  value={form.serving_size_g}
+                  onChange={(e) => updateFormField('serving_size_g', e.target.value)}
+                />
+              </div>
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="food-source">
+                  Sumber Referensi Gizi
+                </label>
+                <input
+                  id="food-source"
+                  className="neo-input"
+                  value={form.source}
+                  onChange={(e) => updateFormField('source', e.target.value)}
+                  placeholder="Contoh: TKPI 2020 / USDA / Manual CMS"
+                />
+              </div>
+            </div>
+
+            {/* Transparent Atwater Preview */}
+            <div data-testid="atwater-preview">
+              <InlineAlert
+                tone={!atwaterPreview || atwaterPreview.isValid ? 'success' : 'error'}
+                title={
+                  <span data-testid="atwater-status-badge">
+                    {!atwaterPreview
+                      ? `Atwater Valid (Siap hitung — batas toleransi ${maxDeviation}%)`
+                      : atwaterPreview.isValid
+                        ? `Atwater Valid (Deviasi ${atwaterPreview.deviationPercent.toFixed(1)}% ≤ ${maxDeviation}%)`
+                        : `Atwater Tidak Valid (Deviasi ${atwaterPreview.deviationPercent.toFixed(1)}% > ${maxDeviation}%)`}
+                  </span> as unknown as string
+                }
+              >
+                {atwaterPreview ? (
+                  <>
+                    Estimasi Atwater: <strong>{atwaterPreview.expectedCalories.toFixed(1)} kkal</strong>{' '}
+                    (4×P + 4×K + 9×L) dibandingkan input <strong>{parsedFormNumbers.calories} kkal</strong>.
+                    Aplikasi mobile memvalidasi batas 30% saat kalkulasi gizi.
+                  </>
+                ) : (
+                  <>
+                    Masukkan kalori dan makronutrisi per 100g untuk melihat perhitungan Atwater (4×P + 4×K + 9×L).
+                  </>
+                )}
+              </InlineAlert>
+            </div>
+
+            <div className="neo-row-between">
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={form.is_active}
+                  onChange={(e) => updateFormField('is_active', e.target.checked)}
+                />
+                <span>Aktif dan tampil di aplikasi mobile</span>
+              </label>
+
+              <div className="neo-row">
+                {form.id && (
+                  <button type="button" className="neo-btn" onClick={resetForm}>
+                    Batal
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  data-testid="btn-save-food"
+                  className="neo-btn neo-btn-lime"
+                  disabled={saving || (atwaterPreview !== null && !atwaterPreview.isValid)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  <span>{saving ? 'Menyimpan...' : form.id ? 'Simpan Perubahan' : 'Simpan Makanan'}</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        </section>
       )}
 
-      {formSuccess && (
-        <div
-          role="status"
-          data-testid="food-form-success"
-          className="neo-card"
-          style={{ background: 'var(--neo-lime)', fontWeight: 800 }}
-        >
-          {formSuccess}
-        </div>
-      )}
-
-      {checkPermission('foods:write') && <div className="neo-grid-2">
-        <form className="neo-card" onSubmit={(e) => void handleSubmit(e)}>
-          <h3 style={{ marginTop: 0, fontWeight: 900 }}>
-            {editingId ? 'Perbarui Data Makanan' : 'Tambah Makanan Baru'}
-          </h3>
-
-          <div style={{ marginBottom: '0.75rem' }}>
-            <label htmlFor="food-name" className="neo-label">
-              Nama Makanan
+      {/* Filter Bar & Catalog Table */}
+      <section className="neo-card neo-stack" aria-label="Daftar Katalog Makanan">
+        <div className="neo-filter-bar">
+          <div style={{ flex: '1 1 220px' }}>
+            <label htmlFor="food-search" className="sr-only">
+              Cari makanan
             </label>
             <input
-              id="food-name"
-              data-testid="input-food-name"
-              type="text"
-              required
+              id="food-search"
+              type="search"
               className="neo-input"
-              placeholder="Contoh: Rendang Daging Sapi"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              placeholder="Cari nama makanan, kelas YOLO, atau sumber..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
-            <div>
-              <label htmlFor="food-category" className="neo-label">
-                Kategori
-              </label>
-              <input
-                id="food-category"
-                data-testid="input-food-category"
-                type="text"
-                required
-                className="neo-input"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              />
-            </div>
-            <div>
-              <label htmlFor="food-yolo" className="neo-label">
-                Label Kelas YOLO
-              </label>
-              <input
-                id="food-yolo"
-                data-testid="input-food-yolo"
-                type="text"
-                required
-                className="neo-input"
-                placeholder="rendang_sapi"
-                value={yoloClass}
-                onChange={(e) => setYoloClass(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
-            <div>
-              <label htmlFor="food-cal" className="neo-label">
-                Kalori (kkal / 100g)
-              </label>
-              <input
-                id="food-cal"
-                data-testid="input-food-calories"
-                type="number"
-                step="0.1"
-                required
-                className="neo-input"
-                value={calories}
-                onChange={(e) => setCalories(e.target.value)}
-              />
-            </div>
-            <div>
-              <label htmlFor="food-prot" className="neo-label">
-                Protein (g / 100g)
-              </label>
-              <input
-                id="food-prot"
-                data-testid="input-food-protein"
-                type="number"
-                step="0.1"
-                required
-                className="neo-input"
-                value={protein}
-                onChange={(e) => setProtein(e.target.value)}
-              />
-            </div>
-            <div>
-              <label htmlFor="food-carb" className="neo-label">
-                Karbohidrat (g / 100g)
-              </label>
-              <input
-                id="food-carb"
-                data-testid="input-food-carbs"
-                type="number"
-                step="0.1"
-                required
-                className="neo-input"
-                value={carbs}
-                onChange={(e) => setCarbs(e.target.value)}
-              />
-            </div>
-            <div>
-              <label htmlFor="food-fat" className="neo-label">
-                Lemak (g / 100g)
-              </label>
-              <input
-                id="food-fat"
-                data-testid="input-food-fat"
-                type="number"
-                step="0.1"
-                required
-                className="neo-input"
-                value={fat}
-                onChange={(e) => setFat(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            data-testid="btn-save-food"
-            className="neo-btn neo-btn-lime"
-            style={{ width: '100%' }}
+          <select
+            aria-label="Filter kategori makanan"
+            className="neo-select"
+            style={{ width: 'auto', minWidth: 180 }}
+            value={categoryFilter}
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setPage(1);
+            }}
           >
-            <Plus size={16} />
-            <span>{editingId ? 'Simpan Perubahan Makanan' : 'Simpan ke Katalog'}</span>
-          </button>
-        </form>
+            <option value="all">Semua Kategori</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
 
-        <div className="neo-card" style={{ background: liveAtwater.isValid ? 'var(--neo-recess)' : 'var(--neo-hazard)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-            <Calculator size={18} />
-            <h3 style={{ margin: 0, fontWeight: 900 }}>Live Atwater Validator (4P + 4C + 9F)</h3>
+          <select
+            aria-label="Filter status kualitas makanan"
+            className="neo-select"
+            style={{ width: 'auto', minWidth: 200 }}
+            value={qualityFilter}
+            onChange={(e) => {
+              setQualityFilter(e.target.value as QualityFilter);
+              setPage(1);
+            }}
+          >
+            <option value="all">Semua Status ({foods.length})</option>
+            <option value="active">Aktif</option>
+            <option value="inactive">Nonaktif</option>
+            <option value="unmapped_yolo">Belum Peta YOLO</option>
+            <option value="high_deviation">Deviasi Atwater Tinggi</option>
+          </select>
+        </div>
+
+        {loading ? (
+          <div className="neo-stack-sm">
+            <SkeletonBlock height={44} />
+            <SkeletonBlock height={44} />
+            <SkeletonBlock height={44} />
           </div>
-          <p className="tabular-nums" style={{ fontSize: '0.95rem', fontWeight: 800 }}>
-            Estimasi Kalori Atwater: <span data-testid="atwater-expected">{liveAtwater.expectedCalories}</span> kkal
-          </p>
-          <p className="tabular-nums" style={{ fontSize: '0.95rem', fontWeight: 800 }}>
-            Deviasi Input vs Rumus: <span data-testid="atwater-deviation">{liveAtwater.deviationPercent}%</span>
-          </p>
-          <div style={{ marginTop: '0.75rem' }}>
-            {liveAtwater.isValid ? (
-              <span className="neo-badge neo-badge-green" data-testid="atwater-status-badge">
-                VALID (LULUS TOLERANSI ATWATER)
-              </span>
-            ) : (
-              <div>
-                <span className="neo-badge neo-badge-alert" data-testid="atwater-status-badge">
-                  TIDAK VALID
+        ) : pagedFoods.length === 0 ? (
+          <EmptyState
+            title="Tidak ada makanan yang cocok"
+            description="Ubah kata kunci pencarian atau reset filter untuk melihat seluruh katalog makanan."
+            actionLabel="Reset Filter"
+            onAction={() => {
+              setSearch('');
+              setCategoryFilter('all');
+              setQualityFilter('all');
+              setPage(1);
+            }}
+          />
+        ) : (
+          <>
+            <div className="neo-table-wrap">
+              <table className="neo-table">
+                <thead>
+                  <tr>
+                    <th>Makanan</th>
+                    <th>Kategori & YOLO</th>
+                    <th>Energi / 100g</th>
+                    <th>Makro (P / K / L)</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedFoods.map((food) => {
+                    const check = validateAtwater(food, maxDeviation);
+                    return (
+                      <tr key={food.id} data-testid={`food-row-${food.id}`}>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{food.name}</div>
+                          {food.name_en && (
+                            <div style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>
+                              {food.name_en}
+                            </div>
+                          )}
+                          <div style={{ fontSize: '0.75rem', color: 'var(--neo-ink-muted)' }}>
+                            {food.source ?? 'Manual CMS'}
+                            {food.serving_size_g ? ` · Porsi ${food.serving_size_g}g` : ''}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>{food.category}</div>
+                          {food.yolo_class ? (
+                            <span className="neo-badge neo-badge-recess neo-mono" style={{ marginTop: 4 }}>
+                              {food.yolo_class}
+                            </span>
+                          ) : (
+                            <span className="neo-badge neo-badge-hazard" style={{ marginTop: 4 }}>
+                              Belum peta YOLO
+                            </span>
+                          )}
+                        </td>
+                        <td className="tabular-nums">
+                          <div style={{ fontWeight: 700 }}>{food.calories_per_100g} kkal</div>
+                          {!check.isValid && (
+                            <span className="neo-badge neo-badge-alert" style={{ marginTop: 4 }}>
+                              Deviasi {check.deviationPercent.toFixed(0)}%
+                            </span>
+                          )}
+                        </td>
+                        <td className="tabular-nums" style={{ fontSize: '0.84rem' }}>
+                          P {food.protein_per_100g}g · K {food.carbs_per_100g}g · L {food.fat_per_100g}g
+                        </td>
+                        <td>
+                          <span
+                            className={`neo-badge ${food.is_active ? 'neo-badge-green' : 'neo-badge-recess'}`}
+                          >
+                            {food.is_active ? 'Aktif' : 'Nonaktif'}
+                          </span>
+                        </td>
+                        <td>
+                          <div className="neo-row">
+                            {canWrite && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="neo-btn neo-btn-sm"
+                                  onClick={() => startEdit(food)}
+                                >
+                                  <PenLine size={14} aria-hidden="true" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="neo-btn neo-btn-sm neo-btn-hazard"
+                                  onClick={() => void handleToggleActive(food)}
+                                >
+                                  <Archive size={14} aria-hidden="true" />
+                                  <span>{food.is_active ? 'Nonaktifkan' : 'Aktifkan'}</span>
+                                </button>
+                              </>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                data-testid={`btn-delete-food-${food.id}`}
+                                className="neo-btn neo-btn-sm neo-btn-alert"
+                                onClick={() => setDeleteTarget(food)}
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                                <span>Hapus</span>
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {totalPages > 1 && (
+              <div className="neo-row-between">
+                <span className="neo-help" style={{ margin: 0 }}>
+                  Menampilkan {(page - 1) * PAGE_SIZE + 1}–
+                  {Math.min(page * PAGE_SIZE, filteredFoods.length)} dari {filteredFoods.length} item
                 </span>
-                <p style={{ marginTop: '0.5rem', fontWeight: 800, fontSize: '0.85rem' }}>
-                  {liveAtwater.errorMessage}
-                </p>
+                <div className="neo-row">
+                  <button
+                    type="button"
+                    className="neo-btn neo-btn-sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Sebelumnya
+                  </button>
+                  <span className="tabular-nums" style={{ fontSize: '0.85rem', fontWeight: 700 }}>
+                    Halaman {page} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="neo-btn neo-btn-sm"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Berikutnya
+                  </button>
+                </div>
               </div>
             )}
+          </>
+        )}
+      </section>
+
+      {/* Permanent Delete Confirmation */}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Hapus Makanan Permanen"
+        message={`Hapus "${deleteTarget?.name ?? ''}" secara permanen dari katalog? Jika hanya ingin menyembunyikan dari aplikasi mobile, gunakan tombol Nonaktifkan.`}
+        confirmLabel="Ya, Hapus Permanen"
+        tone="danger"
+        loading={deleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Bulk CSV/JSON Import Modal */}
+      <NeoModal
+        open={showImportModal}
+        title="Impor Massal Katalog Makanan"
+        subtitle="Tempel data CSV (dengan header) atau array JSON. Setiap baris divalidasi otomatis dengan rumus Atwater sebelum disimpan."
+        onClose={() => setShowImportModal(false)}
+        closeDisabled={importing}
+        size="lg"
+      >
+        <div className="neo-stack">
+          <div className="neo-field">
+            <label className="neo-label" htmlFor="bulk-import-textarea">
+              Tempel data CSV atau JSON
+            </label>
+            <textarea
+              id="bulk-import-textarea"
+              className="neo-textarea neo-mono"
+              rows={6}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder="name,category,yolo_class,calories_per_100g,protein_per_100g,carbs_per_100g,fat_per_100g&#10;Tahu Bacem,Protein Nabati,tahu_goreng,150,12,8,8"
+            />
+          </div>
+
+          {importPreview?.parseError && (
+            <InlineAlert tone="error">{importPreview.parseError}</InlineAlert>
+          )}
+
+          {importPreview && importPreview.rows.length > 0 && (
+            <div className="neo-stack-sm">
+              <InlineAlert
+                tone={validImportRows.length > 0 ? 'info' : 'error'}
+                title={`${validImportRows.length} baris siap diimpor dari ${importPreview.rows.length} baris`}
+              >
+                Baris yang duplikat atau gagal validasi Atwater akan dilewati otomatis.
+              </InlineAlert>
+              <div className="neo-table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
+                <table className="neo-table">
+                  <thead>
+                    <tr>
+                      <th>Baris</th>
+                      <th>Nama</th>
+                      <th>Kalori</th>
+                      <th>Validasi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importPreview.rows.map((row) => (
+                      <tr key={row.rowNumber}>
+                        <td>{row.rowNumber}</td>
+                        <td>{row.data.name || '—'}</td>
+                        <td className="tabular-nums">{row.data.calories_per_100g} kkal</td>
+                        <td>
+                          {row.status === 'invalid' ? (
+                            <span className="neo-badge neo-badge-alert">{row.reason}</span>
+                          ) : row.status === 'duplicate' ? (
+                            <span className="neo-badge neo-badge-hazard">{row.reason}</span>
+                          ) : (
+                            <span className="neo-badge neo-badge-green">Valid</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="neo-row" style={{ justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="neo-btn"
+              onClick={() => setShowImportModal(false)}
+              disabled={importing}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              className="neo-btn neo-btn-lime"
+              disabled={importing || validImportRows.length === 0}
+              onClick={() => void handleRunBulkImport()}
+            >
+              {importing ? 'Mengimpor...' : `Impor ${validImportRows.length} Makanan`}
+            </button>
           </div>
         </div>
-      </div>}
-
-      <div className="neo-table-wrap">
-        <table className="neo-table">
-          <thead>
-            <tr>
-              <th>Nama Makanan</th>
-              <th>Kategori & YOLO</th>
-              <th>Kalori</th>
-              <th>Protein</th>
-              <th>Karbo</th>
-              <th>Lemak</th>
-              {checkPermission('foods:write') && <th>Tindakan</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {foods.map((f) => (
-              <tr key={f.id} data-testid={`food-row-${f.id}`}>
-                <td style={{ fontWeight: 800 }}>{f.name}</td>
-                <td>
-                  <div>{f.category}</div>
-                  <code style={{ fontSize: '0.75rem' }}>{f.yolo_class}</code>
-                </td>
-                <td>{f.calories_per_100g} kkal</td>
-                <td>{f.protein_per_100g} g</td>
-                <td>{f.carbs_per_100g} g</td>
-                <td>{f.fat_per_100g} g</td>
-                {checkPermission('foods:write') && <td>
-                  <div style={{ display: 'flex', gap: '0.4rem' }}>
-                    <button
-                      type="button"
-                      className="neo-btn"
-                      onClick={() => {
-                        setEditingId(f.id);
-                        setName(f.name);
-                        setCategory(f.category);
-                        setYoloClass(f.yolo_class);
-                        setCalories(String(f.calories_per_100g));
-                        setProtein(String(f.protein_per_100g));
-                        setCarbs(String(f.carbs_per_100g));
-                        setFat(String(f.fat_per_100g));
-                      }}
-                    >
-                      <Edit3 size={14} />
-                      <span>Edit</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-testid={`btn-delete-food-${f.id}`}
-                      className="neo-btn neo-btn-alert"
-                      onClick={() => void handleDelete(f.id)}
-                    >
-                      <Trash2 size={14} />
-                      <span>Hapus</span>
-                    </button>
-                  </div>
-                </td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      </NeoModal>
     </div>
   );
 };

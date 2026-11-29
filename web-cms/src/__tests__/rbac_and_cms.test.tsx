@@ -321,8 +321,9 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
       });
       expect(screen.getByTestId('atwater-status-badge')).toHaveTextContent(/TIDAK VALID/i);
 
-      // Navigate to Staff & Access Management
+      // Navigate to Staff & Access Management (triggers unsaved-changes guard because form was edited)
       fireEvent.click(screen.getByTestId('nav-staff'));
+      fireEvent.click(screen.getByRole('button', { name: 'Pindah Halaman' }));
       await waitFor(() => {
         expect(screen.getByText(/Otorisasi Role & Granular Permission/i)).toBeInTheDocument();
       });
