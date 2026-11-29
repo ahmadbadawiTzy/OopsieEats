@@ -1,308 +1,390 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Eye, Search, ShieldOff } from 'lucide-react';
-import { AccountStatusBadge, RoleBadge } from '../components/NeoComponents';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Ban, CheckCircle2, Eye } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canManageTargetUser } from '../core/rbac';
+import { formatWibDateTime } from '../core/security';
+import { AccountStatusBadge, RoleBadge } from '../components/NeoComponents';
+import {
+  ConfirmDialog,
+  EmptyState,
+  InlineAlert,
+  NeoModal,
+  PageHeader,
+  SkeletonBlock,
+} from '../components/NeoPrimitives';
 import { CmsUserRecord } from '../types/models';
-import { AccountStatus, UserRole } from '../types/rbac';
 
 export const UsersPage: React.FC = () => {
-  const { actor, service, checkPermission, handleServiceError } = useAuth();
+  const {
+    actor,
+    service,
+    handleServiceError,
+    checkPermission,
+    showToast,
+    moduleFilter,
+    clearModuleFilter,
+  } = useAuth();
+
   const [users, setUsers] = useState<CmsUserRecord[]>([]);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | AccountStatus>('ALL');
-  const [selectedUser, setSelectedUser] = useState<CmsUserRecord | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  const [inspectTarget, setInspectTarget] = useState<CmsUserRecord | null>(null);
   const [suspendTarget, setSuspendTarget] = useState<CmsUserRecord | null>(null);
   const [suspendReason, setSuspendReason] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [suspendError, setSuspendError] = useState<string | null>(null);
+  const [reactivateTarget, setReactivateTarget] = useState<CmsUserRecord | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!actor || !checkPermission('users:read')) return;
-    service
-      .listUsers(actor)
-      .then(setUsers)
-      .catch(handleServiceError);
-  }, [actor, service, checkPermission, handleServiceError]);
+    if (
+      moduleFilter === 'pending_profile' ||
+      moduleFilter === 'suspended' ||
+      moduleFilter === 'active' ||
+      moduleFilter === 'deleted'
+    ) {
+      setStatusFilter(moduleFilter);
+      clearModuleFilter();
+    }
+  }, [moduleFilter, clearModuleFilter]);
 
-  if (!actor || !checkPermission('users:read')) {
-    return (
-      <div className="neo-card" role="alert">
-        Akses Ditolak: Anda tidak memiliki izin untuk membuka User Management.
-      </div>
-    );
-  }
-
-  const filtered = users.filter((u) => {
-    const matchSearch =
-      u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchRole = roleFilter === 'ALL' || u.role === roleFilter;
-    const matchStatus = statusFilter === 'ALL' || u.status === statusFilter;
-    return matchSearch && matchRole && matchStatus;
-  });
-
-  const handleConfirmSuspend = async () => {
-    if (!suspendTarget) return;
+  const loadUsers = useCallback(async () => {
+    if (!actor) return;
+    setLoading(true);
     try {
-      const updated = await service.setUserSuspension(actor, suspendTarget.id, true, suspendReason);
-      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-      setFeedback(`Akun ${updated.name} berhasil ditangguhkan.`);
-      setSuspendTarget(null);
-      setSuspendReason('');
+      const list = await service.listUsers(actor);
+      setUsers(list);
     } catch (err) {
       handleServiceError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [actor, service, handleServiceError]);
+
+  useEffect(() => {
+    void loadUsers();
+  }, [loadUsers]);
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users.filter((u) => {
+      if (roleFilter !== 'all' && u.role !== roleFilter) return false;
+      if (statusFilter !== 'all' && u.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.id.toLowerCase().includes(q)
+      );
+    });
+  }, [users, search, roleFilter, statusFilter]);
+
+  if (!actor) return null;
+
+  const canSuspend = checkPermission('users:suspend');
+
+  const executeSuspension = async (target: CmsUserRecord, suspend: boolean, reason: string) => {
+    setSubmitting(true);
+    try {
+      await service.setUserSuspension(actor, target.id, suspend, reason);
+      showToast(
+        'success',
+        suspend
+          ? `Akun ${target.email} berhasil ditangguhkan.`
+          : `Akun ${target.email} diaktifkan kembali.`,
+      );
+      setSuspendTarget(null);
+      setSuspendReason('');
+      setSuspendError(null);
+      setReactivateTarget(null);
+      await loadUsers();
+    } catch (err) {
+      handleServiceError(err, async () => {
+        await executeSuspension(target, suspend, reason);
+      });
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleActivateUser = async (target: CmsUserRecord) => {
-    try {
-      const updated = await service.setUserSuspension(actor, target.id, false, '');
-      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
-      setFeedback(`Akun ${updated.name} berhasil diaktifkan kembali.`);
-    } catch (err) {
-      handleServiceError(err);
+  const handleConfirmSuspend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!suspendTarget) return;
+    if (suspendReason.trim().length < 4) {
+      setSuspendError('Alasan penangguhan wajib diisi minimal 4 karakter.');
+      return;
     }
+    setSuspendError(null);
+    await executeSuspension(suspendTarget, true, suspendReason.trim());
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <div className="neo-card">
-        <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
-          Manajemen Pengguna & Hirarki Status Akun
-        </h2>
-        <p style={{ margin: '0.25rem 0 0', fontSize: '0.86rem', color: 'var(--neo-ink-secondary)' }}>
-          Admin hanya dapat mengelola akun konsumen (<code>role: user</code>). Pengelolaan akun staf dan Super Admin dikunci di tingkat RBAC & Firestore Rules.
-        </p>
-      </div>
+    <div className="neo-stack">
+      <PageHeader
+        title="Pengguna Aplikasi"
+        subtitle="Pantau status akun pengguna mobile OopsieEats. Penangguhan dan aktivasi tercatat di jejak audit."
+      />
 
-      {feedback && (
-        <div
-          role="status"
-          data-testid="user-action-feedback"
-          className="neo-card"
-          style={{ background: 'var(--neo-lime)', fontWeight: 800 }}
-        >
-          {feedback}
-        </div>
-      )}
+      <section className="neo-card neo-stack" aria-label="Daftar Pengguna">
+        <div className="neo-filter-bar">
+          <input
+            type="search"
+            data-testid="input-user-search"
+            aria-label="Cari nama atau email pengguna"
+            className="neo-input"
+            style={{ flex: '1 1 220px' }}
+            placeholder="Cari nama, email, atau ID akun..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
 
-      <div className="neo-card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem' }}>
-        <div>
-          <label htmlFor="user-search" className="neo-label">
-            Cari Nama / Email
-          </label>
-          <div style={{ position: 'relative' }}>
-            <input
-              id="user-search"
-              data-testid="input-user-search"
-              type="text"
-              className="neo-input"
-              placeholder="Ketik nama atau email..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-            <Search size={16} style={{ position: 'absolute', right: '0.75rem', top: '0.75rem' }} />
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="filter-role" className="neo-label">
-            Filter Role
-          </label>
           <select
-            id="filter-role"
             data-testid="select-role-filter"
+            aria-label="Filter peran pengguna"
             className="neo-select"
+            style={{ width: 'auto', minWidth: 160 }}
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value as 'ALL' | UserRole)}
+            onChange={(e) => setRoleFilter(e.target.value)}
           >
-            <option value="ALL">Semua Role</option>
-            <option value="user">Consumer User</option>
-            <option value="staff">Staff</option>
-<option value="content_editor">Content Editor</option>
+            <option value="all">Semua Peran</option>
+            <option value="user">Pengguna Aplikasi</option>
+            <option value="staff">Staf Makanan</option>
+            <option value="content_editor">Editor Konten</option>
             <option value="admin">Admin</option>
             <option value="super_admin">Super Admin</option>
           </select>
-        </div>
 
-        <div>
-          <label htmlFor="filter-status" className="neo-label">
-            Filter Status Akun
-          </label>
           <select
-            id="filter-status"
             data-testid="select-status-filter"
+            aria-label="Filter status akun"
             className="neo-select"
+            style={{ width: 'auto', minWidth: 180 }}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'ALL' | AccountStatus)}
+            onChange={(e) => setStatusFilter(e.target.value)}
           >
-            <option value="ALL">Semua Status</option>
-            <option value="active">Active</option>
-            <option value="pending_profile">Pending Profile</option>
-            <option value="suspended">Suspended</option>
+            <option value="all">Semua Status ({users.length})</option>
+            <option value="active">Aktif</option>
+            <option value="pending_profile">Profil Belum Lengkap</option>
+            <option value="suspended">Ditangguhkan</option>
+            <option value="deleted">Dihapus</option>
           </select>
         </div>
-      </div>
 
-      <div className="neo-table-wrap">
-        <table className="neo-table">
-          <thead>
-            <tr>
-              <th>Nama & Email</th>
-              <th>Role</th>
-              <th>Status Akun</th>
-              <th>Terdaftar</th>
-              <th>Tindakan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.map((u) => {
-              const allowedToMutate = canManageTargetUser(actor, u);
-              return (
-                <tr key={u.id} data-testid={`user-row-${u.id}`}>
-                  <td>
-                    <div style={{ fontWeight: 800 }}>{u.name}</div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>{u.email}</div>
-                  </td>
-                  <td>
-                    <RoleBadge role={u.role} />
-                  </td>
-                  <td>
-                    <AccountStatusBadge status={u.status} />
-                  </td>
-                  <td>{u.created_at.slice(0, 10)}</td>
-                  <td>
-                    <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        data-testid={`btn-inspect-${u.id}`}
-                        className="neo-btn"
-                        onClick={() => setSelectedUser(u)}
-                      >
-                        <Eye size={14} />
-                        <span>Detail</span>
-                      </button>
-
-                      {allowedToMutate ? (
-                        u.status === 'suspended' ? (
-                          <button
-                            type="button"
-                            data-testid={`btn-activate-${u.id}`}
-                            className="neo-btn neo-btn-green"
-                            onClick={() => void handleActivateUser(u)}
-                          >
-                            <CheckCircle2 size={14} />
-                            <span>Aktifkan</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid={`btn-suspend-${u.id}`}
-                            className="neo-btn neo-btn-alert"
-                            onClick={() => {
-                              setSuspendTarget(u);
-                              setSuspendReason('');
-                            }}
-                          >
-                            <ShieldOff size={14} />
-                            <span>Tangguhkan</span>
-                          </button>
-                        )
-                      ) : (
-                        <span className="neo-badge neo-badge-recess" data-testid={`locked-user-${u.id}`}>
-                          TERKUNCI RBAC
-                        </span>
-                      )}
-                    </div>
-                  </td>
+        {loading ? (
+          <div className="neo-stack-sm">
+            <SkeletonBlock height={44} />
+            <SkeletonBlock height={44} />
+            <SkeletonBlock height={44} />
+          </div>
+        ) : filteredUsers.length === 0 ? (
+          <EmptyState
+            title="Tidak ada pengguna yang cocok"
+            description="Ubah kata kunci pencarian atau filter status untuk melihat daftar pengguna."
+            actionLabel="Reset Filter"
+            onAction={() => {
+              setSearch('');
+              setRoleFilter('all');
+              setStatusFilter('all');
+            }}
+          />
+        ) : (
+          <div className="neo-table-wrap">
+            <table className="neo-table">
+              <thead>
+                <tr>
+                  <th>Pengguna</th>
+                  <th>Peran</th>
+                  <th>Status</th>
+                  <th>Terdaftar</th>
+                  <th>Aksi</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {filteredUsers.map((u) => {
+                  const manageable = canSuspend && canManageTargetUser(actor, u);
+                  return (
+                    <tr key={u.id} data-testid={`user-row-${u.id}`}>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{u.name}</div>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--neo-ink-secondary)' }}>
+                          {u.email}
+                        </div>
+                      </td>
+                      <td>
+                        <RoleBadge role={u.role} />
+                      </td>
+                      <td>
+                        <AccountStatusBadge status={u.status} />
+                      </td>
+                      <td style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                        {formatWibDateTime(u.created_at)}
+                      </td>
+                      <td>
+                        <div className="neo-row">
+                          <button
+                            type="button"
+                            data-testid={`btn-inspect-${u.id}`}
+                            className="neo-btn neo-btn-sm"
+                            onClick={() => setInspectTarget(u)}
+                          >
+                            <Eye size={14} aria-hidden="true" />
+                            <span>Detail</span>
+                          </button>
 
-      {selectedUser && (
-        <div className="neo-modal-backdrop" role="dialog" aria-label="Detail Akun Pengguna">
-          <div className="neo-modal">
-            <h3 style={{ marginTop: 0, fontWeight: 900 }}>Rincian Akun (Non-Sensitif)</h3>
-            <div className="neo-card-recess" style={{ marginBottom: '1rem' }}>
-              <p style={{ margin: '0.3rem 0' }}>
-                <strong>ID Dokumen:</strong> <code>{selectedUser.id}</code>
-              </p>
-              <p style={{ margin: '0.3rem 0' }}>
-                <strong>Nama Lengkap:</strong> {selectedUser.name}
-              </p>
-              <p style={{ margin: '0.3rem 0' }}>
-                <strong>Email:</strong> {selectedUser.email}
-              </p>
-              <p style={{ margin: '0.3rem 0' }}>
-                <strong>Kelengkapan Biodata:</strong>{' '}
-                {selectedUser.is_profile_complete ? 'Lengkap' : 'Belum Lengkap'}
-              </p>
-              {selectedUser.deactivation_reason && (
-                <p style={{ margin: '0.3rem 0', color: 'var(--neo-alert)', fontWeight: 800 }}>
-                  <strong>Alasan Penangguhan:</strong> {selectedUser.deactivation_reason}
-                </p>
+                          {manageable ? (
+                            u.status === 'suspended' ? (
+                              <button
+                                type="button"
+                                data-testid={`btn-activate-${u.id}`}
+                                className="neo-btn neo-btn-sm neo-btn-green"
+                                onClick={() => setReactivateTarget(u)}
+                              >
+                                <CheckCircle2 size={14} aria-hidden="true" />
+                                <span>Aktifkan</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                data-testid={`btn-suspend-${u.id}`}
+                                className="neo-btn neo-btn-sm neo-btn-alert"
+                                onClick={() => {
+                                  setSuspendTarget(u);
+                                  setSuspendReason('');
+                                  setSuspendError(null);
+                                }}
+                              >
+                                <Ban size={14} aria-hidden="true" />
+                                <span>Tangguhkan</span>
+                              </button>
+                            )
+                          ) : (
+                            <span className="neo-badge neo-badge-recess" data-testid={`locked-user-${u.id}`}>
+                              Dilindungi
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Detail Modal */}
+      <NeoModal
+        open={inspectTarget !== null}
+        title="Detail Akun Pengguna"
+        onClose={() => setInspectTarget(null)}
+      >
+        {inspectTarget && (
+          <div className="neo-stack">
+            <div className="neo-card-recess neo-stack-sm" style={{ fontSize: '0.88rem' }}>
+              <div>
+                <strong>Nama:</strong> {inspectTarget.name}
+              </div>
+              <div>
+                <strong>Email:</strong> {inspectTarget.email}
+              </div>
+              <div>
+                <strong>ID Akun:</strong> <span className="neo-mono">{inspectTarget.id}</span>
+              </div>
+              <div className="neo-row">
+                <RoleBadge role={inspectTarget.role} />
+                <AccountStatusBadge status={inspectTarget.status} />
+              </div>
+              <div>
+                <strong>Profil Mobile:</strong>{' '}
+                {inspectTarget.is_profile_complete ? 'Lengkap' : 'Belum Lengkap'}
+              </div>
+              {inspectTarget.deactivation_reason && (
+                <InlineAlert tone="warning" title="Alasan Penangguhan">
+                  {inspectTarget.deactivation_reason}
+                </InlineAlert>
               )}
             </div>
+            <div style={{ textAlign: 'right' }}>
+              <button
+                type="button"
+                data-testid="btn-close-user-modal"
+                className="neo-btn"
+                onClick={() => setInspectTarget(null)}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
+      </NeoModal>
+
+      {/* Suspend Modal */}
+      <NeoModal
+        open={suspendTarget !== null}
+        title="Tangguhkan Akun Pengguna"
+        subtitle={suspendTarget ? `Target: ${suspendTarget.email}` : undefined}
+        onClose={() => setSuspendTarget(null)}
+        closeDisabled={submitting}
+      >
+        <form className="neo-stack" onSubmit={(e) => void handleConfirmSuspend(e)}>
+          {suspendError && <InlineAlert tone="error">{suspendError}</InlineAlert>}
+          <div className="neo-field">
+            <label className="neo-label" htmlFor="suspend-reason-input">
+              Alasan Penangguhan (Minimal 4 karakter)
+            </label>
+            <textarea
+              id="suspend-reason-input"
+              data-testid="input-suspend-reason"
+              className="neo-textarea"
+              rows={3}
+              value={suspendReason}
+              onChange={(e) => {
+                setSuspendReason(e.target.value);
+                setSuspendError(null);
+              }}
+              placeholder="Tuliskan alasan operasional penangguhan akun..."
+              required
+            />
+          </div>
+          <div className="neo-row" style={{ justifyContent: 'flex-end' }}>
             <button
               type="button"
-              data-testid="btn-close-user-modal"
-              className="neo-btn neo-btn-hazard"
-              onClick={() => setSelectedUser(null)}
+              className="neo-btn"
+              disabled={submitting}
+              onClick={() => setSuspendTarget(null)}
             >
-              Tutup Detail
+              Batal
+            </button>
+            <button
+              type="submit"
+              data-testid="btn-confirm-suspend"
+              className="neo-btn neo-btn-alert"
+              disabled={submitting}
+            >
+              {submitting ? 'Memproses...' : 'Konfirmasi Tangguhkan'}
             </button>
           </div>
-        </div>
-      )}
+        </form>
+      </NeoModal>
 
-      {suspendTarget && (
-        <div className="neo-modal-backdrop" role="dialog" aria-label="Konfirmasi Penangguhan Akun">
-          <div className="neo-modal">
-            <h3 style={{ marginTop: 0, fontWeight: 900 }}>
-              Tangguhkan Akun: {suspendTarget.name}
-            </h3>
-            <p style={{ fontSize: '0.86rem', color: 'var(--neo-ink-secondary)' }}>
-              Tindakan ini akan mengatur <code>status = &apos;suspended&apos;</code> dan{' '}
-              <code>is_active = false</code> serta memblokir akses login pengguna tersebut.
-            </p>
-            <div style={{ marginBottom: '1rem' }}>
-              <label htmlFor="suspend-reason-input" className="neo-label">
-                Alasan Penangguhan (Wajib)
-              </label>
-              <textarea
-                id="suspend-reason-input"
-                data-testid="input-suspend-reason"
-                className="neo-textarea"
-                rows={3}
-                placeholder="Contoh: Aktivitas mencurigakan atau pelanggaran kebijakan..."
-                value={suspendReason}
-                onChange={(e) => setSuspendReason(e.target.value)}
-              />
-            </div>
-            <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="neo-btn"
-                onClick={() => setSuspendTarget(null)}
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                data-testid="btn-confirm-suspend"
-                className="neo-btn neo-btn-alert"
-                onClick={() => void handleConfirmSuspend()}
-              >
-                Konfirmasi Tangguhkan
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Reactivate Confirm */}
+      <ConfirmDialog
+        open={reactivateTarget !== null}
+        title="Aktifkan Kembali Akun"
+        message={`Aktifkan kembali akun ${reactivateTarget?.email ?? ''}? Pengguna akan dapat masuk kembali ke aplikasi mobile.`}
+        confirmLabel="Ya, Aktifkan"
+        tone="primary"
+        loading={submitting}
+        onConfirm={() => {
+          if (reactivateTarget) {
+            void executeSuspension(reactivateTarget, false, '');
+          }
+        }}
+        onCancel={() => setReactivateTarget(null)}
+      />
     </div>
   );
 };

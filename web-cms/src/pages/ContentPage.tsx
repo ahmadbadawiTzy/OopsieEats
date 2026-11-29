@@ -1,474 +1,1065 @@
-import React, { useEffect, useState } from 'react';
-import { Archive, CheckCircle, FileText, FolderPlus, Megaphone, Send, Trash2 } from 'lucide-react';
-import { ArticleStatusBadge } from '../components/NeoComponents';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Archive,
+  CheckCircle2,
+  Eye,
+  Megaphone,
+  PenLine,
+  Plus,
+  RotateCcw,
+  Send,
+  Tag,
+  Trash2,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { formatWibDateTime, isSafeHttpsUrl } from '../core/security';
+import { ArticleStatusBadge } from '../components/NeoComponents';
+import {
+  ConfirmDialog,
+  EmptyState,
+  FieldHelp,
+  InlineAlert,
+  PageHeader,
+  SkeletonBlock,
+} from '../components/NeoPrimitives';
 import {
   CmsAnnouncementRecord,
   CmsArticleRecord,
   CmsCategoryRecord,
+  CmsMediaRecord,
 } from '../types/models';
 import { ArticleStatus } from '../types/rbac';
 
+type ContentTab = 'articles' | 'categories' | 'announcements';
+
+const MARKDOWN_PATTERN = /(^#{1,6}\s|\*\*[^*]+\*\*|__[^_]+__|```|\[[^\]]+\]\([^)]+\))/m;
+
 export const ContentPage: React.FC = () => {
-  const { actor, service, checkPermission, handleServiceError } = useAuth();
+  const {
+    actor,
+    service,
+    handleServiceError,
+    checkPermission,
+    showToast,
+    setIsDirty,
+    moduleFilter,
+    clearModuleFilter,
+  } = useAuth();
+
+  const [activeTab, setActiveTab] = useState<ContentTab>('articles');
   const [articles, setArticles] = useState<CmsArticleRecord[]>([]);
   const [categories, setCategories] = useState<CmsCategoryRecord[]>([]);
   const [announcements, setAnnouncements] = useState<CmsAnnouncementRecord[]>([]);
+  const [publicMedia, setPublicMedia] = useState<CmsMediaRecord[]>([]);
+  const [loading, setLoading] = useState(true);
 
+  // Article editor state
+  const [editingArticleId, setEditingArticleId] = useState<string | undefined>(undefined);
   const [title, setTitle] = useState('');
+  const [slug, setSlug] = useState('');
+  const [categoryId, setCategoryId] = useState('');
   const [summary, setSummary] = useState('');
-  const [markdown, setMarkdown] = useState('');
-  const [categoryId, setCategoryId] = useState('cat-nutrisi-harian');
+  const [contentMarkdown, setContentMarkdown] = useState('');
+  const [coverImageUrl, setCoverImageUrl] = useState('');
+  const [articleSearch, setArticleSearch] = useState('');
+  const [articleStatusFilter, setArticleStatusFilter] = useState<string>('all');
+  const [savingArticle, setSavingArticle] = useState(false);
 
+  // Category form state
+  const [editingCatId, setEditingCatId] = useState<string | undefined>(undefined);
   const [catName, setCatName] = useState('');
   const [catSlug, setCatSlug] = useState('');
   const [catDesc, setCatDesc] = useState('');
 
+  // Announcement form state
+  const [editingAnnId, setEditingAnnId] = useState<string | undefined>(undefined);
   const [annTitle, setAnnTitle] = useState('');
   const [annBody, setAnnBody] = useState('');
   const [annSeverity, setAnnSeverity] = useState<'info' | 'warning' | 'urgent'>('info');
+  const [annActive, setAnnActive] = useState(true);
 
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Confirm dialogs
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: 'danger' | 'warning' | 'primary';
+    run: () => Promise<void>;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
 
   useEffect(() => {
+    if (moduleFilter === 'announcements') {
+      setActiveTab('announcements');
+      clearModuleFilter();
+    } else if (
+      moduleFilter === 'in_review' ||
+      moduleFilter === 'published' ||
+      moduleFilter === 'draft' ||
+      moduleFilter === 'archived'
+    ) {
+      setActiveTab('articles');
+      setArticleStatusFilter(moduleFilter);
+      clearModuleFilter();
+    }
+  }, [moduleFilter, clearModuleFilter]);
+
+  useEffect(() => {
+    return () => setIsDirty(false);
+  }, [setIsDirty]);
+
+  const loadData = useCallback(async () => {
     if (!actor) return;
-    Promise.all([
-      service.listArticles(actor),
-      service.listCategories(actor),
-      service.listAnnouncements(actor),
-    ])
-      .then(([arts, cats, anns]) => {
-        setArticles(arts);
-        setCategories(cats);
-        setAnnouncements(anns);
-      })
-      .catch(handleServiceError);
+    setLoading(true);
+    try {
+      const [artList, catList, annList, mediaList] = await Promise.all([
+        service.listArticles(actor),
+        service.listCategories(actor),
+        service.listAnnouncements(actor),
+        service.listMedia(actor).catch(() => [] as CmsMediaRecord[]),
+      ]);
+      setArticles(artList);
+      setCategories(catList);
+      setAnnouncements(annList);
+      setPublicMedia(mediaList.filter((m) => Boolean(m.public_url)));
+      setCategoryId((prev) => prev || catList[0]?.id || '');
+    } catch (err) {
+      handleServiceError(err);
+    } finally {
+      setLoading(false);
+    }
   }, [actor, service, handleServiceError]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const hasRawMarkdown = useMemo(() => MARKDOWN_PATTERN.test(contentMarkdown), [contentMarkdown]);
+
+  const filteredArticles = useMemo(() => {
+    const q = articleSearch.trim().toLowerCase();
+    return articles.filter((a) => {
+      if (articleStatusFilter !== 'all' && a.status !== articleStatusFilter) return false;
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.summary.toLowerCase().includes(q) ||
+        a.category_name.toLowerCase().includes(q)
+      );
+    });
+  }, [articles, articleSearch, articleStatusFilter]);
 
   if (!actor) return null;
 
   const canPublish = checkPermission('articles:publish');
-  const canArchive = checkPermission('articles:archive');
-  const canDeleteArticle = checkPermission('articles:delete');
-  const canWriteAnnouncements = checkPermission('announcements:write');
+  const canDelete = checkPermission('articles:delete');
+  const canWriteAnn = checkPermission('announcements:write');
 
-  const handleSaveArticle = async (targetStatus: ArticleStatus) => {
-    setErrorMessage(null);
-    setStatusMessage(null);
-    try {
-      const saved = await service.upsertArticle(actor, {
-        title,
-        slug: title.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        category_id: categoryId,
-        summary,
-        content_markdown: markdown,
-        status: targetStatus,
-      });
-      setArticles((prev) => [saved, ...prev.filter((a) => a.id !== saved.id)]);
-      setStatusMessage(`Artikel "${saved.title}" disimpan dengan status: ${saved.status.toUpperCase()}.`);
-      setTitle('');
-      setSummary('');
-      setMarkdown('');
-    } catch (err) {
-      if (err instanceof Error) {
-        setErrorMessage(err.message);
-      } else {
-        handleServiceError(err);
-      }
-    }
+  const resetArticleForm = () => {
+    setEditingArticleId(undefined);
+    setTitle('');
+    setSlug('');
+    setSummary('');
+    setContentMarkdown('');
+    setCoverImageUrl('');
+    setIsDirty(false);
   };
 
-  const handleTransitionExisting = async (article: CmsArticleRecord, nextStatus: ArticleStatus) => {
-    setErrorMessage(null);
-    setStatusMessage(null);
-    try {
-      const updated = await service.upsertArticle(actor, {
-        id: article.id,
-        title: article.title,
-        slug: article.slug,
-        category_id: article.category_id,
-        summary: article.summary,
-        content_markdown: article.content_markdown,
-        status: nextStatus,
-      });
-      setArticles((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      setStatusMessage(`Status artikel "${updated.title}" diperbarui menjadi ${updated.status.toUpperCase()}.`);
-    } catch (err) {
-      if (err instanceof Error) {
-        setErrorMessage(err.message);
-      } else {
-        handleServiceError(err);
-      }
-    }
+  const startEditArticle = (art: CmsArticleRecord) => {
+    setEditingArticleId(art.id);
+    setTitle(art.title);
+    setSlug(art.slug);
+    setCategoryId(art.category_id || categories[0]?.id || '');
+    setSummary(art.summary);
+    setContentMarkdown(art.content_markdown);
+    setCoverImageUrl(art.cover_image_url ?? '');
+    setIsDirty(false);
   };
 
-  const handleDeleteArticle = async (id: string) => {
-    try {
-      await service.deleteArticle(actor, id);
-      setArticles((prev) => prev.filter((a) => a.id !== id));
-      setStatusMessage('Artikel berhasil dihapus.');
-    } catch (err) {
-      if (err instanceof Error) setErrorMessage(err.message);
+  const saveArticle = async (status: ArticleStatus) => {
+    if (!title.trim() || !contentMarkdown.trim()) {
+      showToast('error', 'Judul dan isi artikel wajib diisi.');
+      return;
     }
+    if (coverImageUrl.trim() && !isSafeHttpsUrl(coverImageUrl.trim())) {
+      showToast('error', 'URL gambar sampul harus berupa tautan HTTPS yang valid.');
+      return;
+    }
+
+    const doSave = async () => {
+      setSavingArticle(true);
+      try {
+        await service.upsertArticle(actor, {
+          id: editingArticleId,
+          title: title.trim(),
+          slug:
+            slug.trim() ||
+            title
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/(^-|-$)/g, ''),
+          category_id: categoryId,
+          summary: summary.trim(),
+          content_markdown: contentMarkdown,
+          cover_image_url: coverImageUrl.trim() || undefined,
+          status,
+        });
+        showToast('success', `Artikel "${title.trim()}" disimpan dengan status ${status}.`);
+        resetArticleForm();
+        await loadData();
+      } catch (err) {
+        handleServiceError(err);
+      } finally {
+        setSavingArticle(false);
+      }
+    };
+
+    if (status === 'published') {
+      setConfirmAction({
+        title: 'Terbitkan Artikel ke Aplikasi Mobile',
+        message: `Artikel "${title.trim()}" akan langsung tampil untuk seluruh pengguna aplikasi mobile OopsieEats. Lanjutkan?`,
+        confirmLabel: 'Ya, Terbitkan',
+        tone: 'primary',
+        run: doSave,
+      });
+      return;
+    }
+    await doSave();
+  };
+
+  const requestStatusChange = (art: CmsArticleRecord, nextStatus: ArticleStatus) => {
+    const run = async () => {
+      await service.transitionArticleStatus(actor, art.id, nextStatus);
+      showToast('success', `Status artikel "${art.title}" diubah menjadi ${nextStatus}.`);
+      await loadData();
+    };
+    if (nextStatus === 'published' || nextStatus === 'archived') {
+      setConfirmAction({
+        title: nextStatus === 'published' ? 'Terbitkan Artikel' : 'Arsipkan Artikel',
+        message:
+          nextStatus === 'published'
+            ? `Terbitkan "${art.title}" agar dapat dibaca pengguna aplikasi mobile?`
+            : `Arsipkan "${art.title}" agar disembunyikan dari aplikasi mobile?`,
+        confirmLabel: nextStatus === 'published' ? 'Terbitkan' : 'Arsipkan',
+        tone: nextStatus === 'archived' ? 'warning' : 'primary',
+        run,
+      });
+      return;
+    }
+    void run().catch((err) => handleServiceError(err));
   };
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const saved = await service.upsertCategory(actor, {
-        name: catName,
-        slug: catSlug || catName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-        description: catDesc,
+      await service.upsertCategory(actor, {
+        id: editingCatId,
+        name: catName.trim(),
+        slug:
+          catSlug.trim() ||
+          catName
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-'),
+        description: catDesc.trim(),
       });
-      setCategories((prev) => [saved, ...prev]);
+      showToast('success', `Kategori "${catName.trim()}" disimpan.`);
+      setEditingCatId(undefined);
       setCatName('');
       setCatSlug('');
       setCatDesc('');
-      setStatusMessage(`Kategori "${saved.name}" berhasil ditambahkan.`);
+      await loadData();
     } catch (err) {
-      if (err instanceof Error) setErrorMessage(err.message);
+      handleServiceError(err);
     }
   };
 
   const handleSaveAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const saved = await service.upsertAnnouncement(actor, {
-        title: annTitle,
-        body: annBody,
+      await service.upsertAnnouncement(actor, {
+        id: editingAnnId,
+        title: annTitle.trim(),
+        body: annBody.trim(),
         severity: annSeverity,
-        is_active: true,
+        is_active: annActive,
       });
-      setAnnouncements((prev) => [saved, ...prev]);
+      showToast('success', `Pengumuman "${annTitle.trim()}" disimpan.`);
+      setEditingAnnId(undefined);
       setAnnTitle('');
       setAnnBody('');
-      setStatusMessage(`Pengumuman "${saved.title}" berhasil diterbitkan.`);
+      setAnnSeverity('info');
+      setAnnActive(true);
+      await loadData();
     } catch (err) {
-      if (err instanceof Error) setErrorMessage(err.message);
+      handleServiceError(err);
     }
   };
 
+  const qualityChecks = [
+    { label: 'Judul jelas (minimal 10 karakter)', ok: title.trim().length >= 10 },
+    { label: 'Ringkasan untuk pencarian aplikasi terisi', ok: summary.trim().length >= 20 },
+    { label: 'Isi artikel memadai (minimal 80 karakter)', ok: contentMarkdown.trim().length >= 80 },
+    { label: 'Bebas simbol Markdown mentah (aman untuk mobile)', ok: !hasRawMarkdown },
+    {
+      label: 'Gambar sampul HTTPS valid (opsional)',
+      ok: !coverImageUrl.trim() || isSafeHttpsUrl(coverImageUrl.trim()),
+    },
+  ];
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      <div className="neo-card">
-        <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
-          Manajemen Konten Edukasi, Kategori & Pengumuman
-        </h2>
-        <p style={{ margin: '0.25rem 0 0', fontSize: '0.86rem', color: 'var(--neo-ink-secondary)' }}>
-          Alur editorial: <code>draft</code> &rarr; <code>in_review</code> &rarr; <code>published</code> &rarr;{' '}
-          <code>archived</code>. Content Editor tanpa izin <code>articles:publish</code> hanya dapat menyimpan draft atau mengirim review.
-        </p>
-      </div>
+    <div className="neo-stack">
+      <PageHeader
+        title="Konten & Artikel"
+        subtitle="Kelola artikel edukasi gizi, kategori bacaan, dan pengumuman untuk aplikasi mobile OopsieEats."
+      />
 
-      {statusMessage && (
-        <div
-          role="status"
-          data-testid="content-status-banner"
-          className="neo-card"
-          style={{ background: 'var(--neo-lime)', fontWeight: 800 }}
+      {/* 3-Tab Editorial Navigation */}
+      <div className="neo-tabs" role="tablist" aria-label="Modul Konten">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'articles'}
+          className={`neo-tab ${activeTab === 'articles' ? 'active' : ''}`}
+          onClick={() => setActiveTab('articles')}
         >
-          {statusMessage}
-        </div>
-      )}
-
-      {errorMessage && (
-        <div
-          role="alert"
-          data-testid="content-error-banner"
-          className="neo-card"
-          style={{ background: 'var(--neo-alert)', color: '#FFFFFF', fontWeight: 800 }}
+          <PenLine size={15} aria-hidden="true" />
+          <span>Artikel Edukasi ({articles.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'categories'}
+          className={`neo-tab ${activeTab === 'categories' ? 'active' : ''}`}
+          onClick={() => setActiveTab('categories')}
         >
-          {errorMessage}
-        </div>
-      )}
-
-      <div className="neo-card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem' }}>
-          <FileText size={18} />
-          <h3 style={{ margin: 0, fontWeight: 900 }}>Editor Artikel Edukasi Baru</h3>
-        </div>
-
-        <div className="neo-grid-2" style={{ marginBottom: '0.8rem' }}>
-          <div>
-            <label htmlFor="art-title" className="neo-label">
-              Judul Artikel
-            </label>
-            <input
-              id="art-title"
-              data-testid="input-article-title"
-              type="text"
-              className="neo-input"
-              placeholder="Judul artikel edukasi gizi..."
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <div>
-            <label htmlFor="art-cat" className="neo-label">
-              Kategori Artikel
-            </label>
-            <select
-              id="art-cat"
-              data-testid="select-article-category"
-              className="neo-select"
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div style={{ marginBottom: '0.8rem' }}>
-          <label htmlFor="art-summary" className="neo-label">
-            Ringkasan Singkat
-          </label>
-          <input
-            id="art-summary"
-            data-testid="input-article-summary"
-            type="text"
-            className="neo-input"
-            placeholder="Ringkasan 1-2 kalimat..."
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-          />
-        </div>
-
-        <div style={{ marginBottom: '1rem' }}>
-          <label htmlFor="art-markdown" className="neo-label">
-            Konten Markdown
-          </label>
-          <textarea
-            id="art-markdown"
-            data-testid="input-article-markdown"
-            rows={4}
-            className="neo-textarea"
-            placeholder="Tulis isi artikel dalam format Markdown..."
-            value={markdown}
-            onChange={(e) => setMarkdown(e.target.value)}
-          />
-        </div>
-
-        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            data-testid="btn-save-draft"
-            className="neo-btn"
-            onClick={() => void handleSaveArticle('draft')}
-          >
-            Simpan sebagai Draft
-          </button>
-
-          <button
-            type="button"
-            data-testid="btn-submit-review"
-            className="neo-btn neo-btn-hazard"
-            onClick={() => void handleSaveArticle('in_review')}
-          >
-            <Send size={15} />
-            <span>Kirim untuk Review (In Review)</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="btn-publish-article"
-            disabled={!canPublish}
-            className="neo-btn neo-btn-green"
-            onClick={() => void handleSaveArticle('published')}
-          >
-            <CheckCircle size={15} />
-            <span>{canPublish ? 'Publikasikan Sekarang' : 'Publish Terkunci (Butuh Izin)'}</span>
-          </button>
-        </div>
+          <Tag size={15} aria-hidden="true" />
+          <span>Kategori ({categories.length})</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'announcements'}
+          className={`neo-tab ${activeTab === 'announcements' ? 'active' : ''}`}
+          onClick={() => setActiveTab('announcements')}
+        >
+          <Megaphone size={15} aria-hidden="true" />
+          <span>Pengumuman Aplikasi ({announcements.length})</span>
+        </button>
       </div>
 
-      <div className="neo-table-wrap">
-        <table className="neo-table">
-          <thead>
-            <tr>
-              <th>Judul Artikel</th>
-              <th>Kategori</th>
-              <th>Penulis</th>
-              <th>Status</th>
-              <th>Tindakan Workflow</th>
-            </tr>
-          </thead>
-          <tbody>
-            {articles.map((art) => (
-              <tr key={art.id} data-testid={`article-row-${art.id}`}>
-                <td>
-                  <div style={{ fontWeight: 800 }}>{art.title}</div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>
-                    {art.summary}
+      {/* TAB 1: ARTIKEL EDUKASI */}
+      {activeTab === 'articles' && (
+        <div className="neo-stack">
+          <div className="neo-grid-asymmetric">
+            {/* Article Editor */}
+            <section className="neo-card neo-stack" aria-label="Editor Artikel Edukasi">
+              <div className="neo-row-between">
+                <h2 className="neo-section-title" style={{ margin: 0 }}>
+                  {editingArticleId ? 'Edit Artikel' : 'Tulis Artikel Baru'}
+                </h2>
+                {editingArticleId && (
+                  <button type="button" className="neo-btn neo-btn-sm" onClick={resetArticleForm}>
+                    <RotateCcw size={14} aria-hidden="true" />
+                    <span>Batal Edit</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="neo-grid-2">
+                <div className="neo-field">
+                  <label className="neo-label" htmlFor="article-title">
+                    Judul Artikel
+                  </label>
+                  <input
+                    id="article-title"
+                    data-testid="input-article-title"
+                    className="neo-input"
+                    value={title}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="Contoh: Panduan Porsi Protein Harian"
+                  />
+                </div>
+
+                <div className="neo-field">
+                  <label className="neo-label" htmlFor="article-category">
+                    Kategori
+                  </label>
+                  <select
+                    id="article-category"
+                    data-testid="select-article-category"
+                    className="neo-select"
+                    value={categoryId}
+                    onChange={(e) => {
+                      setCategoryId(e.target.value);
+                      setIsDirty(true);
+                    }}
+                  >
+                    <option value="">— Pilih Kategori —</option>
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="neo-grid-2">
+                <div className="neo-field">
+                  <label className="neo-label" htmlFor="article-cover">
+                    URL Gambar Sampul (HTTPS Publik)
+                  </label>
+                  <input
+                    id="article-cover"
+                    className="neo-input"
+                    value={coverImageUrl}
+                    onChange={(e) => {
+                      setCoverImageUrl(e.target.value);
+                      setIsDirty(true);
+                    }}
+                    placeholder="https://..."
+                  />
+                  <FieldHelp>
+                    Gunakan gambar dari bucket Sampul Publik agar URL permanen tidak kedaluwarsa di aplikasi mobile.
+                  </FieldHelp>
+                </div>
+
+                {publicMedia.length > 0 && (
+                  <div className="neo-field">
+                    <label className="neo-label" htmlFor="article-cover-picker">
+                      Pilih dari Pustaka Media Publik
+                    </label>
+                    <select
+                      id="article-cover-picker"
+                      className="neo-select"
+                      value={coverImageUrl}
+                      onChange={(e) => {
+                        setCoverImageUrl(e.target.value);
+                        setIsDirty(true);
+                      }}
+                    >
+                      <option value="">— Pilih gambar sampul —</option>
+                      {publicMedia.map((m) => (
+                        <option key={m.id} value={m.public_url ?? ''}>
+                          {m.file_name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                </td>
-                <td>{art.category_name}</td>
-                <td>{art.author_name}</td>
-                <td>
-                  <ArticleStatusBadge status={art.status} />
-                </td>
-                <td>
-                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                    {art.status !== 'in_review' && (
-                      <button
-                        type="button"
-                        data-testid={`btn-to-review-${art.id}`}
-                        className="neo-btn neo-btn-hazard"
-                        onClick={() => void handleTransitionExisting(art, 'in_review')}
-                      >
-                        Ke Review
-                      </button>
-                    )}
+                )}
+              </div>
 
-                    {canPublish && art.status !== 'published' && (
-                      <button
-                        type="button"
-                        data-testid={`btn-to-publish-${art.id}`}
-                        className="neo-btn neo-btn-green"
-                        onClick={() => void handleTransitionExisting(art, 'published')}
-                      >
-                        Publish
-                      </button>
-                    )}
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="article-summary">
+                  Ringkasan Singkat (Dipakai Pencarian Mobile)
+                </label>
+                <input
+                  id="article-summary"
+                  data-testid="input-article-summary"
+                  className="neo-input"
+                  value={summary}
+                  onChange={(e) => {
+                    setSummary(e.target.value);
+                    setIsDirty(true);
+                  }}
+                  placeholder="Ringkasan 1–2 kalimat yang muncul di daftar artikel mobile"
+                />
+              </div>
 
-                    {canArchive && art.status !== 'archived' && (
-                      <button
-                        type="button"
-                        data-testid={`btn-to-archive-${art.id}`}
-                        className="neo-btn neo-btn-cobalt"
-                        onClick={() => void handleTransitionExisting(art, 'archived')}
-                      >
-                        <Archive size={14} />
-                        <span>Arsipkan</span>
-                      </button>
-                    )}
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="article-body">
+                  Isi Artikel
+                </label>
+                <textarea
+                  id="article-body"
+                  data-testid="input-article-markdown"
+                  className="neo-textarea"
+                  rows={8}
+                  value={contentMarkdown}
+                  onChange={(e) => {
+                    setContentMarkdown(e.target.value);
+                    setIsDirty(true);
+                  }}
+                  placeholder="Tulis isi artikel dalam paragraf yang rapi tanpa simbol Markdown mentah..."
+                />
+              </div>
 
-                    {canDeleteArticle && (
-                      <button
-                        type="button"
-                        data-testid={`btn-delete-article-${art.id}`}
-                        className="neo-btn neo-btn-alert"
-                        onClick={() => void handleDeleteArticle(art.id)}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
+              {hasRawMarkdown && (
+                <InlineAlert tone="warning" title="Simbol Markdown terdeteksi">
+                  Aplikasi mobile saat ini menampilkan isi artikel sebagai teks polos (<code>SelectableText</code>).
+                  Simbol seperti <code>##</code> atau <code>**tebal**</code> akan tampil apa adanya di layar pengguna.
+                </InlineAlert>
+              )}
+
+              <div className="neo-row">
+                <button
+                  type="button"
+                  data-testid="btn-save-draft"
+                  className="neo-btn"
+                  disabled={savingArticle}
+                  onClick={() => void saveArticle('draft')}
+                >
+                  Simpan Draf
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-submit-review"
+                  className="neo-btn neo-btn-hazard"
+                  disabled={savingArticle}
+                  onClick={() => void saveArticle('in_review')}
+                >
+                  <Send size={15} aria-hidden="true" />
+                  <span>Ajukan Review</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="btn-publish-article"
+                  className="neo-btn neo-btn-lime"
+                  disabled={!canPublish || savingArticle}
+                  title={
+                    canPublish
+                      ? 'Terbitkan artikel langsung ke aplikasi mobile'
+                      : 'Memerlukan izin articles:publish dari Super Admin'
+                  }
+                  onClick={() => void saveArticle('published')}
+                >
+                  Terbitkan Sekarang
+                </button>
+              </div>
+            </section>
+
+            {/* Mobile Preview & Quality Checklist */}
+            <aside className="neo-stack">
+              <section className="neo-card neo-stack-sm" aria-label="Pratinjau Tampilan Mobile">
+                <div className="neo-row">
+                  <Eye size={16} aria-hidden="true" />
+                  <h3 className="neo-section-title" style={{ margin: 0 }}>
+                    Pratinjau Tampilan Mobile
+                  </h3>
+                </div>
+                <div className="neo-card-recess neo-stack-sm" style={{ background: 'var(--neo-canvas)' }}>
+                  {coverImageUrl.trim() && isSafeHttpsUrl(coverImageUrl.trim()) && (
+                    <img
+                      src={coverImageUrl.trim()}
+                      alt="Pratinjau sampul artikel"
+                      style={{
+                        width: '100%',
+                        height: 130,
+                        objectFit: 'cover',
+                        borderRadius: 4,
+                        border: 'var(--neo-border-thin)',
+                      }}
+                    />
+                  )}
+                  <div style={{ fontWeight: 700, fontSize: '1rem' }}>
+                    {title.trim() || 'Judul Artikel Anda'}
                   </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--neo-ink-secondary)' }}>
+                    {summary.trim() || 'Ringkasan artikel akan tampil di sini.'}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '0.84rem',
+                      whiteSpace: 'pre-wrap',
+                      borderTop: 'var(--neo-border-thin)',
+                      paddingTop: 8,
+                      maxHeight: 160,
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {contentMarkdown.trim() || 'Isi artikel (teks polos seperti di Flutter SelectableText)...'}
+                  </div>
+                </div>
+              </section>
 
-      <div className="neo-grid-2">
-        <form className="neo-card" onSubmit={(e) => void handleSaveCategory(e)}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-            <FolderPlus size={18} />
-            <h3 style={{ margin: 0, fontWeight: 900 }}>Kategori Artikel ({categories.length})</h3>
+              <section className="neo-card neo-stack-sm" aria-label="Daftar Periksa Kualitas">
+                <h3 className="neo-section-title" style={{ margin: 0 }}>
+                  Daftar Periksa Kualitas
+                </h3>
+                {qualityChecks.map((item) => (
+                  <div key={item.label} className="neo-row" style={{ fontSize: '0.84rem' }}>
+                    <CheckCircle2
+                      size={16}
+                      aria-hidden="true"
+                      style={{
+                        color: item.ok ? 'var(--neo-green)' : 'var(--neo-ink-muted)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ color: item.ok ? 'var(--neo-ink)' : 'var(--neo-ink-secondary)' }}>
+                      {item.label}
+                    </span>
+                  </div>
+                ))}
+              </section>
+            </aside>
           </div>
-          <div style={{ marginBottom: '0.65rem' }}>
-            <label htmlFor="cat-name" className="neo-label">
-              Nama Kategori
-            </label>
-            <input
-              id="cat-name"
-              data-testid="input-category-name"
-              type="text"
-              required
-              className="neo-input"
-              value={catName}
-              onChange={(e) => setCatName(e.target.value)}
-            />
-          </div>
-          <div style={{ marginBottom: '0.65rem' }}>
-            <label htmlFor="cat-desc" className="neo-label">
-              Deskripsi
-            </label>
-            <input
-              id="cat-desc"
-              data-testid="input-category-desc"
-              type="text"
-              required
-              className="neo-input"
-              value={catDesc}
-              onChange={(e) => setCatDesc(e.target.value)}
-            />
-          </div>
-          <button type="submit" data-testid="btn-save-category" className="neo-btn neo-btn-lime">
-            Tambah Kategori
-          </button>
-        </form>
 
-        {canWriteAnnouncements ? (
-          <form className="neo-card" onSubmit={(e) => void handleSaveAnnouncement(e)}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
-              <Megaphone size={18} />
-              <h3 style={{ margin: 0, fontWeight: 900 }}>
-                Pengumuman Aplikasi ({announcements.length})
-              </h3>
-            </div>
-            <div style={{ marginBottom: '0.65rem' }}>
-              <label htmlFor="ann-title" className="neo-label">
-                Judul Pengumuman
-              </label>
+          {/* Articles Table */}
+          <section className="neo-card neo-stack" aria-label="Daftar Artikel">
+            <div className="neo-filter-bar">
               <input
-                id="ann-title"
-                data-testid="input-announcement-title"
-                type="text"
-                required
+                type="search"
+                aria-label="Cari artikel"
                 className="neo-input"
-                value={annTitle}
-                onChange={(e) => setAnnTitle(e.target.value)}
+                style={{ flex: '1 1 220px' }}
+                placeholder="Cari judul, ringkasan, atau kategori..."
+                value={articleSearch}
+                onChange={(e) => setArticleSearch(e.target.value)}
               />
-            </div>
-            <div style={{ marginBottom: '0.65rem' }}>
-              <label htmlFor="ann-body" className="neo-label">
-                Isi Pesan
-              </label>
-              <input
-                id="ann-body"
-                data-testid="input-announcement-body"
-                type="text"
-                required
-                className="neo-input"
-                value={annBody}
-                onChange={(e) => setAnnBody(e.target.value)}
-              />
-            </div>
-            <div style={{ marginBottom: '0.75rem' }}>
-              <label htmlFor="ann-sev" className="neo-label">
-                Tingkat Prioritas
-              </label>
               <select
-                id="ann-sev"
+                aria-label="Filter status artikel"
                 className="neo-select"
-                value={annSeverity}
-                onChange={(e) => setAnnSeverity(e.target.value as 'info' | 'warning' | 'urgent')}
+                style={{ width: 'auto', minWidth: 180 }}
+                value={articleStatusFilter}
+                onChange={(e) => setArticleStatusFilter(e.target.value)}
               >
-                <option value="info">Info</option>
-                <option value="warning">Warning</option>
-                <option value="urgent">Urgent</option>
+                <option value="all">Semua Status ({articles.length})</option>
+                <option value="draft">Draf</option>
+                <option value="in_review">Menunggu Review</option>
+                <option value="published">Terbit</option>
+                <option value="archived">Diarsipkan</option>
               </select>
             </div>
-            <button type="submit" data-testid="btn-save-announcement" className="neo-btn neo-btn-hazard">
-              Terbitkan Pengumuman
-            </button>
-          </form>
-        ) : (
-          <div className="neo-card-recess" data-testid="announcements-locked-notice">
-            <h3 style={{ marginTop: 0, fontWeight: 900 }}>Manajemen Pengumuman Terkunci</h3>
-            <p style={{ fontSize: '0.85rem', margin: 0 }}>
-              Hanya Admin dan Super Admin yang memiliki izin <code>announcements:write</code> untuk menerbitkan banner pengumuman global ke aplikasi konsumen.
-            </p>
+
+            {loading ? (
+              <SkeletonBlock height={120} />
+            ) : filteredArticles.length === 0 ? (
+              <EmptyState
+                title="Belum ada artikel yang cocok"
+                description="Tulis artikel pertama Anda di formulir atas atau reset filter status."
+              />
+            ) : (
+              <div className="neo-table-wrap">
+                <table className="neo-table">
+                  <thead>
+                    <tr>
+                      <th>Artikel</th>
+                      <th>Kategori</th>
+                      <th>Status</th>
+                      <th>Diperbarui</th>
+                      <th>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredArticles.map((art) => (
+                      <tr key={art.id} data-testid={`article-row-${art.id}`}>
+                        <td>
+                          <div style={{ fontWeight: 700 }}>{art.title}</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>
+                            Oleh {art.author_name}
+                          </div>
+                        </td>
+                        <td>{art.category_name}</td>
+                        <td>
+                          <ArticleStatusBadge status={art.status} />
+                        </td>
+                        <td style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                          {formatWibDateTime(art.updated_at)}
+                        </td>
+                        <td>
+                          <div className="neo-row">
+                            <button
+                              type="button"
+                              className="neo-btn neo-btn-sm"
+                              onClick={() => startEditArticle(art)}
+                            >
+                              Edit
+                            </button>
+                            {art.status === 'draft' && (
+                              <button
+                                type="button"
+                                data-testid={`btn-to-review-${art.id}`}
+                                className="neo-btn neo-btn-sm neo-btn-hazard"
+                                onClick={() => requestStatusChange(art, 'in_review')}
+                              >
+                                Ajukan Review
+                              </button>
+                            )}
+                            {art.status === 'in_review' && (
+                              <button
+                                type="button"
+                                className="neo-btn neo-btn-sm"
+                                onClick={() => requestStatusChange(art, 'draft')}
+                              >
+                                Kembalikan ke Draf
+                              </button>
+                            )}
+                            {canPublish && art.status !== 'published' && (
+                              <button
+                                type="button"
+                                data-testid={`btn-to-publish-${art.id}`}
+                                className="neo-btn neo-btn-sm neo-btn-lime"
+                                onClick={() => requestStatusChange(art, 'published')}
+                              >
+                                Terbitkan
+                              </button>
+                            )}
+                            {canPublish && art.status === 'published' && (
+                              <button
+                                type="button"
+                                data-testid={`btn-to-archive-${art.id}`}
+                                className="neo-btn neo-btn-sm"
+                                onClick={() => requestStatusChange(art, 'archived')}
+                              >
+                                <Archive size={14} aria-hidden="true" />
+                                <span>Arsipkan</span>
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                data-testid={`btn-delete-article-${art.id}`}
+                                className="neo-btn neo-btn-sm neo-btn-alert"
+                                onClick={() =>
+                                  setConfirmAction({
+                                    title: 'Hapus Artikel Permanen',
+                                    message: `Hapus artikel "${art.title}" secara permanen?`,
+                                    confirmLabel: 'Hapus',
+                                    tone: 'danger',
+                                    run: async () => {
+                                      await service.deleteArticle(actor, art.id);
+                                      showToast('success', `Artikel "${art.title}" dihapus.`);
+                                      await loadData();
+                                    },
+                                  })
+                                }
+                              >
+                                <Trash2 size={14} aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: KATEGORI */}
+      {activeTab === 'categories' && (
+        <div className="neo-grid-2">
+          <section className="neo-card">
+            <h2 className="neo-section-title">
+              {editingCatId ? 'Edit Kategori' : 'Tambah Kategori Baru'}
+            </h2>
+            <form className="neo-stack" onSubmit={(e) => void handleSaveCategory(e)}>
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="cat-name">
+                  Nama Kategori
+                </label>
+                <input
+                  id="cat-name"
+                  data-testid="input-category-name"
+                  className="neo-input"
+                  value={catName}
+                  onChange={(e) => setCatName(e.target.value)}
+                  placeholder="Contoh: Nutrisi Harian"
+                  required
+                />
+              </div>
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="cat-slug">
+                  Slug (Opsional)
+                </label>
+                <input
+                  id="cat-slug"
+                  className="neo-input neo-mono"
+                  value={catSlug}
+                  onChange={(e) => setCatSlug(e.target.value)}
+                  placeholder="nutrisi-harian"
+                />
+              </div>
+              <div className="neo-field">
+                <label className="neo-label" htmlFor="cat-desc">
+                  Deskripsi Singkat
+                </label>
+                <textarea
+                  id="cat-desc"
+                  data-testid="input-category-desc"
+                  className="neo-textarea"
+                  rows={3}
+                  value={catDesc}
+                  onChange={(e) => setCatDesc(e.target.value)}
+                />
+              </div>
+              <div className="neo-row">
+                {editingCatId && (
+                  <button
+                    type="button"
+                    className="neo-btn"
+                    onClick={() => {
+                      setEditingCatId(undefined);
+                      setCatName('');
+                      setCatSlug('');
+                      setCatDesc('');
+                    }}
+                  >
+                    Batal
+                  </button>
+                )}
+                <button type="submit" data-testid="btn-save-category" className="neo-btn neo-btn-lime">
+                  <Plus size={15} aria-hidden="true" />
+                  <span>Simpan Kategori</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="neo-card">
+            <h2 className="neo-section-title">Daftar Kategori</h2>
+            <div className="neo-table-wrap">
+              <table className="neo-table">
+                <thead>
+                  <tr>
+                    <th>Kategori</th>
+                    <th>Artikel</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {categories.map((cat) => (
+                    <tr key={cat.id}>
+                      <td>
+                        <div style={{ fontWeight: 700 }}>{cat.name}</div>
+                        <div className="neo-mono" style={{ fontSize: '0.76rem', color: 'var(--neo-ink-muted)' }}>
+                          {cat.slug}
+                        </div>
+                      </td>
+                      <td className="tabular-nums">{cat.article_count}</td>
+                      <td>
+                        <div className="neo-row">
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm"
+                            onClick={() => {
+                              setEditingCatId(cat.id);
+                              setCatName(cat.name);
+                              setCatSlug(cat.slug);
+                              setCatDesc(cat.description);
+                            }}
+                          >
+                            Edit
+                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              className="neo-btn neo-btn-sm neo-btn-alert"
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Hapus Kategori',
+                                  message: `Hapus kategori "${cat.name}"?`,
+                                  confirmLabel: 'Hapus',
+                                  tone: 'danger',
+                                  run: async () => {
+                                    await service.deleteCategory(actor, cat.id);
+                                    showToast('success', `Kategori "${cat.name}" dihapus.`);
+                                    await loadData();
+                                  },
+                                })
+                              }
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 3: PENGUMUMAN APLIKASI */}
+      {activeTab === 'announcements' && (
+        <div className="neo-stack">
+          <InlineAlert tone="info" title="Cara kerja Pengumuman di aplikasi mobile">
+            Aplikasi mobile OopsieEats saat ini hanya menampilkan 1 pengumuman aktif paling atas di beranda.
+            Nonaktifkan pengumuman lama agar pengumuman terbaru tampil.
+          </InlineAlert>
+
+          <div className="neo-grid-2">
+            <section className="neo-card">
+              <h2 className="neo-section-title">
+                {editingAnnId ? 'Edit Pengumuman' : 'Buat Pengumuman Baru'}
+              </h2>
+              {canWriteAnn ? (
+                <form className="neo-stack" onSubmit={(e) => void handleSaveAnnouncement(e)}>
+                  <div className="neo-field">
+                    <label className="neo-label" htmlFor="ann-title">
+                      Judul Pengumuman
+                    </label>
+                    <input
+                      id="ann-title"
+                      data-testid="input-announcement-title"
+                      className="neo-input"
+                      value={annTitle}
+                      onChange={(e) => setAnnTitle(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="neo-field">
+                    <label className="neo-label" htmlFor="ann-body">
+                      Isi Pesan
+                    </label>
+                    <textarea
+                      id="ann-body"
+                      data-testid="input-announcement-body"
+                      className="neo-textarea"
+                      rows={3}
+                      value={annBody}
+                      onChange={(e) => setAnnBody(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="neo-field">
+                    <label className="neo-label" htmlFor="ann-severity">
+                      Tingkat Prioritas
+                    </label>
+                    <select
+                      id="ann-severity"
+                      className="neo-select"
+                      value={annSeverity}
+                      onChange={(e) => setAnnSeverity(e.target.value as 'info' | 'warning' | 'urgent')}
+                    >
+                      <option value="info">Informasi</option>
+                      <option value="warning">Peringatan</option>
+                      <option value="urgent">Penting / Mendesak</option>
+                    </select>
+                  </div>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={annActive}
+                      onChange={(e) => setAnnActive(e.target.checked)}
+                    />
+                    <span>Aktifkan segera di aplikasi mobile</span>
+                  </label>
+                  <button type="submit" data-testid="btn-save-announcement" className="neo-btn neo-btn-hazard">
+                    Simpan Pengumuman
+                  </button>
+                </form>
+              ) : (
+                <div className="neo-card-recess" data-testid="announcements-locked-notice">
+                  Pengumuman aplikasi hanya dapat dibuat atau diubah oleh Admin atau Super Admin.
+                </div>
+              )}
+            </section>
+
+            <section className="neo-card">
+              <h2 className="neo-section-title">Daftar Pengumuman</h2>
+              {announcements.length === 0 ? (
+                <EmptyState
+                  title="Belum ada pengumuman"
+                  description="Buat pengumuman informasi atau peringatan untuk pengguna aplikasi mobile."
+                />
+              ) : (
+                <div className="neo-stack-sm">
+                  {announcements.map((ann) => (
+                    <div key={ann.id} className="neo-card-recess neo-stack-sm">
+                      <div className="neo-row-between">
+                        <strong>{ann.title}</strong>
+                        <span className={`neo-badge ${ann.is_active ? 'neo-badge-green' : 'neo-badge-recess'}`}>
+                          {ann.is_active ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </div>
+                      <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--neo-ink-secondary)' }}>
+                        {ann.body}
+                      </p>
+                      {canWriteAnn && (
+                        <div className="neo-row">
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm"
+                            onClick={() => {
+                              setEditingAnnId(ann.id);
+                              setAnnTitle(ann.title);
+                              setAnnBody(ann.body);
+                              setAnnSeverity(ann.severity);
+                              setAnnActive(ann.is_active);
+                            }}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm neo-btn-hazard"
+                            onClick={() =>
+                              void service
+                                .toggleAnnouncementActive(actor, ann.id, !ann.is_active)
+                                .then(() => {
+                                  showToast('success', 'Status pengumuman diperbarui.');
+                                  return loadData();
+                                })
+                                .catch((err) => handleServiceError(err))
+                            }
+                          >
+                            {ann.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm neo-btn-alert"
+                            onClick={() =>
+                              setConfirmAction({
+                                title: 'Hapus Pengumuman',
+                                message: `Hapus pengumuman "${ann.title}"?`,
+                                confirmLabel: 'Hapus',
+                                tone: 'danger',
+                                run: async () => {
+                                  await service.deleteAnnouncement(actor, ann.id);
+                                  showToast('success', 'Pengumuman dihapus.');
+                                  await loadData();
+                                },
+                              })
+                            }
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Shared Confirm Dialog */}
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={confirmAction?.title ?? ''}
+        message={confirmAction?.message ?? ''}
+        confirmLabel={confirmAction?.confirmLabel ?? 'Konfirmasi'}
+        tone={confirmAction?.tone ?? 'primary'}
+        loading={confirmLoading}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          setConfirmLoading(true);
+          try {
+            await confirmAction.run();
+            setConfirmAction(null);
+          } catch (err) {
+            handleServiceError(err);
+          } finally {
+            setConfirmLoading(false);
+          }
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 };

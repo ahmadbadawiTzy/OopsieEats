@@ -147,21 +147,25 @@ export const DashboardPage: React.FC = () => {
       filter: 'in_review',
     });
   }
-  if (checkPermission('foods:write') && summary.content.foods_unmapped_yolo > 0) {
+  const foodsActive = summary.content.foods_active ?? summary.content.foods_total;
+  const foodsUnmappedYolo = summary.content.foods_unmapped_yolo ?? 0;
+  const foodsHighDeviation = summary.content.foods_high_deviation ?? 0;
+
+  if (checkPermission('foods:write') && foodsUnmappedYolo > 0) {
     attentionItems.push({
       id: 'foods-unmapped-yolo',
       label: 'Makanan aktif belum terhubung kelas YOLO',
-      count: summary.content.foods_unmapped_yolo,
+      count: foodsUnmappedYolo,
       detail: 'Belum dapat dicocokkan otomatis oleh fitur pindai kamera.',
       targetModule: 'foods',
       filter: 'unmapped_yolo',
     });
   }
-  if (checkPermission('foods:write') && summary.content.foods_high_deviation > 0) {
+  if (checkPermission('foods:write') && foodsHighDeviation > 0) {
     attentionItems.push({
       id: 'foods-high-deviation',
       label: 'Makanan dengan deviasi Atwater tinggi',
-      count: summary.content.foods_high_deviation,
+      count: foodsHighDeviation,
       detail: 'Selisih kalori dan makro melebihi batas toleransi konfigurasi.',
       targetModule: 'foods',
       filter: 'high_deviation',
@@ -214,23 +218,23 @@ export const DashboardPage: React.FC = () => {
           <>
             <StatCard
               label="Makanan Aktif"
-              value={summary.content.foods_active}
+              value={foodsActive}
               subtitle={`dari ${summary.content.foods_total} total katalog`}
               accent="lime"
               onClick={() => navigateWithFilter('foods', 'active')}
             />
             <StatCard
               label="Belum Peta YOLO"
-              value={summary.content.foods_unmapped_yolo}
+              value={foodsUnmappedYolo}
               subtitle="Perlu pemetaan kelas deteksi"
-              accent={summary.content.foods_unmapped_yolo > 0 ? 'hazard' : 'paper'}
+              accent={foodsUnmappedYolo > 0 ? 'hazard' : 'paper'}
               onClick={() => navigateWithFilter('foods', 'unmapped_yolo')}
             />
             <StatCard
               label="Deviasi Atwater"
-              value={summary.content.foods_high_deviation}
+              value={foodsHighDeviation}
               subtitle="Perlu verifikasi makro/kalori"
-              accent={summary.content.foods_high_deviation > 0 ? 'hazard' : 'paper'}
+              accent={foodsHighDeviation > 0 ? 'hazard' : 'paper'}
               onClick={() => navigateWithFilter('foods', 'high_deviation')}
             />
             <StatCard
@@ -284,8 +288,8 @@ export const DashboardPage: React.FC = () => {
             />
             <StatCard
               label="Makanan Aktif"
-              value={summary.content.foods_active}
-              subtitle={`${summary.content.foods_unmapped_yolo} belum peta YOLO`}
+              value={foodsActive}
+              subtitle={`${foodsUnmappedYolo} belum peta YOLO`}
               onClick={() => navigateWithFilter('foods')}
             />
             <StatCard
@@ -401,7 +405,7 @@ export const DashboardPage: React.FC = () => {
                               <span className="neo-mono" style={{ fontSize: '0.78rem' }}>
                                 {log.performed_by}
                               </span>
-                              <RoleBadge role={log.actor_role} />
+                              <RoleBadge role={log.actor_role ?? 'admin'} />
                             </div>
                           </td>
                           <td style={{ fontSize: '0.82rem' }}>
