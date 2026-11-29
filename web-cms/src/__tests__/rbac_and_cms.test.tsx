@@ -303,7 +303,7 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
       fireEvent.click(screen.getByTestId('btn-login-submit'));
 
       await waitFor(() => {
-        expect(screen.getByText(/Ringkasan Operasional OopsieEats/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Ringkasan Operasional' })).toBeInTheDocument();
       });
 
       // Verify zero emoji characters in rendered UI

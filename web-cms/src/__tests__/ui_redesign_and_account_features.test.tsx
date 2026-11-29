@@ -175,21 +175,20 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Ringkasan Operasional OopsieEats — Pusat Komando Super Admin/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Ringkasan Operasional' })).toBeInTheDocument();
       });
 
-      expect(screen.getByText(/DATABASE BACKEND/i)).toBeInTheDocument();
-      expect(screen.getByText(/MEDIA STORAGE/i)).toBeInTheDocument();
-      expect(screen.getByText(/AUTENTIKASI & ENKRIPSI/i)).toBeInTheDocument();
+      expect(screen.queryByText(/DATABASE BACKEND/i)).not.toBeInTheDocument();
+      expect(screen.getByText(/Perlu Perhatian Hari Ini/i)).toBeInTheDocument();
       expect(screen.getByTestId('shortcut-staff-btn')).toBeInTheDocument();
       expect(screen.getByTestId('shortcut-users-btn')).toBeInTheDocument();
-      expect(screen.getByTestId('shortcut-food-btn')).toBeInTheDocument();
+      expect(screen.getByTestId('shortcut-foods-btn')).toBeInTheDocument();
     });
 
     it('renders Admin view with Attention Queue when articles are in review', async () => {
       const service = new InMemoryCmsDataService();
       vi.spyOn(service, 'getDashboardSummary').mockResolvedValueOnce({
-        users: { total: 10, active: 8, pending_profile: 1, suspended: 1, staff_count: 4 },
+        users: { total: 10, active: 8, pending_profile: 1, suspended: 1, staff_count: 4, capped: false },
         content: {
           articles_total: 6,
           articles_published: 3,
@@ -198,6 +197,9 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
           articles_archived: 0,
           categories_total: 4,
           foods_total: 20,
+          foods_active: 19,
+          foods_unmapped_yolo: 3,
+          foods_high_deviation: 1,
           announcements_active: 1,
           media_total: 5,
         },
@@ -211,10 +213,10 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Perhatian: 2 Artikel Menunggu Tinjauan Editorial/i)).toBeInTheDocument();
+        expect(screen.getByText(/Artikel menunggu review/i)).toBeInTheDocument();
       });
-
-      expect(screen.getByTestId('btn-action-review-queue')).toBeInTheDocument();
+      expect(screen.getByText(/Makanan aktif belum terhubung kelas YOLO/i)).toBeInTheDocument();
+      expect(screen.getByText(/Makanan dengan deviasi Atwater tinggi/i)).toBeInTheDocument();
     });
 
     it('renders Content Editor view with Editorial Pipeline & Guidelines', async () => {
@@ -227,18 +229,17 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Meja Redaksi & Edukasi Gizi/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Ringkasan Editorial' })).toBeInTheDocument();
       });
 
-      expect(screen.getByText(/Pipeline Status Editorial/i)).toBeInTheDocument();
-      expect(screen.getByText(/Pedoman Penulisan Gizi OopsieEats/i)).toBeInTheDocument();
-      expect(screen.getByTestId('shortcut-write-article')).toBeInTheDocument();
+      expect(screen.getByText(/Alur Penerbitan Artikel Mobile/i)).toBeInTheDocument();
+      expect(screen.getByTestId('shortcut-content-btn')).toBeInTheDocument();
     });
 
     it('renders Staff view with Atwater Formula helper and food shortcuts', async () => {
       const service = new InMemoryCmsDataService();
       vi.spyOn(service, 'getDashboardSummary').mockResolvedValueOnce({
-        users: { total: 0, active: 0, pending_profile: 0, suspended: 0, staff_count: 0 },
+        users: { total: 0, active: 0, pending_profile: 0, suspended: 0, staff_count: 0, capped: false },
         content: {
           articles_total: 0,
           articles_published: 0,
@@ -247,6 +248,9 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
           articles_archived: 0,
           categories_total: 3,
           foods_total: 12,
+          foods_active: 11,
+          foods_unmapped_yolo: 2,
+          foods_high_deviation: 0,
           announcements_active: 0,
           media_total: 2,
         },
@@ -260,12 +264,12 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       );
 
       await waitFor(() => {
-        expect(screen.getByText(/Operasional Staf Katalog/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Ringkasan Katalog Makanan' })).toBeInTheDocument();
       });
 
-      expect(screen.getByText(/Standar Formula Atwater \(Verifikasi Gizi 100g\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Energi \(kkal\) = \(Protein × 4\) \+ \(Karbohidrat × 4\) \+ \(Lemak × 9\)/i)).toBeInTheDocument();
-      expect(screen.getByTestId('shortcut-manage-foods')).toBeInTheDocument();
+      expect(screen.getByText(/Referensi Validasi Gizi \(Atwater\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Kalori ≈ \(4 × Protein\) \+ \(4 × Karbohidrat\) \+ \(9 × Lemak\)/i)).toBeInTheDocument();
+      expect(screen.getByTestId('shortcut-foods-btn')).toBeInTheDocument();
     });
 
     it('renders Error state and enables Retry button when service fails', async () => {
@@ -273,7 +277,7 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       const summarySpy = vi.spyOn(service, 'getDashboardSummary');
       summarySpy.mockRejectedValueOnce(new Error('Koneksi Firestore terputus sementara.'));
       summarySpy.mockResolvedValueOnce({
-        users: { total: 5, active: 4, pending_profile: 1, suspended: 0, staff_count: 3 },
+        users: { total: 5, active: 4, pending_profile: 1, suspended: 0, staff_count: 3, capped: false },
         content: {
           articles_total: 2,
           articles_published: 2,
@@ -282,6 +286,9 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
           articles_archived: 0,
           categories_total: 2,
           foods_total: 10,
+          foods_active: 10,
+          foods_unmapped_yolo: 0,
+          foods_high_deviation: 0,
           announcements_active: 0,
           media_total: 2,
         },
@@ -299,12 +306,11 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       });
       expect(screen.getByText(/Koneksi Firestore terputus sementara./i)).toBeInTheDocument();
 
-      // Klik Coba Lagi (Retry)
       fireEvent.click(screen.getByTestId('btn-retry-dashboard'));
 
       await waitFor(() => {
         expect(screen.queryByTestId('dashboard-error-state')).not.toBeInTheDocument();
-        expect(screen.getByText(/Ringkasan Operasional OopsieEats — Pusat Komando Super Admin/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Ringkasan Operasional' })).toBeInTheDocument();
       });
     });
   });
