@@ -58,24 +58,22 @@ const mockStaff: CmsUserRecord = {
 
 describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', () => {
   describe('1. Logout Confirmation Modal Interactivity', () => {
-    it('cancels logout flow when user clicks Batal or Close button', () => {
+    it('cancels logout flow when user clicks Batal, Close, or Escape and shows dirty warning when unsaved', () => {
       const onConfirm = vi.fn();
       const onClose = vi.fn();
 
       const { rerender } = render(
-        <LogoutConfirmModal isOpen={true} onClose={onClose} onConfirm={onConfirm} />
+        <LogoutConfirmModal isOpen={true} isDirty={true} onClose={onClose} onConfirm={onConfirm} />
       );
 
       expect(screen.getByText(/Konfirmasi Keluar Sesi/i)).toBeInTheDocument();
-      expect(
-        screen.getByText(/Apakah Anda yakin ingin mengakhiri sesi operasional CMS/i)
-      ).toBeInTheDocument();
+      expect(screen.getByText(/Perubahan belum disimpan/i)).toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('btn-cancel-logout'));
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(onConfirm).not.toHaveBeenCalled();
 
-      fireEvent.click(screen.getByTestId('btn-close-logout-modal'));
+      fireEvent.keyDown(document, { key: 'Escape' });
       expect(onClose).toHaveBeenCalledTimes(2);
       expect(onConfirm).not.toHaveBeenCalled();
 
@@ -97,7 +95,7 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
   });
 
   describe('2. Self-Service Account Settings & Password Update Modal', () => {
-    it('renders profile details and security session info tabs', () => {
+    it('renders profile details and honest real security session info tabs without fake claims', () => {
       const service = new InMemoryCmsDataService();
 
       render(
@@ -106,14 +104,13 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
         </AuthProvider>
       );
 
-      // Tab Profil Staf (default)
-      expect(screen.getByText(/Detail Otorisasi & Hak Akses/i)).toBeInTheDocument();
+      expect(screen.getByText(/Detail Otorisasi Akun/i)).toBeInTheDocument();
       expect(screen.getByText('sa-001')).toBeInTheDocument();
 
-      // Tab Info Sesi
       fireEvent.click(screen.getByTestId('tab-security'));
-      expect(screen.getByText(/Parameter Keamanan Aktif/i)).toBeInTheDocument();
-      expect(screen.getByText(/HTTPS \/ TLS 1.3 Terverifikasi/i)).toBeInTheDocument();
+      expect(screen.getByText('Status Sesi Aktif')).toBeInTheDocument();
+      expect(screen.getByText(/Memori browser/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Identity Armor/i)).not.toBeInTheDocument();
     });
 
     it('validates password requirements and triggers changePassword method', async () => {
@@ -126,10 +123,8 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
         </AuthProvider>
       );
 
-      // Buka Tab Password
       fireEvent.click(screen.getByTestId('tab-password'));
 
-      // 1. Password mismatch validation
       fireEvent.change(screen.getByTestId('input-current-password'), { target: { value: 'password123' } });
       fireEvent.change(screen.getByTestId('input-new-password'), { target: { value: 'newSecurePassword456!' } });
       fireEvent.change(screen.getByTestId('input-confirm-password'), { target: { value: 'differentPassword789' } });
@@ -140,12 +135,11 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       });
       expect(changePasswordSpy).not.toHaveBeenCalled();
 
-      // 2. Successful password change
       fireEvent.change(screen.getByTestId('input-confirm-password'), { target: { value: 'newSecurePassword456!' } });
       fireEvent.click(screen.getByTestId('btn-submit-change-password'));
 
       await waitFor(() => {
-        expect(screen.getByTestId('account-settings-success')).toHaveTextContent(/Kata sandi berhasil diperbarui dengan aman/i);
+        expect(screen.getByTestId('account-settings-success')).toHaveTextContent(/Kata sandi berhasil diperbarui/i);
       });
       expect(changePasswordSpy).toHaveBeenCalledWith(mockSuperAdmin, 'password123', 'newSecurePassword456!');
     });
@@ -339,7 +333,7 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       });
 
       expect(screen.getByTestId('forgot-success-banner')).toHaveTextContent(
-        /Tautan peresetan kata sandi telah dikirimkan ke admin@oopsieeats.com/i
+        /admin@oopsieeats\.com.*tautan reset kata sandi telah dikirim/i
       );
 
       fireEvent.click(screen.getByTestId('btn-done-forgot'));

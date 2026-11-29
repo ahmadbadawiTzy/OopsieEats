@@ -20,14 +20,13 @@ const CmsRouter: React.FC = () => {
   }
 
   const renderActivePage = () => {
-    if (actor.role === 'staff') return <FoodsPage />;
     switch (activeModule) {
       case 'dashboard':
-        return <DashboardPage />;
+        return checkPermission('dashboard:view') ? <DashboardPage /> : <FoodsPage />;
       case 'users':
         return checkPermission('users:read') ? <UsersPage /> : <DashboardPage />;
       case 'foods':
-        return checkPermission('foods:write') ? <FoodsPage /> : <DashboardPage />;
+        return checkPermission('foods:read') ? <FoodsPage /> : <DashboardPage />;
       case 'content':
         return checkPermission('articles:write_draft') ? <ContentPage /> : <DashboardPage />;
       case 'media':

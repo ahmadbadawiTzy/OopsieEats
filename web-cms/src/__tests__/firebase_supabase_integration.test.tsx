@@ -381,7 +381,7 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
     const admin: CmsUserRecord = await svc.loginStaff('admin@oopsieeats.com', 'password123');
 
     render(<App service={svc} initialActor={admin} />);
-    fireEvent.click(screen.getByRole('button', { name: /Media Management/i }));
+    fireEvent.click(screen.getByTestId('nav-media'));
 
     await waitFor(() => {
       expect(screen.getByTestId('media-empty')).toBeInTheDocument();

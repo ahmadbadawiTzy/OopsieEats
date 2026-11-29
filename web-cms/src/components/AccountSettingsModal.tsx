@@ -1,17 +1,11 @@
-import React, { useState } from 'react';
-import {
-  CheckCircle,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Shield,
-  X,
-  AlertCircle,
-  Clock,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Clock, Eye, EyeOff, Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { AccountStatusBadge, RoleBadge } from './NeoComponents';
+import { formatWibDateTime } from '../core/security';
 import { CmsAuthError } from '../services/cmsRepository';
+import { CmsSessionInfo } from '../types/models';
+import { AccountStatusBadge, RoleBadge } from './NeoComponents';
+import { InlineAlert, NeoModal } from './NeoPrimitives';
 
 interface AccountSettingsModalProps {
   isOpen: boolean;
@@ -36,10 +30,39 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
 
   const [resetEmailSent, setResetEmailSent] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
+  const [sessionInfo, setSessionInfo] = useState<CmsSessionInfo | null>(null);
 
-  if (!isOpen || !actor) return null;
+  useEffect(() => {
+    if (!isOpen) {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowCurrent(false);
+      setShowNew(false);
+      setShowConfirm(false);
+      setSuccessMessage(null);
+      setErrorMessage(null);
+      setResetEmailSent(false);
+      setActiveTab('profile');
+      return;
+    }
 
-  // Password strength calculation
+    let active = true;
+    service
+      .getSessionInfo?.()
+      .then((info) => {
+        if (active) setSessionInfo(info);
+      })
+      .catch(() => {
+        if (active) setSessionInfo(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, service]);
+
+  if (!actor) return null;
+
   const getPasswordStrength = (pwd: string) => {
     let score = 0;
     if (pwd.length >= 8) score++;
@@ -47,12 +70,18 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
     if (/[A-Z]/.test(pwd) && /[a-z]/.test(pwd)) score++;
     if (/[0-9]/.test(pwd)) score++;
     if (/[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?]/.test(pwd)) score++;
-    return score; // 0 to 5
+    return score;
   };
 
   const strength = getPasswordStrength(newPassword);
-  const strengthLabels = ['Sangat Lemah', 'Lemah', 'Cukup', 'Kuat', 'Sangat Kuat'];
-  const strengthColors = ['#EF4444', '#F97316', '#EAB308', '#84CC16', '#10B981'];
+  const strengthLabel =
+    strength <= 1 ? 'Lemah' : strength <= 3 ? 'Cukup' : 'Kuat';
+  const strengthBarClass =
+    strength <= 1
+      ? 'neo-strength-weak'
+      : strength <= 3
+        ? 'neo-strength-medium'
+        : 'neo-strength-strong';
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,7 +89,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
     setSuccessMessage(null);
 
     if (newPassword.length < 8) {
-      setErrorMessage('Kata sandi baru minimal harus 8 karakter.');
+      setErrorMessage('Kata sandi baru minimal 8 karakter.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -75,17 +104,15 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
     setSubmitting(true);
     try {
       await service.changePassword(actor, currentPassword, newPassword);
-      setSuccessMessage('Kata sandi berhasil diperbarui dengan aman!');
+      setSuccessMessage('Kata sandi berhasil diperbarui.');
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (err: unknown) {
-      if (err instanceof CmsAuthError) {
-        setErrorMessage(err.message);
-      } else if (err instanceof Error) {
+      if (err instanceof CmsAuthError || err instanceof Error) {
         setErrorMessage(err.message);
       } else {
-        setErrorMessage('Gagal memperbarui kata sandi. Silakan periksa kembali data Anda.');
+        setErrorMessage('Gagal memperbarui kata sandi. Periksa kembali data Anda.');
       }
     } finally {
       setSubmitting(false);
@@ -99,496 +126,329 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
       await service.sendPasswordReset(actor.email);
       setResetEmailSent(true);
     } catch (err: unknown) {
-      if (err instanceof CmsAuthError) {
-        setErrorMessage(err.message);
-      } else {
-        setErrorMessage('Gagal mengirim tautan reset sandi.');
-      }
+      setErrorMessage(err instanceof Error ? err.message : 'Gagal mengirim tautan reset sandi.');
     } finally {
       setSendingReset(false);
     }
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="account-settings-title"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(17, 17, 17, 0.72)',
-        backdropFilter: 'blur(3px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 9999,
-        padding: '1rem',
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <NeoModal
+      open={isOpen}
+      title="Pengaturan Akun & Keamanan"
+      subtitle="Kelola profil staf, kata sandi mandiri, dan status sesi aktif."
+      onClose={onClose}
+      closeDisabled={submitting}
     >
-      <div
-        className="neo-card"
-        style={{
-          width: '100%',
-          maxWidth: '560px',
-          maxHeight: '90vh',
-          overflowY: 'auto',
-          background: 'var(--neo-canvas)',
-          boxShadow: '8px 8px 0px #111111',
-          padding: 0,
-        }}
-      >
-        {/* Header Modal */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '1.25rem 1.5rem',
-            borderBottom: '3px solid var(--neo-ink)',
-            background: 'var(--neo-paper)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
-            <div
-              style={{
-                width: '32px',
-                height: '32px',
-                background: 'var(--neo-lime)',
-                border: '2px solid var(--neo-ink)',
-                borderRadius: '6px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <KeyRound size={18} />
-            </div>
-            <div>
-              <h2 id="account-settings-title" style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900 }}>
-                Pengaturan Akun & Keamanan
-              </h2>
-              <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--neo-ink-secondary)', fontWeight: 600 }}>
-                Kelola profil staf dan kredensial mandiri
-              </p>
-            </div>
-          </div>
+      <div className="neo-stack">
+        {/* Accessible Tab List */}
+        <div className="neo-tabs" role="tablist" aria-label="Menu pengaturan akun">
           <button
             type="button"
-            data-testid="btn-close-account-settings"
-            onClick={onClose}
-            style={{
-              background: 'transparent',
-              border: '2px solid var(--neo-ink)',
-              borderRadius: '6px',
-              padding: '0.35rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            aria-label="Tutup Pengaturan Akun"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Tab Navigation */}
-        <div
-          style={{
-            display: 'flex',
-            borderBottom: '2px solid var(--neo-ink)',
-            background: '#F3F0E6',
-          }}
-        >
-          <button
-            type="button"
+            role="tab"
+            aria-selected={activeTab === 'profile'}
             data-testid="tab-profile"
-            onClick={() => { setActiveTab('profile'); setErrorMessage(null); setSuccessMessage(null); }}
-            style={{
-              flex: 1,
-              padding: '0.75rem',
-              fontWeight: 800,
-              fontSize: '0.85rem',
-              border: 'none',
-              borderRight: '2px solid var(--neo-ink)',
-              background: activeTab === 'profile' ? 'var(--neo-canvas)' : 'transparent',
-              borderBottom: activeTab === 'profile' ? '3px solid var(--neo-lime)' : 'none',
-              cursor: 'pointer',
+            className={`neo-tab ${activeTab === 'profile' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('profile');
+              setErrorMessage(null);
+              setSuccessMessage(null);
             }}
           >
             Profil Staf
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'password'}
             data-testid="tab-password"
-            onClick={() => { setActiveTab('password'); setErrorMessage(null); setSuccessMessage(null); }}
-            style={{
-              flex: 1,
-              padding: '0.75rem',
-              fontWeight: 800,
-              fontSize: '0.85rem',
-              border: 'none',
-              borderRight: '2px solid var(--neo-ink)',
-              background: activeTab === 'password' ? 'var(--neo-canvas)' : 'transparent',
-              borderBottom: activeTab === 'password' ? '3px solid var(--neo-lime)' : 'none',
-              cursor: 'pointer',
+            className={`neo-tab ${activeTab === 'password' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('password');
+              setErrorMessage(null);
+              setSuccessMessage(null);
             }}
           >
             Ganti Kata Sandi
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'security'}
             data-testid="tab-security"
-            onClick={() => { setActiveTab('security'); setErrorMessage(null); setSuccessMessage(null); }}
-            style={{
-              flex: 1,
-              padding: '0.75rem',
-              fontWeight: 800,
-              fontSize: '0.85rem',
-              border: 'none',
-              background: activeTab === 'security' ? 'var(--neo-canvas)' : 'transparent',
-              borderBottom: activeTab === 'security' ? '3px solid var(--neo-lime)' : 'none',
-              cursor: 'pointer',
+            className={`neo-tab ${activeTab === 'security' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('security');
+              setErrorMessage(null);
+              setSuccessMessage(null);
             }}
           >
             Info Sesi
           </button>
         </div>
 
-        {/* Body Modal */}
-        <div style={{ padding: '1.5rem' }}>
-          {/* Notification Messages */}
-          {errorMessage && (
-            <div
-              role="alert"
-              data-testid="account-settings-error"
-              className="neo-card-recess"
-              style={{
-                background: '#EF4444',
-                color: '#FFFFFF',
-                marginBottom: '1.25rem',
-                padding: '0.75rem 1rem',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-              }}
-            >
-              <AlertCircle size={16} />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+        {errorMessage && (
+          <div data-testid="account-settings-error">
+            <InlineAlert tone="error">{errorMessage}</InlineAlert>
+          </div>
+        )}
 
-          {successMessage && (
-            <div
-              role="alert"
-              data-testid="account-settings-success"
-              className="neo-card-recess"
-              style={{
-                background: '#10B981',
-                color: '#FFFFFF',
-                marginBottom: '1.25rem',
-                padding: '0.75rem 1rem',
-                fontSize: '0.85rem',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-              }}
-            >
-              <CheckCircle size={16} />
-              <span>{successMessage}</span>
-            </div>
-          )}
+        {successMessage && (
+          <div data-testid="account-settings-success">
+            <InlineAlert tone="success">{successMessage}</InlineAlert>
+          </div>
+        )}
 
-          {/* TAB 1: PROFIL STAF */}
-          {activeTab === 'profile' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+        {/* TAB 1: PROFIL STAF */}
+        {activeTab === 'profile' && (
+          <div className="neo-stack">
+            <div className="neo-card-recess" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               <div
+                aria-hidden="true"
                 style={{
+                  width: 48,
+                  height: 48,
+                  borderRadius: '50%',
+                  background: 'var(--neo-lime)',
+                  border: 'var(--neo-border)',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '1rem',
-                  padding: '1rem',
-                  background: 'var(--neo-paper)',
-                  border: '2px solid var(--neo-ink)',
-                  borderRadius: '6px',
+                  justifyContent: 'center',
+                  fontWeight: 700,
+                  fontSize: '1.2rem',
+                  flexShrink: 0,
                 }}
               >
-                <div
-                  style={{
-                    width: '52px',
-                    height: '52px',
-                    borderRadius: '50%',
-                    background: 'var(--neo-lime)',
-                    border: '2px solid var(--neo-ink)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontWeight: 900,
-                    fontSize: '1.35rem',
-                  }}
-                >
-                  {actor.name.charAt(0).toUpperCase()}
+                {actor.name.charAt(0).toUpperCase()}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: '1rem' }}>{actor.name}</div>
+                <div style={{ fontSize: '0.86rem', color: 'var(--neo-ink-secondary)' }}>
+                  {actor.email}
+                </div>
+                <div className="neo-row" style={{ marginTop: 6 }}>
+                  <RoleBadge role={actor.role} />
+                  <AccountStatusBadge status={actor.status} />
+                </div>
+              </div>
+            </div>
+
+            <div className="neo-card-recess">
+              <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 10 }}>
+                Detail Otorisasi Akun
+              </div>
+              <div className="neo-grid-2" style={{ gap: 12, fontSize: '0.85rem' }}>
+                <div>
+                  <div className="neo-help" style={{ marginTop: 0 }}>ID Akun</div>
+                  <div className="neo-mono" style={{ fontWeight: 600, wordBreak: 'break-all' }}>
+                    {actor.id}
+                  </div>
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 900 }}>{actor.name}</h3>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--neo-ink-secondary)', fontWeight: 600 }}>
-                    {actor.email}
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.4rem' }}>
-                    <RoleBadge role={actor.role} />
-                    <AccountStatusBadge status={actor.status} />
+                  <div className="neo-help" style={{ marginTop: 0 }}>Status Email</div>
+                  <div style={{ fontWeight: 700, color: 'var(--neo-green-ink)' }}>
+                    {sessionInfo?.emailVerified === false ? 'Belum Terverifikasi' : 'Terverifikasi'}
                   </div>
                 </div>
-              </div>
-
-              <div className="neo-card-recess" style={{ padding: '1rem' }}>
-                <div style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', marginBottom: '0.6rem' }}>
-                  Detail Otorisasi & Hak Akses
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', fontSize: '0.82rem' }}>
-                  <div>
-                    <span style={{ color: 'var(--neo-ink-secondary)', fontWeight: 600 }}>User ID:</span>
-                    <div style={{ fontFamily: 'monospace', fontWeight: 700 }}>{actor.id}</div>
-                  </div>
-                  <div>
-                    <span style={{ color: 'var(--neo-ink-secondary)', fontWeight: 600 }}>Status Email:</span>
-                    <div style={{ fontWeight: 800, color: '#16A34A' }}>Terverifikasi (Verified)</div>
-                  </div>
-                  <div>
-                    <span style={{ color: 'var(--neo-ink-secondary)', fontWeight: 600 }}>Izin Ditetapkan:</span>
-                    <div style={{ fontWeight: 700 }}>
-                      {actor.permissions.length > 0 ? `${actor.permissions.length} Hak Akses Granular` : 'Akses Penuh Sesuai Peran'}
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ color: 'var(--neo-ink-secondary)', fontWeight: 600 }}>Wewenang Peran:</span>
-                    <div style={{ fontWeight: 700, color: 'var(--neo-ink)' }}>Dikelola oleh Super Admin</div>
+                <div>
+                  <div className="neo-help" style={{ marginTop: 0 }}>Izin Khusus</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {actor.permissions.length > 0
+                      ? actor.permissions.join(', ')
+                      : 'Mengikuti standar peran'}
                   </div>
                 </div>
-              </div>
-
-              <div style={{ fontSize: '0.75rem', color: 'var(--neo-ink-secondary)', fontStyle: 'italic' }}>
-                * Catatan: Hak akses dan role hanya dapat dimodifikasi oleh Super Admin melalui modul Staff & Access.
+                <div>
+                  <div className="neo-help" style={{ marginTop: 0 }}>Pengelolaan Peran</div>
+                  <div style={{ fontWeight: 600 }}>Dikelola oleh Super Admin</div>
+                </div>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {/* TAB 2: GANTI KATA SANDI MANDIRI */}
-          {activeTab === 'password' && (
-            <form onSubmit={(e) => void handlePasswordChange(e)}>
-              <div style={{ marginBottom: '1rem' }}>
-                <label className="neo-label" htmlFor="acc-curr-password">
-                  Kata Sandi Saat Ini
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    id="acc-curr-password"
-                    data-testid="input-current-password"
-                    type={showCurrent ? 'text' : 'password'}
-                    required
-                    className="neo-input"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi lama Anda"
-                    autoComplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrent(!showCurrent)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                    }}
-                    aria-label="Toggle kata sandi saat ini"
-                  >
-                    {showCurrent ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ marginBottom: '1rem' }}>
-                <label className="neo-label" htmlFor="acc-new-password">
-                  Kata Sandi Baru
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    id="acc-new-password"
-                    data-testid="input-new-password"
-                    type={showNew ? 'text' : 'password'}
-                    required
-                    className="neo-input"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Minimal 8 karakter unik"
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNew(!showNew)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                    }}
-                    aria-label="Toggle kata sandi baru"
-                  >
-                    {showNew ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-
-                {/* Password Strength Indicator */}
-                {newPassword.length > 0 && (
-                  <div style={{ marginTop: '0.45rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: 700, marginBottom: '0.2rem' }}>
-                      <span>Kekuatan Kata Sandi:</span>
-                      <span style={{ color: strengthColors[Math.min(strength, 4)] }}>
-                        {strengthLabels[Math.min(strength, 4)]}
-                      </span>
-                    </div>
-                    <div style={{ height: '6px', background: '#E5E7EB', borderRadius: '3px', overflow: 'hidden' }}>
-                      <div
-                        style={{
-                          height: '100%',
-                          width: `${Math.min((strength / 5) * 100, 100)}%`,
-                          background: strengthColors[Math.min(strength, 4)],
-                          transition: 'width 0.3s ease',
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ marginBottom: '1.25rem' }}>
-                <label className="neo-label" htmlFor="acc-confirm-password">
-                  Konfirmasi Kata Sandi Baru
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    id="acc-confirm-password"
-                    data-testid="input-confirm-password"
-                    type={showConfirm ? 'text' : 'password'}
-                    required
-                    className="neo-input"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Ulangi kata sandi baru"
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirm(!showConfirm)}
-                    style={{
-                      position: 'absolute',
-                      right: '10px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                    }}
-                    aria-label="Toggle konfirmasi kata sandi"
-                  >
-                    {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                data-testid="btn-submit-change-password"
-                disabled={submitting || newPassword.length < 8}
-                className="neo-btn neo-btn-lime"
-                style={{ width: '100%', padding: '0.75rem', fontWeight: 800 }}
-              >
-                {submitting ? 'Memverifikasi Kredensial...' : 'Perbarui Kata Sandi Saya'}
-              </button>
-
-              <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px dashed var(--neo-ink-secondary)', textAlign: 'center' }}>
-                <span style={{ fontSize: '0.8rem', color: 'var(--neo-ink-secondary)' }}>
-                  Lupa kata sandi saat ini?{' '}
-                </span>
+        {/* TAB 2: GANTI KATA SANDI */}
+        {activeTab === 'password' && (
+          <form className="neo-stack" onSubmit={(e) => void handlePasswordChange(e)}>
+            <div className="neo-field">
+              <label className="neo-label" htmlFor="acc-curr-password">
+                Kata Sandi Saat Ini
+              </label>
+              <div className="neo-row" style={{ flexWrap: 'nowrap' }}>
+                <input
+                  id="acc-curr-password"
+                  data-testid="input-current-password"
+                  type={showCurrent ? 'text' : 'password'}
+                  required
+                  className="neo-input"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Masukkan kata sandi saat ini"
+                  autoComplete="current-password"
+                />
                 <button
                   type="button"
-                  data-testid="btn-request-reset-email"
-                  onClick={() => void handleSendResetEmail()}
-                  disabled={sendingReset || resetEmailSent}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: '#2563EB',
-                    fontWeight: 800,
-                    fontSize: '0.8rem',
-                    textDecoration: 'underline',
-                    cursor: 'pointer',
-                  }}
+                  className="neo-btn"
+                  onClick={() => setShowCurrent((prev) => !prev)}
+                  aria-label="Toggle kata sandi saat ini"
                 >
-                  {resetEmailSent ? 'Tautan Terkirim ke Email' : sendingReset ? 'Mengirim...' : 'Kirim Tautan Reset via Email'}
+                  {showCurrent ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                 </button>
               </div>
-            </form>
-          )}
+            </div>
 
-          {/* TAB 3: INFO SESI & KEAMANAN */}
-          {activeTab === 'security' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div
-                style={{
-                  padding: '1rem',
-                  border: '2px solid var(--neo-ink)',
-                  borderRadius: '6px',
-                  background: 'var(--neo-paper)',
-                }}
+            <div className="neo-field">
+              <label className="neo-label" htmlFor="acc-new-password">
+                Kata Sandi Baru
+              </label>
+              <div className="neo-row" style={{ flexWrap: 'nowrap' }}>
+                <input
+                  id="acc-new-password"
+                  data-testid="input-new-password"
+                  type={showNew ? 'text' : 'password'}
+                  required
+                  className="neo-input"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimal 8 karakter dengan huruf, angka, dan simbol"
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  className="neo-btn"
+                  onClick={() => setShowNew((prev) => !prev)}
+                  aria-label="Toggle kata sandi baru"
+                >
+                  {showNew ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                </button>
+              </div>
+              {newPassword.length > 0 && (
+                <div>
+                  <div className="neo-row-between" style={{ fontSize: '0.8rem', marginTop: 6 }}>
+                    <span>Kekuatan kata sandi</span>
+                    <span style={{ fontWeight: 700 }}>{strengthLabel}</span>
+                  </div>
+                  <div className="neo-strength-track">
+                    <div
+                      className={`neo-strength-fill ${strengthBarClass}`}
+                      style={{ width: `${Math.min((strength / 5) * 100, 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="neo-field">
+              <label className="neo-label" htmlFor="acc-confirm-password">
+                Konfirmasi Kata Sandi Baru
+              </label>
+              <div className="neo-row" style={{ flexWrap: 'nowrap' }}>
+                <input
+                  id="acc-confirm-password"
+                  data-testid="input-confirm-password"
+                  type={showConfirm ? 'text' : 'password'}
+                  required
+                  className="neo-input"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Ulangi kata sandi baru"
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  className="neo-btn"
+                  onClick={() => setShowConfirm((prev) => !prev)}
+                  aria-label="Toggle konfirmasi kata sandi"
+                >
+                  {showConfirm ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              data-testid="btn-submit-change-password"
+              disabled={submitting || newPassword.length < 8}
+              className="neo-btn neo-btn-lime"
+              style={{ width: '100%' }}
+            >
+              {submitting ? 'Memverifikasi Kredensial...' : 'Perbarui Kata Sandi Saya'}
+            </button>
+
+            <div style={{ textAlign: 'center', fontSize: '0.84rem', color: 'var(--neo-ink-secondary)' }}>
+              Lupa kata sandi saat ini?{' '}
+              <button
+                type="button"
+                data-testid="btn-request-reset-email"
+                onClick={() => void handleSendResetEmail()}
+                disabled={sendingReset || resetEmailSent}
+                className="neo-btn neo-btn-sm"
+                style={{ marginLeft: 4 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-                  <Shield size={18} />
-                  <span style={{ fontWeight: 800, fontSize: '0.9rem' }}>Keamanan Sesi Operasional</span>
-                </div>
-                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--neo-ink-secondary)' }}>
-                  Sesi CMS Anda dilindungi oleh token Firebase Authentication dengan batasan waktu maksimal 8 jam.
-                  Sesi secara otomatis diakhiri jika akun dinonaktifkan atau peran diubah di basis data.
-                </p>
-              </div>
+                {resetEmailSent
+                  ? 'Tautan Terkirim ke Email'
+                  : sendingReset
+                    ? 'Mengirim...'
+                    : 'Kirim Tautan Reset via Email'}
+              </button>
+            </div>
+          </form>
+        )}
 
-              <div className="neo-card-recess" style={{ padding: '1rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.6rem' }}>
-                  <Clock size={16} />
-                  <span style={{ fontWeight: 800, fontSize: '0.85rem' }}>Parameter Keamanan Aktif</span>
-                </div>
-                <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                  <li><strong>Enkripsi Transport:</strong> HTTPS / TLS 1.3 Terverifikasi</li>
-                  <li><strong>Proteksi Brute-Force:</strong> Throttling interaktif (jeda 60s per 5x salah) & Google Cloud Identity Armor</li>
-                  <li><strong>Durasi Token:</strong> Kadaluarsa otomatis 8 jam sejak login</li>
-                  <li><strong>Audit Log:</strong> Seluruh aktivitas sensitif dicatat secara permanen di Firestore</li>
-                </ul>
+        {/* TAB 3: INFO SESI (DATA NYATA) */}
+        {activeTab === 'security' && (
+          <div className="neo-stack">
+            <div className="neo-card-recess">
+              <div className="neo-row" style={{ marginBottom: 8 }}>
+                <Shield size={17} aria-hidden="true" />
+                <strong style={{ fontSize: '0.92rem' }}>Status Sesi Aktif</strong>
               </div>
-
-              <div style={{ padding: '0.85rem', background: '#FEF3C7', border: '1px solid #F59E0B', borderRadius: '6px', fontSize: '0.8rem' }}>
-                <div style={{ fontWeight: 800, color: '#92400E', marginBottom: '0.2rem' }}>Pemulihan Kredensial Mandiri:</div>
-                <div style={{ color: '#78350F' }}>
-                  Bila Anda kehilangan akses kata sandi, tautan peresetan resmi akan dikirimkan ke kotak masuk email terdaftar: <strong>{actor.email}</strong>.
+              <div className="neo-grid-2" style={{ gap: 10, fontSize: '0.84rem' }}>
+                <div>
+                  <div className="neo-help" style={{ marginTop: 0 }}>Waktu Login</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {sessionInfo?.authTimeIso ? formatWibDateTime(sessionInfo.authTimeIso) : 'Sesi aktif'}
+                  </div>
+                </div>
+                <div>
+                  <div className="neo-help" style={{ marginTop: 0 }}>Batas Sesi (Maks 8 Jam)</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {sessionInfo?.expiresAtIso
+                      ? `${formatWibDateTime(sessionInfo.expiresAtIso)} (${sessionInfo.remainingMinutes ?? 0} menit lagi)`
+                      : 'Maksimal 8 jam sejak masuk'}
+                  </div>
+                </div>
+                <div>
+                  <div className="neo-help" style={{ marginTop: 0 }}>Penyimpanan Sesi</div>
+                  <div style={{ fontWeight: 600 }}>Memori browser (otomatis bersih saat tab ditutup)</div>
+                </div>
+                <div>
+                  <div className="neo-help" style={{ marginTop: 0 }}>Autentikasi 2 Faktor (MFA)</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {sessionInfo?.mfaSupported ? 'Aktif pada sesi ini' : 'Tidak aktif (Firebase Spark Tier)'}
+                  </div>
                 </div>
               </div>
             </div>
-          )}
-        </div>
+
+            <div className="neo-card-recess">
+              <div className="neo-row" style={{ marginBottom: 6 }}>
+                <Clock size={16} aria-hidden="true" />
+                <strong style={{ fontSize: '0.9rem' }}>Perlindungan yang Berlaku</strong>
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: '0.84rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <li>Jeda otomatis di halaman masuk setelah 5 percobaan gagal berturut-turut, didukung pembatasan Firebase Auth.</li>
+                <li>Tindakan sensitif (tangguhkan pengguna atau ubah peran staf) meminta konfirmasi kata sandi ulang setelah 5 menit.</li>
+                <li>Aktivitas penting dicatat ke log audit permanen di Firestore.</li>
+              </ul>
+            </div>
+
+            <InlineAlert tone="info" title="Pemulihan Kata Sandi">
+              Tautan reset kata sandi resmi hanya dikirim ke email akun terdaftar: <strong>{actor.email}</strong>.
+            </InlineAlert>
+          </div>
+        )}
       </div>
-    </div>
+    </NeoModal>
   );
 };
