@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { canAccessCms, hasPermission } from '../core/rbac';
 import { CmsAuthError, CmsDataService } from '../services/cmsRepository';
 import { CmsUserRecord } from '../types/models';
@@ -49,7 +49,7 @@ export const AuthProvider: React.FC<{
     setAuthError('Sesi telah berakhir. Silakan masuk kembali.');
   }), [service]);
 
-  const login = async (email: string, password: string): Promise<boolean> => {
+  const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
     setErrorCode(null);
     try {
@@ -71,17 +71,17 @@ export const AuthProvider: React.FC<{
       }
       return false;
     }
-  };
+  }, [service]);
 
-  const logout = async (): Promise<void> => {
+  const logout = useCallback(async (): Promise<void> => {
     await service.logoutStaff();
     setActor(null);
     setAuthError(null);
     setErrorCode(null);
     setActiveModule('dashboard');
-  };
+  }, [service]);
 
-  const handleServiceError = (err: unknown) => {
+  const handleServiceError = useCallback((err: unknown) => {
     if (err instanceof CmsAuthError) {
       setErrorCode(err.code);
       setAuthError(err.message);
@@ -91,21 +91,24 @@ export const AuthProvider: React.FC<{
     } else if (err instanceof Error) {
       setAuthError(err.message);
     }
-  };
+  }, []);
 
-  const checkPermission = (perm: PermissionKey): boolean => {
+  const checkPermission = useCallback((perm: PermissionKey): boolean => {
     if (!actor || !canAccessCms(actor)) {
       return false;
     }
     return hasPermission(actor, perm);
-  };
+  }, [actor]);
 
-  const refreshActorState = (updated: CmsUserRecord) => {
-    if (actor && updated.id === actor.id) {
-      setActor(updated);
-      service.setCurrentActor(updated);
-    }
-  };
+  const refreshActorState = useCallback((updated: CmsUserRecord) => {
+    setActor((current) => {
+      if (current && updated.id === current.id) {
+        service.setCurrentActor(updated);
+        return updated;
+      }
+      return current;
+    });
+  }, [service]);
 
   return (
     <AuthContext.Provider

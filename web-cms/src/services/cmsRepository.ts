@@ -15,7 +15,14 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import {
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
+} from 'firebase/auth';
 import { validateAtwater } from '../core/atwater';
 import { getFirebaseAuth, getFirebaseDb } from '../core/firebase';
 import {
@@ -157,6 +164,9 @@ export interface CmsDataService {
   ): Promise<CmsSystemConfig>;
 
   listAuditLogs(actor: CmsUserRecord): Promise<CmsAuditLogRecord[]>;
+
+  changePassword(actor: CmsUserRecord, currentPassword: string, newPassword: string): Promise<void>;
+  sendPasswordReset(email: string): Promise<void>;
 }
 
 function assertStaffSession(actor: CmsUserRecord | null | undefined, sessionExpired = false): asserts actor is CmsUserRecord {
@@ -1085,6 +1095,25 @@ export class InMemoryCmsDataService implements CmsDataService {
     this.verifyActiveSession(actor);
     assertPermission(actor, 'audit_logs:read');
     return [...this.auditLogs];
+  }
+
+  public async changePassword(
+    actor: CmsUserRecord,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
+    this.verifyActiveSession(actor);
+    if (!currentPassword || currentPassword === 'wrong-password') {
+      throw new CmsAuthError('INVALID_CREDENTIALS', 'Kata sandi saat ini tidak valid.');
+    }
+    if (newPassword.length < 8) {
+      throw new CmsAuthError('WEAK_PASSWORD', 'Kata sandi baru terlalu lemah.');
+    }
+    this.recordAudit(actor, 'ACCOUNT_PASSWORD_CHANGE', 'user', actor.id, 'Staf mengubah kata sandi mandiri');
+  }
+
+  public async sendPasswordReset(_email: string): Promise<void> {
+    // no-op in memory
   }
 }
 
@@ -2015,5 +2044,50 @@ export class FirebaseCmsDataService implements CmsDataService {
     const snap = await getDocs(query(collection(db, 'cms_audit_logs'), orderBy(documentId(), 'desc'), limit(500)));
     const normalized = snap.docs.map((d) => mapAuditLogDoc(d.id, d.data() as Record<string, unknown>));
     return sortAuditLogsByCreatedAtDesc(normalized).slice(0, 200);
+  }
+
+  public async changePassword(
+    actor: CmsUserRecord,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
+    await this.ensureLiveSession(actor);
+    const auth = getFirebaseAuth();
+    const user = auth.currentUser;
+    if (!user || !user.email) {
+      throw new CmsAuthError('SESSION_EXPIRED', 'Sesi tidak valid. Silakan masuk kembali.');
+    }
+
+    try {
+      const cred = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, cred);
+      await updatePassword(user, newPassword);
+      await this.writeAuditLog(actor, 'ACCOUNT_PASSWORD_CHANGE', 'user', actor.id, 'Staf memperbarui kata sandi mandiri');
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        throw new CmsAuthError('INVALID_CREDENTIALS', 'Kata sandi saat ini tidak cocok.');
+      }
+      if (code === 'auth/weak-password') {
+        throw new CmsAuthError('WEAK_PASSWORD', 'Kata sandi baru terlalu lemah. Gunakan minimal 8 karakter dengan kombinasi huruf, angka, dan simbol.');
+      }
+      if (code === 'auth/requires-recent-login') {
+        throw new CmsAuthError('SESSION_EXPIRED', 'Sesi autentikasi telah usang. Silakan keluar dan masuk kembali sebelum mengubah kata sandi.');
+      }
+      throw new CmsAuthError('PASSWORD_UPDATE_FAILED', 'Gagal memperbarui kata sandi. Pastikan data benar dan coba kembali.');
+    }
+  }
+
+  public async sendPasswordReset(email: string): Promise<void> {
+    const auth = getFirebaseAuth();
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/too-many-requests') {
+        throw new CmsAuthError('TOO_MANY_REQUESTS', 'Terlalu banyak permintaan reset kata sandi. Silakan tunggu beberapa saat.');
+      }
+      // Silently succeed for email enumeration protection unless rate-limited
+    }
   }
 }
