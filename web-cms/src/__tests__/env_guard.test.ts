@@ -167,7 +167,7 @@ describe('validateRuntimeConfig — production demo mode guard', () => {
     expect(codes(result)).toContain('DEMO_MODE_IN_PRODUCTION');
   });
 
-  it('allows demo mode in production only with VITE_ALLOW_DEMO_MODE=true', () => {
+  it('rejects demo mode in production even with VITE_ALLOW_DEMO_MODE=true', () => {
     const result = validateRuntimeConfig(
       {
         ...prodBase,
@@ -177,7 +177,7 @@ describe('validateRuntimeConfig — production demo mode guard', () => {
       true,
     );
 
-    expect(result.ok).toBe(true);
+    expect(result.ok).toBe(false);
   });
 
   it('requires an explicit VITE_APP_ENV in production builds even when live Firebase is requested', () => {

@@ -1,5 +1,5 @@
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
-import { Auth, getAuth } from 'firebase/auth';
+import { Auth, initializeAuth, inMemoryPersistence } from 'firebase/auth';
 import { Firestore, getFirestore } from 'firebase/firestore';
 
 /**
@@ -42,7 +42,7 @@ export function getFirebaseApp(): FirebaseApp {
 
 export function getFirebaseAuth(): Auth {
   if (!authInstance) {
-    authInstance = getAuth(getFirebaseApp());
+    authInstance = initializeAuth(getFirebaseApp(), { persistence: inMemoryPersistence });
   }
   return authInstance;
 }

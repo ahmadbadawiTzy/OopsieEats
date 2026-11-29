@@ -40,7 +40,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       key: 'foods',
       label: 'Food Management',
       icon: <Utensils size={18} />,
-      visible: checkPermission('foods:write'),
+      visible: checkPermission('foods:write') || actor.role === 'staff',
     },
     {
       key: 'content',

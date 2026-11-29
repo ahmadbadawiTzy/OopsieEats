@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Lock, ShieldAlert } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export const LoginPage: React.FC = () => {
-  const { login, authError, errorCode } = useAuth();
+  const { login, authError } = useAuth();
   const [email, setEmail] = useState('');
+  const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -35,26 +36,14 @@ export const LoginPage: React.FC = () => {
           <p className="neo-brand-subtitle">Portal Staf & Manajemen Konten</p>
         </div>
 
-        <p
-          style={{
-            fontSize: '0.88rem',
-            fontWeight: 600,
-            color: 'var(--neo-ink-secondary)',
-            marginBottom: '1.25rem',
-          }}
-        >
-          Masuk menggunakan akun staf resmi (<strong>Super Admin</strong>, <strong>Admin</strong>, atau{' '}
-          <strong>Content Editor</strong>). Akun konsumen (<em>role: user</em>) ditolak sepenuhnya.
-        </p>
-
         {authError && (
           <div
             role="alert"
             data-testid="auth-error-banner"
             className="neo-card-recess"
             style={{
-              background: errorCode === 'CONSUMER_FORBIDDEN' ? 'var(--neo-hazard)' : 'var(--neo-alert)',
-              color: errorCode === 'CONSUMER_FORBIDDEN' ? 'var(--neo-ink)' : '#FFFFFF',
+              background: 'var(--neo-alert)',
+              color: '#FFFFFF',
               marginBottom: '1rem',
               fontWeight: 800,
               fontSize: '0.85rem',
@@ -63,11 +52,6 @@ export const LoginPage: React.FC = () => {
               gap: '0.55rem',
             }}
           >
-            {errorCode === 'CONSUMER_FORBIDDEN' ? (
-              <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
-            ) : (
-              <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: '0.1rem' }} />
-            )}
             <span>{authError}</span>
           </div>
         )}
@@ -81,6 +65,7 @@ export const LoginPage: React.FC = () => {
               id="cms-email"
               data-testid="input-email"
               type="email"
+              autoComplete="username"
               required
               className="neo-input"
               placeholder="nama.staf@oopsieeats.com"
@@ -96,13 +81,16 @@ export const LoginPage: React.FC = () => {
             <input
               id="cms-password"
               data-testid="input-password"
-              type="password"
+              type={visible ? 'text' : 'password'}
+              autoComplete="current-password" 
               required
               className="neo-input"
-              placeholder="Minimal 6 karakter"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
+            <button type="button" aria-pressed={visible} onClick={() => setVisible(!visible)}>
+              {visible ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+            </button>
           </div>
 
           <button

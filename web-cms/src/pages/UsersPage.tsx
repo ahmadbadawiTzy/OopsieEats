@@ -119,7 +119,8 @@ export const UsersPage: React.FC = () => {
           >
             <option value="ALL">Semua Role</option>
             <option value="user">Consumer User</option>
-            <option value="content_editor">Content Editor</option>
+            <option value="staff">Staff</option>
+<option value="content_editor">Content Editor</option>
             <option value="admin">Admin</option>
             <option value="super_admin">Super Admin</option>
           </select>

@@ -85,7 +85,6 @@ export function validateRuntimeConfig(
   const liveFirebaseRequested = useFirebaseFlag === 'true';
   const demoModeExplicit = useFirebaseFlag === 'false';
   const allowProductionBackend = read(env, 'VITE_ALLOW_PRODUCTION_BACKEND').toLowerCase() === 'true';
-  const allowDemoMode = read(env, 'VITE_ALLOW_DEMO_MODE').toLowerCase() === 'true';
 
   const firebaseProjectId = read(env, 'VITE_FIREBASE_PROJECT_ID');
   const supabaseUrl = read(env, 'VITE_SUPABASE_URL');
@@ -139,11 +138,11 @@ export function validateRuntimeConfig(
 
   // 4) A production build must not run the in-memory demo CMS unless explicitly
   //    allowed (prevents shipping a mock CMS by accident).
-  if (isProd && demoModeExplicit && !allowDemoMode) {
+  if (isProd && demoModeExplicit) {
     issues.push({
       code: 'DEMO_MODE_IN_PRODUCTION',
       message:
-        'Production build memakai VITE_CMS_USE_FIREBASE=false (demo/in-memory). Set VITE_ALLOW_DEMO_MODE=true hanya jika ini memang disengaja.',
+        'Production build memakai VITE_CMS_USE_FIREBASE=false (demo/in-memory). Gunakan autentikasi Firebase.',
     });
   }
 

@@ -3,7 +3,7 @@
  * OopsieEats — Non-Destructive RBAC Role & Account Status Migration Utility
  *
  * Maps legacy `users/{uid}` documents (`is_active`, `is_profile_complete`, `role`)
- * to the decoupled 4-Role & 4-Account-Status schema while preserving full
+ * to the decoupled 5-Role & 4-Account-Status schema while preserving full
  * backward compatibility (`is_active` and `is_profile_complete` dual-write).
  *
  * Canonical Roles (`role`):
@@ -11,6 +11,8 @@
  *   - 'super_admin'    (OopsieEats Web CMS top-level administrator)
  *   - 'admin'          (OopsieEats Web CMS operational administrator)
  *   - 'content_editor' (OopsieEats Web CMS editorial staff)
+ *
+ *   - 'staff'          (read-only operational catalog)
  *
  * Canonical Account Statuses (`status`):
  *   - 'pending_profile' (is_active: true, is_profile_complete: false)
@@ -42,7 +44,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const VALID_ROLES = new Set(['user', 'super_admin', 'admin', 'content_editor']);
+const VALID_ROLES = new Set(['user', 'super_admin', 'admin', 'content_editor', 'staff']);
 const VALID_STATUSES = new Set(['pending_profile', 'active', 'suspended', 'deleted']);
 
 // Fields the migration itself may change (used for diff detection).
@@ -110,7 +112,7 @@ function printHelp() {
   console.log(`
 OopsieEats RBAC Role & Account Status Migration Utility
 =======================================================
-Safely migrates Firestore users/{uid} documents to the 4-Role & 4-Account-Status
+Safely migrates Firestore users/{uid} documents to the 5-Role & 4-Account-Status
 model without mutating or deleting legacy fields (is_active, is_profile_complete).
 
 Options:
@@ -498,48 +500,32 @@ function describeChanges(changes) {
     .join(', ');
 }
 
-async function commitInBatches(db, pending) {
-  let committed = 0;
-  for (let i = 0; i < pending.length; i += BATCH_LIMIT) {
-    const chunk = pending.slice(i, i + BATCH_LIMIT);
+async function commitInBatches(db, admin, pending) {
+  // Each document may require both an update and an immutable role-change log.
+  const chunkSize = Math.floor(BATCH_LIMIT / 2);
+  for (let i = 0; i < pending.length; i += chunkSize) {
     const batch = db.batch();
-    const nowIso = new Date().toISOString();
-    for (const entry of chunk) {
-      batch.set(
-        entry.ref,
-        { ...entry.next, updated_at: nowIso, updated_by: 'migration_script' },
-        { merge: true }
-      );
+    for (const entry of pending.slice(i, i + chunkSize)) {
+      batch.update(entry.ref, {
+        ...entry.next,
+        updated_at: new Date().toISOString(),
+        updated_by: 'migration_script',
+      }, { lastUpdateTime: entry.updateTime });
+      if (entry.changes.role) {
+        const ref = db.collection('cms_audit_logs').doc();
+        batch.create(ref, {
+          id: ref.id, user_id: entry.uid, entity_id: entry.uid,
+          performed_by: 'migration_script', actor_role: 'system_migration',
+          action: 'MIGRATE_ROLE', entity_type: 'user',
+          new_role: entry.next.role,
+          details: 'Migration from ' + (entry.data.role || 'unset'),
+          created_at: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
     }
     await batch.commit();
-    committed += chunk.length;
   }
-  return committed;
-}
-
-async function writePromotionAuditLogs(db, admin, pending, promoteSuperAdmin) {
-  let written = 0;
-  for (const entry of pending) {
-    const email = normalizeEmail(entry.data.email);
-    if (!promoteSuperAdmin || email !== promoteSuperAdmin) continue;
-    if (entry.data.role === 'super_admin' && entry.next.role === 'super_admin') continue;
-
-    const logRef = db.collection('cms_audit_logs').doc();
-    await logRef.set({
-      id: logRef.id,
-      user_id: entry.uid,
-      user_email: entry.data.email || null,
-      performed_by: 'migration_script',
-      actor_role: 'system_migration',
-      action: 'PROMOTE_SUPER_ADMIN',
-      entity_type: 'user',
-      entity_id: entry.uid,
-      details: `Promoted role from ${entry.data.role || 'unset'} to super_admin via CLI migration`,
-      created_at: admin.firestore.FieldValue.serverTimestamp(),
-    });
-    written++;
-  }
-  return written;
+  return pending.length;
 }
 
 async function run() {
@@ -608,6 +594,9 @@ async function run() {
       console.log(`[RBAC Migration] Snapshot parsed (no .sha256 sidecar found). sha256=${actualDigest}`);
     }
     const snapshot = validateSnapshot(JSON.parse(raw));
+    if (snapshot.source !== 'live-firestore' || snapshot.projectId !== opts.projectId) {
+      throw new Error('Rollback requires a live snapshot from the same project.');
+    }
 
     const { admin, db } = await loadFirestore(opts.projectId);
     const reviveValue = (val) => {
@@ -636,7 +625,7 @@ async function run() {
         for (const field of plan.delete) {
           payload[field] = admin.firestore.FieldValue.delete();
         }
-        batch.set(db.collection('users').doc(entry.uid), payload, { merge: true });
+        batch.update(db.collection('users').doc(entry.uid), payload);
       }
       await batch.commit();
       restored += chunk.length;
@@ -654,7 +643,17 @@ async function run() {
     uid: docSnap.id,
     data: docSnap.data(),
     ref: docSnap.ref,
+    updateTime: docSnap.updateTime,
   }));
+  if (opts.promoteSuperAdmin && opts.mode === 'apply') {
+    const matches = documents.filter(doc => normalizeEmail(doc.data.email) === opts.promoteSuperAdmin);
+    if (matches.length > 0) {
+      const identity = await admin.auth().getUserByEmail(opts.promoteSuperAdmin);
+      if (matches.length !== 1 || matches[0].uid !== identity.uid || !identity.emailVerified || identity.disabled) {
+        throw new Error('Promotion requires one active, verified Firebase Auth identity matching the profile UID.');
+      }
+    }
+  }
   const plan = buildPlan(documents, opts.promoteSuperAdmin);
 
   for (const entry of plan.pending) {
@@ -696,14 +695,8 @@ async function run() {
       `(${snapshotInfo.bytes} bytes, mode 0600, sha256=${snapshotInfo.sha256})`
   );
 
-  const applied = await commitInBatches(db, plan.pending);
-  console.log(`[RBAC Migration] Applied updates to ${applied} documents (batched).`);
-
-  // Audit logs are written only after the user batch commit succeeds.
-  const auditCount = await writePromotionAuditLogs(db, admin, plan.pending, opts.promoteSuperAdmin);
-  if (auditCount > 0) {
-    console.log(`[RBAC Migration] Wrote ${auditCount} PROMOTE_SUPER_ADMIN audit log entries.`);
-  }
+  const applied = await commitInBatches(db, admin, plan.pending);
+  console.log(`[RBAC Migration] Applied updates to ${applied} documents with atomic role-change logs.`);
 }
 
 if (require.main === module) {

@@ -21,15 +21,15 @@ export const FoodsPage: React.FC = () => {
 
   useEffect(() => {
     if (!actor || !checkPermission('foods:read')) return;
-    Promise.all([service.listFoods(actor), service.getSystemConfig(actor)])
+    Promise.all([service.listFoods(actor), checkPermission('foods:write') ? service.getSystemConfig(actor) : null])
       .then(([foodRows, cfg]) => {
         setFoods(foodRows);
-        setMaxDeviationPercent(cfg.atwater_max_deviation_percent);
+        if (cfg) setMaxDeviationPercent(cfg.atwater_max_deviation_percent);
       })
       .catch(handleServiceError);
   }, [actor, service, checkPermission, handleServiceError]);
 
-  if (!actor || !checkPermission('foods:write')) {
+  if (!actor || !checkPermission('foods:read')) {
     return (
       <div className="neo-card" role="alert">
         Akses Ditolak: Hanya Admin dan Super Admin yang diizinkan mengelola Katalog Makanan & Nutrisi.
@@ -129,7 +129,7 @@ export const FoodsPage: React.FC = () => {
         </div>
       )}
 
-      <div className="neo-grid-2">
+      {checkPermission('foods:write') && <div className="neo-grid-2">
         <form className="neo-card" onSubmit={(e) => void handleSubmit(e)}>
           <h3 style={{ marginTop: 0, fontWeight: 900 }}>
             {editingId ? 'Perbarui Data Makanan' : 'Tambah Makanan Baru'}
@@ -285,7 +285,7 @@ export const FoodsPage: React.FC = () => {
             )}
           </div>
         </div>
-      </div>
+      </div>}
 
       <div className="neo-table-wrap">
         <table className="neo-table">
@@ -297,7 +297,7 @@ export const FoodsPage: React.FC = () => {
               <th>Protein</th>
               <th>Karbo</th>
               <th>Lemak</th>
-              <th>Tindakan</th>
+              {checkPermission('foods:write') && <th>Tindakan</th>}
             </tr>
           </thead>
           <tbody>
@@ -312,7 +312,7 @@ export const FoodsPage: React.FC = () => {
                 <td>{f.protein_per_100g} g</td>
                 <td>{f.carbs_per_100g} g</td>
                 <td>{f.fat_per_100g} g</td>
-                <td>
+                {checkPermission('foods:write') && <td>
                   <div style={{ display: 'flex', gap: '0.4rem' }}>
                     <button
                       type="button"
@@ -341,7 +341,7 @@ export const FoodsPage: React.FC = () => {
                       <span>Hapus</span>
                     </button>
                   </div>
-                </td>
+                </td>}
               </tr>
             ))}
           </tbody>

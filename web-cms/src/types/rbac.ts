@@ -1,4 +1,4 @@
-export type UserRole = 'user' | 'super_admin' | 'admin' | 'content_editor';
+export type UserRole = 'user' | 'super_admin' | 'admin' | 'content_editor' | 'staff';
 
 export type AccountStatus = 'pending_profile' | 'active' | 'suspended' | 'deleted';
 

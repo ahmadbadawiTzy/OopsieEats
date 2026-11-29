@@ -4,6 +4,9 @@ import {
   doc,
   documentId,
   getDoc,
+  getDocFromServer,
+  writeBatch,
+  type DocumentReference,
   getDocs,
   limit,
   orderBy,
@@ -101,6 +104,7 @@ export interface UploadMediaInput {
 }
 
 export interface CmsDataService {
+  onSessionExpired?(callback: () => void): () => void;
   loginStaff(email: string, password: string): Promise<CmsUserRecord>;
   logoutStaff(): Promise<void>;
   getCurrentActor(): CmsUserRecord | null;
@@ -1093,6 +1097,14 @@ export class FirebaseCmsDataService implements CmsDataService {
   private currentActor: CmsUserRecord | null = null;
   private sessionExpiredFlag = false;
 
+  private expiryListener?: () => void;
+  private expiryTimer?: ReturnType<typeof setTimeout>;
+
+  public onSessionExpired(callback: () => void): () => void {
+    this.expiryListener = callback;
+    return () => { this.expiryListener = undefined; };
+  }
+
   public getCurrentActor(): CmsUserRecord | null {
     if (this.sessionExpiredFlag) return null;
     return this.currentActor;
@@ -1104,22 +1116,41 @@ export class FirebaseCmsDataService implements CmsDataService {
   }
 
   public expireSession(): void {
+    clearTimeout(this.expiryTimer);
     this.sessionExpiredFlag = true;
     this.currentActor = null;
+    this.expiryListener?.();
   }
 
   private async ensureLiveSession(actor: CmsUserRecord): Promise<void> {
-    assertStaffSession(actor, this.sessionExpiredFlag);
-    const auth = getFirebaseAuth();
-    if (!auth.currentUser || auth.currentUser.uid !== actor.id) {
-      this.expireSession();
-      throw new CmsAuthError('SESSION_EXPIRED', 'Sesi Firebase telah berakhir. Silakan login kembali.');
+    assertStaffSession(this.currentActor, this.sessionExpiredFlag);
+    const user = getFirebaseAuth().currentUser;
+    if (!user?.emailVerified || user.uid !== actor.id || actor !== this.currentActor) {
+      throw new CmsAuthError('SESSION_EXPIRED', 'Sesi telah berakhir.');
     }
     try {
-      await auth.currentUser.getIdToken();
+      await user.getIdToken();
     } catch {
       this.expireSession();
-      throw new CmsAuthError('SESSION_EXPIRED', 'Token sesi Firebase tidak valid atau kedaluwarsa.');
+      throw new CmsAuthError('SESSION_EXPIRED', 'Sesi telah berakhir.');
+    }
+
+    const profile = await getDocFromServer(doc(getFirebaseDb(), 'users', user.uid));
+    const latest = profile.exists() ? mapFirestoreUser(user.uid, profile.data()) : null;
+    if (!latest || !canAccessCms(latest) || latest.role !== actor.role ||
+        JSON.stringify(latest.permissions) !== JSON.stringify(actor.permissions)) {
+      this.expireSession();
+      await signOut(getFirebaseAuth());
+      throw new CmsAuthError('SESSION_EXPIRED', 'Akses akun berubah. Silakan masuk kembali.');
+    }
+  }
+
+  private async requireRecentLogin(): Promise<void> {
+    const token = await getFirebaseAuth().currentUser?.getIdTokenResult();
+    if (!token || Date.parse(token.authTime) + 300_000 <= Date.now()) {
+      this.expireSession();
+      await signOut(getFirebaseAuth());
+      throw new CmsAuthError('SESSION_EXPIRED', 'Silakan masuk kembali sebelum mengubah akun.');
     }
   }
 
@@ -1131,9 +1162,10 @@ export class FirebaseCmsDataService implements CmsDataService {
     details: string,
     targetUserId?: string,
     targetUserEmail?: string,
+    userUpdate?: { ref: DocumentReference; fields: Record<string, unknown> },
   ): Promise<void> {
     const db = getFirebaseDb();
-    const id = `log-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = `log-${Date.now()}-${crypto.randomUUID()}`;
     const payload = {
       id,
       action,
@@ -1146,80 +1178,54 @@ export class FirebaseCmsDataService implements CmsDataService {
       details: details.slice(0, 1000),
       created_at: serverTimestamp(),
     };
-    await setDoc(doc(db, 'cms_audit_logs', id), payload);
+    const logRef = doc(db, 'cms_audit_logs', id);
+    if (userUpdate) {
+      const batch = writeBatch(db);
+      batch.update(userUpdate.ref, { ...userUpdate.fields, last_admin_audit_id: id });
+      batch.set(logRef, action === 'STAFF_ROLE_UPDATE' ? {
+        ...payload, new_role: userUpdate.fields.role, new_permissions: userUpdate.fields.permissions,
+      } : payload);
+      await batch.commit();
+    } else {
+      await setDoc(logRef, payload);
+    }
   }
 
   public async loginStaff(email: string, password: string): Promise<CmsUserRecord> {
-    if (!email.trim() || password.length < 6) {
-      throw new CmsAuthError('INVALID_CREDENTIALS', 'Email atau kata sandi tidak valid.');
-    }
     const auth = getFirebaseAuth();
-    const db = getFirebaseDb();
-    const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-    const snap = await getDoc(doc(db, 'users', credential.user.uid));
-
-    if (!snap.exists()) {
-      await signOut(auth);
-      throw new CmsAuthError('NOT_FOUND', 'Profil pengguna tidak ditemukan di Firestore.');
-    }
-
-    const record = mapFirestoreUser(credential.user.uid, snap.data() as Record<string, unknown>);
-    if (record.status === 'suspended' || record.status === 'deleted' || !record.is_active) {
-      await signOut(auth);
-      throw new CmsAuthError(
-        'ACCOUNT_SUSPENDED',
-        `Akses Ditolak: Akun staf telah ditangguhkan (${record.deactivation_reason ?? 'Hubungi Super Admin'}).`,
-      );
-    }
-    if (!canAccessCms(record)) {
-      await signOut(auth);
-      throw new CmsAuthError(
-        'CONSUMER_FORBIDDEN',
-        'Akses Ditolak: Akun konsumen (role: user) tidak diizinkan masuk ke Web CMS. Gunakan aplikasi Mobile OopsieEats.',
-      );
-    }
-
-    this.sessionExpiredFlag = false;
-    this.currentActor = record;
-    return record;
-  }
-
-  public async restoreSession(): Promise<CmsUserRecord | null> {
-    const auth = getFirebaseAuth();
-    const user = await new Promise<import('firebase/auth').User | null>((resolve) => {
-      if (auth.currentUser) {
-        resolve(auth.currentUser);
-        return;
+    try {
+      const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const snap = await getDocFromServer(doc(getFirebaseDb(), 'users', user.uid));
+      const actor = snap.exists() ? mapFirestoreUser(user.uid, snap.data()) : null;
+      if (!user.emailVerified || !actor || !canAccessCms(actor)) throw new Error();
+      if (actor.role === 'super_admin') {
+        const token = await user.getIdTokenResult();
+        if (!token.signInSecondFactor) throw new Error();
       }
-      const unsub = auth.onAuthStateChanged((u) => {
-        unsub();
-        resolve(u);
-      });
-    });
-    if (!user) return null;
-
-    const snap = await getDoc(doc(getFirebaseDb(), 'users', user.uid));
-    if (!snap.exists()) {
+      await this.writeAuditLog(actor, 'LOGIN_SUCCESS', 'user', actor.id, 'Masuk CMS');
+      this.sessionExpiredFlag = false;
+      this.currentActor = actor;
+      clearTimeout(this.expiryTimer);
+      this.expiryTimer = setTimeout(() => {
+        this.expireSession();
+        void signOut(auth);
+      }, 8 * 60 * 60 * 1000);
+      return actor;
+    } catch {
+      this.expireSession();
       await signOut(auth);
-      return null;
+      throw new CmsAuthError('INVALID_CREDENTIALS', 'Email atau kata sandi salah, atau akses tidak tersedia.');
     }
-    const record = mapFirestoreUser(user.uid, snap.data() as Record<string, unknown>);
-    if (!canAccessCms(record)) {
-      await signOut(auth);
-      return null;
-    }
-    this.sessionExpiredFlag = false;
-    this.currentActor = record;
-    return record;
   }
 
   public async logoutStaff(): Promise<void> {
+    const actor = this.currentActor;
+    clearTimeout(this.expiryTimer);
     this.currentActor = null;
-    try {
-      await signOut(getFirebaseAuth());
-    } catch {
-      // Abaikan error jaringan saat logout
-    }
+    this.sessionExpiredFlag = true;
+    // Firestore queues offline writes. Logout must never wait on the audit network request.
+    if (actor) void this.writeAuditLog(actor, 'LOGOUT', 'user', actor.id, 'Keluar CMS').catch(() => {});
+    await signOut(getFirebaseAuth());
   }
 
   public async getDashboardSummary(actor: CmsUserRecord): Promise<CmsDashboardSummary> {
@@ -1294,6 +1300,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'users:suspend');
 
+    await this.requireRecentLogin();
     const db = getFirebaseDb();
     const ref = doc(db, 'users', targetUserId);
     const snap = await getDoc(ref);
@@ -1319,14 +1326,6 @@ export class FirebaseCmsDataService implements CmsDataService {
         : 'active';
     const nowIso = new Date().toISOString();
 
-    await updateDoc(ref, {
-      status: nextStatus,
-      is_active: !suspend,
-      deactivation_reason: suspend ? reason.trim() : null,
-      updated_at: nowIso,
-      updated_by: actor.id,
-    });
-
     await this.writeAuditLog(
       actor,
       suspend ? 'USER_SUSPEND' : 'USER_ACTIVATE',
@@ -1335,6 +1334,13 @@ export class FirebaseCmsDataService implements CmsDataService {
       suspend ? `Menangguhkan ${target.email}: ${reason.trim()}` : `Mengaktifkan kembali ${target.email}`,
       target.id,
       target.email,
+      { ref, fields: {
+      status: nextStatus,
+      is_active: !suspend,
+      deactivation_reason: suspend ? reason.trim() : null,
+      updated_at: nowIso,
+      updated_by: actor.id,
+} },
     );
 
     return {
@@ -1356,6 +1362,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'staff:manage', 'Hanya Super Admin yang dapat mengelola role dan permission staf.');
 
+    await this.requireRecentLogin();
     const db = getFirebaseDb();
     const ref = doc(db, 'users', targetUserId);
     const snap = await getDoc(ref);
@@ -1375,14 +1382,6 @@ export class FirebaseCmsDataService implements CmsDataService {
     const nowIso = new Date().toISOString();
     const nextIsProfileComplete = newRole !== 'user' ? true : target.is_profile_complete;
 
-    await updateDoc(ref, {
-      role: newRole,
-      permissions: sanitizedPermissions,
-      is_profile_complete: nextIsProfileComplete,
-      updated_at: nowIso,
-      updated_by: actor.id,
-    });
-
     await this.writeAuditLog(
       actor,
       'STAFF_ROLE_UPDATE',
@@ -1391,6 +1390,13 @@ export class FirebaseCmsDataService implements CmsDataService {
       `Role ${target.role} -> ${newRole}; permissions=[${sanitizedPermissions.join(', ')}]`,
       target.id,
       target.email,
+      { ref, fields: {
+      role: newRole,
+      permissions: sanitizedPermissions,
+      is_profile_complete: nextIsProfileComplete,
+      updated_at: nowIso,
+      updated_by: actor.id,
+} },
     );
 
     return {
@@ -1867,7 +1873,8 @@ export class FirebaseCmsDataService implements CmsDataService {
     };
 
     try {
-      await setDoc(doc(db, 'cms_media', id), record);
+      const { signed_url: _unused, ...firestorePayload } = record;
+      await setDoc(doc(db, 'cms_media', id), firestorePayload);
     } catch (error) {
       // Objek Storage sudah terunggah tetapi metadata Firestore gagal ditulis.
       // Best-effort hapus agar tidak menjadi orphan; error asli tetap dilempar ulang

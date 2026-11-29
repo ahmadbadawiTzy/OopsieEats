@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { isSafeCmsStoragePath, isSignedUrlExpired } from '../core/supabase';
@@ -7,11 +7,13 @@ import { CmsUserRecord } from '../types/models';
 
 // In-memory Firestore & Auth store untuk menguji FirebaseCmsDataService secara deterministik
 const mockFirestoreStore = new Map<string, Record<string, unknown>>();
-let mockAuthCurrentUser: { uid: string; email: string; getIdToken: () => Promise<string> } | null = null;
+let mockAuthCurrentUser: { uid: string; email: string; emailVerified: boolean; getIdTokenResult: () => Promise<{authTime:string; signInSecondFactor: string | null}>; getIdToken: () => Promise<string> } | null = null;
+let mockSecondFactor: string | null = 'totp';
 let mockSimulateNetworkError = false;
 
 vi.mock('firebase/auth', () => ({
-  getAuth: vi.fn(() => ({
+  inMemoryPersistence: {},
+  initializeAuth: vi.fn(() => ({
     get currentUser() {
       return mockAuthCurrentUser;
     },
@@ -26,6 +28,8 @@ vi.mock('firebase/auth', () => ({
         const uid = key.replace('users/', '');
         mockAuthCurrentUser = {
           uid,
+          emailVerified: true,
+          getIdTokenResult: async () => ({ authTime: new Date().toISOString(), signInSecondFactor: mockSecondFactor }),
           email: String(val.email),
           getIdToken: async () => `mock-firebase-jwt-${uid}`,
         };
@@ -57,6 +61,15 @@ vi.mock('firebase/firestore', () => ({
       data: () => data,
     };
   }),
+  getDocFromServer: vi.fn(async (ref: { __path: string; id: string }) => {
+    if (mockSimulateNetworkError) throw new Error('Network failure: Firestore unreachable');
+    const data = mockFirestoreStore.get(ref.__path);
+    return {
+      id: ref.id,
+      exists: () => Boolean(data),
+      data: () => data,
+    };
+  }),
   getDocs: vi.fn(async (colRef: { __col: string }) => {
     if (mockSimulateNetworkError) throw new Error('Network failure: Firestore unreachable');
     const docs: Array<{ id: string; data: () => Record<string, unknown> }> = [];
@@ -77,6 +90,15 @@ vi.mock('firebase/firestore', () => ({
     const prev = mockFirestoreStore.get(ref.__path);
     if (!prev) throw new Error('NOT_FOUND');
     mockFirestoreStore.set(ref.__path, { ...prev, ...payload });
+  }),
+  writeBatch: vi.fn(() => {
+    const writes = new Map<string, Record<string, unknown>>();
+    return {
+      update: (ref: {__path: string}, fields: Record<string, unknown>) =>
+        writes.set(ref.__path, { ...mockFirestoreStore.get(ref.__path), ...fields }),
+      set: (ref: {__path: string}, fields: Record<string, unknown>) => writes.set(ref.__path, fields),
+      commit: async () => { for (const [key, value] of writes) mockFirestoreStore.set(key, value); },
+    };
   }),
   deleteDoc: vi.fn(async (ref: { __path: string }) => {
     if (mockSimulateNetworkError) throw new Error('Network failure: Firestore delete failed');
@@ -122,6 +144,7 @@ function seedLiveFirestore() {
   mockStorageFiles.clear();
   mockSimulateNetworkError = false;
   mockAuthCurrentUser = null;
+  mockSecondFactor = 'totp';
 
   mockFirestoreStore.set('users/sa-live', {
     email: 'super@oopsieeats.com',
@@ -177,7 +200,7 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
   it('menolak user biasa (role: user) dan akun suspended saat login Firebase', async () => {
     const svc = new FirebaseCmsDataService();
     await expect(svc.loginStaff('consumer@gmail.com', 'password123')).rejects.toThrow(
-      /Akun konsumen \(role: user\) tidak diizinkan/i,
+      /akses tidak tersedia/i,
     );
 
     mockFirestoreStore.set('users/adm-susp', {
@@ -188,7 +211,7 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
       is_active: false,
       created_at: '2026-01-01T00:00:00.000Z',
     });
-    await expect(svc.loginStaff('susp@oopsieeats.com', 'password123')).rejects.toThrow(/ditangguhkan/i);
+    await expect(svc.loginStaff('susp@oopsieeats.com', 'password123')).rejects.toThrow(/akses tidak tersedia/i);
   });
 
   it('menjalankan full CRUD Firestore untuk Foods, Categories, Articles, Announcements, Config, dan Audit Logs', async () => {
@@ -281,6 +304,7 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
       file: blob,
     });
 
+    expect(mockFirestoreStore.get('cms_media/' + uploaded.id)).not.toHaveProperty('signed_url');
     expect(uploaded.storage_path.startsWith(`cms-media/${admin.id}/`)).toBe(true);
     expect(uploaded.signed_url).toContain('/storage/v1/object/sign/food-history-images/');
     expect(uploaded.signed_url).not.toContain('/object/public/');
@@ -317,12 +341,40 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
     await expect(svc.listFoods(admin)).rejects.toThrow(CmsAuthError);
   });
 
+  it('denies access on the first request after a role change, or after logout', async () => {
+    const svc = new FirebaseCmsDataService();
+    const actor = await svc.loginStaff('admin@oopsieeats.com', 'test-password');
+    mockFirestoreStore.get('users/adm-live')!.role = 'staff';
+    await expect(svc.listUsers(actor)).rejects.toThrow(/Akses akun berubah/);
+    expect(svc.getCurrentActor()).toBeNull();
+    const limited = await svc.loginStaff('admin@oopsieeats.com', 'test-password');
+    await svc.logoutStaff();
+    await expect(svc.listFoods(limited)).rejects.toThrow(CmsAuthError);
+  });
+
+  it('demands a provider second factor for super_admin', async () => {
+    mockSecondFactor = null;
+    const svc = new FirebaseCmsDataService();
+    await expect(svc.loginStaff('super@oopsieeats.com', 'test-password')).rejects.toThrow(/akses tidak tersedia/i);
+    expect(mockAuthCurrentUser).toBeNull();
+  });
+
+  it('links a role update and its audit record in one commit', async () => {
+    const svc = new FirebaseCmsDataService();
+    const actor = await svc.loginStaff('super@oopsieeats.com', 'test-password');
+    await svc.updateStaffRoleAndPermissions(actor, 'ed-live', 'staff', []);
+    const target = mockFirestoreStore.get('users/ed-live')!;
+    expect(target.role).toBe('staff');
+    const log = mockFirestoreStore.get('cms_audit_logs/' + target.last_admin_audit_id);
+    expect(log).toMatchObject({ action: 'STAFF_ROLE_UPDATE', user_id: 'ed-live', new_role: 'staff', new_permissions: [] });
+  });
+
   it('merender empty state MediaPage saat bucket kosong', async () => {
     const svc = new FirebaseCmsDataService();
     const admin: CmsUserRecord = await svc.loginStaff('admin@oopsieeats.com', 'password123');
 
     render(<App service={svc} initialActor={admin} />);
-    screen.getByRole('button', { name: /Media Management/i }).click();
+    fireEvent.click(screen.getByRole('button', { name: /Media Management/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId('media-empty')).toBeInTheDocument();

@@ -197,7 +197,8 @@ export const StaffAccessPage: React.FC = () => {
                               onChange={(e) => void handleChangeRole(u, e.target.value as UserRole)}
                             >
                               <option value="user">user</option>
-                              <option value="content_editor">content_editor</option>
+                              <option value="staff">Staff</option>
+<option value="content_editor">content_editor</option>
                               <option value="admin">admin</option>
                               <option value="super_admin">super_admin</option>
                             </select>

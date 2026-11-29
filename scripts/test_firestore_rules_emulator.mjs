@@ -7,10 +7,10 @@
 
 import assert from 'node:assert/strict';
 
-const PROJECT_ID = 'nutriview-943cd';
+const PROJECT_ID = 'demo-oopsieeats';
 const BASE_URL = `http://127.0.0.1:8080/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
 
-function makeEmulatorJwt(uid, email) {
+function makeEmulatorJwt(uid, email, claims = {}) {
   const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
   const payload = Buffer.from(
     JSON.stringify({
@@ -18,7 +18,8 @@ function makeEmulatorJwt(uid, email) {
       aud: PROJECT_ID,
       sub: uid,
       user_id: uid,
-      email,
+      email, email_verified: true, auth_time: Math.floor(Date.now() / 1000),
+      ...claims,
       iat: Math.floor(Date.now() / 1000),
       exp: Math.floor(Date.now() / 1000) + 3600,
     }),
@@ -61,6 +62,26 @@ async function fsReq(method, docPath, { token = null, body = null } = {}) {
 async function seed(docPath, data) {
   const res = await fsReq('PATCH', docPath, { token: 'owner', body: data });
   assert.equal(res.status, 200, `Seed failed for ${docPath}: ${res.text}`);
+}
+
+async function commitAccountChange(token, actor, target, patch, log) {
+  const root = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const id = `log-${crypto.randomUUID()}`;
+  const data = { ...patch, updated_by: actor.uid, updated_at: now, last_admin_audit_id: id };
+  const audit = {
+    id, user_id: target, entity_id: target, entity_type: 'user',
+    actor_role: actor.role, performed_by: actor.uid, ...log,
+  };
+  const writes = [
+    { update: { name: `${root}/users/${target}`, ...toFsDoc(data) }, updateMask: { fieldPaths: Object.keys(data) } },
+    { update: { name: `${root}/cms_audit_logs/${id}`, ...toFsDoc(audit) },
+      updateTransforms: [{ fieldPath: 'created_at', setToServerValue: 'REQUEST_TIME' }] },
+  ];
+  const response = await fetch(`${BASE_URL}:commit`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ writes }),
+  });
+  return { status: response.status, text: await response.text() };
 }
 
 const now = '2026-11-28T00:00:00.000Z';
@@ -141,6 +162,25 @@ async function runTests() {
   });
 
   const cases = [
+    ['Read-only operational staff, strict status and revocation', async () => {
+      const token = makeEmulatorJwt('ops', 'ops@example.test');
+      const doc = { role: 'staff', status: 'active', is_active: true };
+      await seed('users/ops', doc);
+      assert.equal((await fsReq('GET', 'foods/102', { token })).status, 200);
+      for (const path of ['users/user-1', 'cms_media/m-admin', 'cms_articles/art-draft', 'cms_config/global', 'cms_audit_logs/log-1']) {
+        assert.equal((await fsReq('GET', path, { token })).status, 403, path);
+      }
+      assert.equal((await fsReq('PATCH', 'foods/test', { token, body: { name: 'Test', is_active: true } })).status, 403);
+      for (const invalid of [{ role: 'unknown' }, { status: 'pending_profile' }, { is_active: false }]) {
+        await seed('users/ops', { ...doc, ...invalid });
+        assert.equal((await fsReq('GET', 'foods/102', { token })).status, 403);
+      }
+      await seed('users/ops', doc);
+      for (const claims of [{ email_verified: false }, { auth_time: 1 }]) {
+        const denied = makeEmulatorJwt('ops', 'ops@example.test', claims);
+        assert.equal((await fsReq('GET', 'foods/102', { token: denied })).status, 403);
+      }
+    }],
     ['1. Unauthenticated read foods ditolak (403)', async () => {
       assert.equal((await fsReq('GET', 'foods/101')).status, 403);
     }],
@@ -195,7 +235,10 @@ async function runTests() {
         token: tAdmin,
         body: { uid: 'user-2', email: 'u2@gmail.com', full_name: 'User Dua', role: 'user', status: 'suspended', is_active: false, created_at: now, updated_at: now },
       });
-      assert.equal(rUser.status, 200);
+      assert.equal(rUser.status, 403);
+      const change = await commitAccountChange(tAdmin, { uid: 'admin-1', role: 'admin' }, 'user-2',
+        { status: 'suspended', is_active: false }, { action: 'USER_SUSPEND' });
+      assert.equal(change.status, 200, change.text);
     }],
     ['11. Admin dilarang mengubah permissions atau cms_config (403)', async () => {
       const rPerm = await fsReq('PATCH', 'users/editor-1', {
@@ -212,7 +255,14 @@ async function runTests() {
         token: tSuper,
         body: { uid: 'editor-1', email: 'editor@oopsieeats.com', full_name: 'Editor Biasa', role: 'content_editor', status: 'active', is_active: true, permissions: ['articles:publish'], created_at: now, updated_at: now },
       });
-      assert.equal(rRole.status, 200);
+      assert.equal(rRole.status, 403);
+      const patch = { role: 'content_editor', permissions: ['articles:publish'], is_profile_complete: true };
+      const log = { action: 'STAFF_ROLE_UPDATE', new_role: patch.role, new_permissions: patch.permissions };
+      const actor = { uid: 'super-1', role: 'super_admin' };
+      const stale = makeEmulatorJwt(actor.uid, 'super@oopsieeats.com', { auth_time: Math.floor(Date.now()/1000) - 600 });
+      assert.equal((await commitAccountChange(stale, actor, 'editor-1', patch, log)).status, 403);
+      const change = await commitAccountChange(tSuper, actor, 'editor-1', patch, log);
+      assert.equal(change.status, 200, change.text);
     }],
     ['13. Audit log immutable: Super Admin & Admin dilarang update atau delete cms_audit_logs (403)', async () => {
       assert.equal((await fsReq('PATCH', 'cms_audit_logs/log-1', { token: tSuper, body: { id: 'log-1', action: 'TAMPER', entity_type: 'config', entity_id: 'global', performed_by: 'super-1', actor_role: 'super_admin', user_id: 'super-1', details: 'x', created_at: now } })).status, 403);

@@ -2,6 +2,7 @@ import { AccountStatus, ArticleStatus, PermissionKey, RbacSubject, UserRole } fr
 
 const ROLE_BASE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
   user: [],
+  staff: ['cms:access', 'foods:read'],
   content_editor: [
     'cms:access',
     'dashboard:view',
@@ -54,7 +55,7 @@ const ROLE_BASE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
   ],
 };
 
-export const ALL_STAFF_ROLES: UserRole[] = ['super_admin', 'admin', 'content_editor'];
+export const ALL_STAFF_ROLES: UserRole[] = ['super_admin', 'admin', 'content_editor', 'staff'];
 
 export interface RawUserDoc {
   role?: string;
@@ -104,6 +105,10 @@ export function resolveAccountStatus(doc: RawUserDoc): AccountStatus {
   if (doc.status === 'deleted') {
     return 'deleted';
   }
+  if (ALL_STAFF_ROLES.includes(normalizeUserRole(doc.role)) &&
+      (doc.status !== 'active' || doc.is_active !== true)) {
+    return 'suspended';
+  }
   if (doc.is_active === false || doc.status === 'suspended') {
     return 'suspended';
   }
@@ -118,7 +123,7 @@ export function resolveAccountStatus(doc: RawUserDoc): AccountStatus {
 }
 
 export function normalizeUserRole(rawRole?: string): UserRole {
-  if (rawRole === 'super_admin' || rawRole === 'admin' || rawRole === 'content_editor') {
+  if (rawRole === 'super_admin' || rawRole === 'admin' || rawRole === 'content_editor' || rawRole === 'staff') {
     return rawRole;
   }
   return 'user';
@@ -140,7 +145,7 @@ export function canAccessCms(
   if (!isActiveAccount(subject)) {
     return false;
   }
-  return subject.role === 'super_admin' || subject.role === 'admin' || subject.role === 'content_editor';
+  return subject.status === 'active' && ALL_STAFF_ROLES.includes(subject.role);
 }
 
 export function getEffectivePermissions(subject: RbacSubject | null | undefined): Set<PermissionKey> {

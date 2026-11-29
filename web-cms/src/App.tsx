@@ -9,30 +9,31 @@ import { LoginPage } from './pages/LoginPage';
 import { MediaPage } from './pages/MediaPage';
 import { StaffAccessPage } from './pages/StaffAccessPage';
 import { UsersPage } from './pages/UsersPage';
-import { CmsDataService, InMemoryCmsDataService } from './services/cmsRepository';
+import { CmsDataService } from './services/cmsRepository';
 import { CmsUserRecord } from './types/models';
 
 const CmsRouter: React.FC = () => {
-  const { actor, activeModule } = useAuth();
+  const { actor, activeModule, checkPermission } = useAuth();
 
   if (!actor || !canAccessCms(actor)) {
     return <LoginPage />;
   }
 
   const renderActivePage = () => {
+    if (actor.role === 'staff') return <FoodsPage />;
     switch (activeModule) {
       case 'dashboard':
         return <DashboardPage />;
       case 'users':
-        return <UsersPage />;
+        return checkPermission('users:read') ? <UsersPage /> : <DashboardPage />;
       case 'foods':
-        return <FoodsPage />;
+        return checkPermission('foods:write') ? <FoodsPage /> : <DashboardPage />;
       case 'content':
-        return <ContentPage />;
+        return checkPermission('articles:write_draft') ? <ContentPage /> : <DashboardPage />;
       case 'media':
-        return <MediaPage />;
+        return checkPermission('media:upload') ? <MediaPage /> : <DashboardPage />;
       case 'staff':
-        return <StaffAccessPage />;
+        return checkPermission('audit_logs:read') ? <StaffAccessPage /> : <DashboardPage />;
       default:
         return <DashboardPage />;
     }
@@ -42,12 +43,11 @@ const CmsRouter: React.FC = () => {
 };
 
 export const App: React.FC<{
-  service?: CmsDataService;
+  service: CmsDataService;
   initialActor?: CmsUserRecord | null;
 }> = ({ service, initialActor = null }) => {
-  const [defaultService] = React.useState<CmsDataService>(() => service ?? new InMemoryCmsDataService());
   return (
-    <AuthProvider service={defaultService} initialActor={initialActor}>
+    <AuthProvider service={service} initialActor={initialActor}>
       <CmsRouter />
     </AuthProvider>
   );

@@ -25,7 +25,8 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
       expect(resolveAccountStatus({ role: 'user', is_active: false, is_profile_complete: true })).toBe(
         'suspended',
       );
-      expect(resolveAccountStatus({ role: 'admin', is_active: true })).toBe('active');
+      expect(resolveAccountStatus({ role: 'admin', is_active: true })).toBe('suspended');
+      expect(resolveAccountStatus({ role: 'admin', status: 'unknown', is_active: true })).toBe('suspended');
       expect(resolveAccountStatus({ role: 'user', status: 'deleted', is_active: false })).toBe('deleted');
     });
 
@@ -78,6 +79,15 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
       status: 'active' as const,
       is_active: true,
     };
+
+    it('limits staff to read-only catalog access', () => {
+      const staff = { ...admin, role: 'staff' as const };
+      expect(canAccessCms(staff)).toBe(true);
+      expect(hasPermission(staff, 'foods:read')).toBe(true);
+      expect(hasPermission(staff, 'staff:manage')).toBe(false);
+      expect(hasPermission(staff, 'foods:write')).toBe(false);
+      expect(canAccessCms({ ...staff, status: 'pending_profile' })).toBe(false);
+    });
 
     it('prevents admin from modifying super_admin, other admin, or content_editor accounts', () => {
       expect(canManageTargetUser(admin, consumer)).toBe(true);
@@ -272,8 +282,12 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
       fireEvent.click(screen.getByTestId('btn-login-submit'));
 
       await waitFor(() => {
-        expect(screen.getByTestId('auth-error-banner')).toHaveTextContent(/Akun konsumen/i);
+        expect(screen.getByTestId('auth-error-banner')).toHaveTextContent(/Email atau kata sandi salah, atau akses tidak tersedia/i);
       });
+
+      expect(screen.queryByText(/role: user/i)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Tampilkan kata sandi' }));
+      expect(screen.getByTestId('input-password')).toHaveAttribute('type', 'text');
 
       // Now login as Super Admin
       fireEvent.change(screen.getByTestId('input-email'), {

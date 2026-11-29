@@ -82,16 +82,22 @@ service cloud.firestore {
         isActiveAccount(getUserData());
     }
 
+    function isVerifiedOperator() {
+      return isSignedIn() && request.auth.token.email_verified == true &&
+        request.auth.token.auth_time >= request.time.toMillis() / 1000 - 28800 &&
+        getUserData().is_active == true && getUserData().status == 'active';
+    }
+
     function isSuperAdmin() {
-      return isActiveUser() && getUserData().role == 'super_admin';
+      return isVerifiedOperator() && getUserData().role == 'super_admin';
     }
 
     function isAdminOrAbove() {
-      return isActiveUser() && getUserData().role in ['super_admin', 'admin'];
+      return isVerifiedOperator() && getUserData().role in ['super_admin', 'admin'];
     }
 
     function isCmsStaff() {
-      return isActiveUser() && getUserData().role in ['super_admin', 'admin', 'content_editor'];
+      return isVerifiedOperator() && getUserData().role in ['super_admin', 'admin', 'content_editor'];
     }
 
     function hasPermission(perm) {
@@ -182,7 +188,7 @@ service cloud.firestore {
         'is_profile_complete', 'photo_url', 'photo_path', 'avatar_preset',
         'profile', 'daily_target', 'created_at', 'updated_at',
         'deactivation_reason', 'status', 'permissions', 'deleted_at',
-        'last_login_at', 'updated_by'
+        'last_login_at', 'updated_by', 'last_admin_audit_id'
       ]);
     }
 
@@ -194,6 +200,7 @@ service cloud.firestore {
         !('permissions' in data) &&
         !('deleted_at' in data) &&
         !('updated_by' in data) &&
+        !('last_admin_audit_id' in data) &&
         request.auth.uid == userId &&
         (!('id' in data) || (data.id is int && data.id >= 0)) &&
         data.role == 'user' &&
@@ -214,22 +221,6 @@ service cloud.firestore {
         (!('daily_target' in data) || data.daily_target == null || isValidDailyTarget(data.daily_target));
     }
 
-    // Validate Staff/User Creation by Super Admin
-    function isValidStaffCreateBySuperAdmin(userId) {
-      let data = request.resource.data;
-      return isSuperAdmin() &&
-        hasOnlyAllowedUserFields(data) &&
-        (!('uid' in data) || data.uid == userId) &&
-        data.role in ['super_admin', 'admin', 'content_editor', 'user'] &&
-        data.is_active is bool &&
-        (!('status' in data) || data.status in ['pending_profile', 'active', 'suspended', 'deleted']) &&
-        (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 50)) &&
-        isValidString(data.full_name, 1, 100) &&
-        isValidString(data.email, 3, 100) &&
-        isValidDateOrTimestamp(data.created_at) &&
-        isValidDateOrTimestamp(data.updated_at);
-    }
-
     // Validate User Document Update by Active Owner
     function isValidUserUpdateByOwner(userId) {
       let data = request.resource.data;
@@ -240,6 +231,8 @@ service cloud.firestore {
         isActiveAccount(prev) &&
         // Anti-Privilege Escalation & Account Tampering: role, is_active, permissions, deactivation_reason, deleted_at, updated_by immutable
         data.role == prev.role &&
+        !data.diff(prev).affectedKeys().hasAny(['last_admin_audit_id']) &&
+        (prev.role == 'user' || !data.diff(prev).affectedKeys().hasAny(['status'])) &&
         data.is_active == prev.is_active &&
         (!('status' in data) || data.status in ['pending_profile', 'active']) &&
         ((!('permissions' in data) && !('permissions' in prev)) ||
@@ -267,33 +260,33 @@ service cloud.firestore {
         (!('daily_target' in data) || data.daily_target == null || isValidDailyTarget(data.daily_target));
     }
 
-    // Validate User Document Update by Admin or Super Admin
-    // Least-privilege enforcement:
-    // - 'admin' can ONLY modify documents where resource.data.role == 'user' AND request.resource.data.role == 'user'
-    //   and cannot grant/mutate 'permissions'.
-    // - 'super_admin' can manage all roles ('user', 'content_editor', 'admin', 'super_admin') and 'permissions'.
-    function isValidUserUpdateByAdmin() {
+    // A privileged update and its immutable audit record must commit together.
+    function isAuditedAccountChange(userId) {
       let data = request.resource.data;
-      let prev = resource.data;
-      let isTargetAndNewRoleConsumerOnly = prev.role == 'user' && data.role == 'user' &&
-        ((!('permissions' in data) && !('permissions' in prev)) ||
-         ('permissions' in prev && 'permissions' in data && data.permissions == prev.permissions));
-      return hasOnlyAllowedUserFields(data) &&
-        (!('uid' in prev) || data.uid == prev.uid) &&
-        (!('id' in prev) || data.id == prev.id) &&
-        (!('email' in prev) || data.email == prev.email) &&
-        (!('created_at' in prev) || data.created_at == prev.created_at) &&
-        data.role in ['user', 'super_admin', 'admin', 'content_editor'] &&
-        (!('status' in data) || data.status in ['pending_profile', 'active', 'suspended', 'deleted']) &&
-        (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 50)) &&
-        data.is_active is bool &&
-        isValidString(data.full_name, 1, 100) &&
-        isValidDateOrTimestamp(data.updated_at) &&
-        isValidOptionalString(data, 'deactivation_reason', 500) &&
-        isValidOptionalString(data, 'updated_by', 128) &&
-        isValidOptionalDateOrTimestamp(data, 'deleted_at') &&
-        isValidOptionalDateOrTimestamp(data, 'last_login_at') &&
-        (isSuperAdmin() || (isAdminOrAbove() && isTargetAndNewRoleConsumerOnly));
+      let auditId = data.last_admin_audit_id;
+      let path = /databases/$(database)/documents/cms_audit_logs/$(auditId);
+      let log = getAfter(path).data;
+      let changes = data.diff(resource.data).affectedKeys();
+      return isAdminOrAbove() && !isOwner(userId) &&
+        request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300 &&
+        auditId is string && auditId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        !exists(path) && log.id == auditId && log.user_id == userId &&
+        log.entity_id == userId && log.entity_type == 'user' &&
+        log.performed_by == request.auth.uid && log.created_at == request.time &&
+        data.updated_by == request.auth.uid && isValidDateOrTimestamp(data.updated_at) &&
+        ((isSuperAdmin() && log.action == 'STAFF_ROLE_UPDATE' &&
+          changes.hasOnly(['role', 'permissions', 'is_profile_complete', 'updated_at', 'updated_by', 'last_admin_audit_id']) &&
+          data.role in ['user', 'staff', 'content_editor', 'admin', 'super_admin'] &&
+          data.permissions is list && data.permissions.size() <= 1 &&
+          (data.permissions == [] || (data.role == 'content_editor' && data.permissions == ['articles:publish'])) &&
+          data.is_profile_complete is bool &&
+          log.new_role == data.role && log.new_permissions == data.permissions) ||
+         ((isSuperAdmin() || resource.data.role == 'user') &&
+          changes.hasOnly(['status', 'is_active', 'deactivation_reason', 'updated_at', 'updated_by', 'last_admin_audit_id']) &&
+          isValidOptionalString(data, 'deactivation_reason', 500) &&
+          ((log.action == 'USER_SUSPEND' && data.status == 'suspended' && data.is_active == false) ||
+           (log.action == 'USER_ACTIVATE' && data.is_active == true &&
+            (data.status == 'active' || (data.role == 'user' && data.status == 'pending_profile'))))));
     }
 
     // -----------------------------------------------------------
@@ -469,7 +462,7 @@ service cloud.firestore {
 
     function isValidMediaDoc(data) {
       return data.keys().hasOnly([
-          'id', 'file_name', 'storage_path', 'signed_url', 'signed_url_expires_at',
+          'id', 'file_name', 'storage_path', 'signed_url_expires_at',
           'mime_type', 'size_bytes', 'uploaded_by', 'uploaded_by_name', 'created_at'
         ]) &&
         isValidString(data.file_name, 1, 200) &&
@@ -499,7 +492,7 @@ service cloud.firestore {
     function isValidAuditLog(data) {
       return data.keys().hasOnly([
           'id', 'user_id', 'user_email', 'performed_by', 'actor_role',
-          'action', 'entity_type', 'entity_id', 'details', 'created_at'
+          'action', 'entity_type', 'entity_id', 'details', 'created_at', 'new_role', 'new_permissions'
         ]) &&
         data.performed_by == request.auth.uid &&
         data.actor_role == getUserData().role &&
@@ -523,24 +516,14 @@ service cloud.firestore {
       // Admin & Super Admin can view all users
       allow read: if isSignedIn() && (request.auth.uid == userId || isAdminOrAbove());
 
-      // Registration: User can only create their own record as regular active 'user',
-      // or Super Admin can create staff/user records
-      allow create: if isSignedIn() && (
-        isValidUserCreate(userId) ||
-        isValidStaffCreateBySuperAdmin(userId)
-      );
-
-      // Profile updates: Active owner (strictly validated) OR Admin/Super Admin with least-privilege check
+      // Mobile self-registration creates a consumer. Staff bootstrap uses Admin SDK.
+      allow create: if isSignedIn() && isValidUserCreate(userId);
       allow update: if isSignedIn() && (
-        isValidUserUpdateByOwner(userId) ||
-        (isAdminOrAbove() && isValidUserUpdateByAdmin())
+        (isOwner(userId) && isValidUserUpdateByOwner(userId)) ||
+        (isAdminOrAbove() && isAuditedAccountChange(userId))
       );
-
-      // Account deletion: ONLY active owner can self-delete (prevents banned-user self-unban
-      // via delete + recreate), Super Admin can delete any account, Admin can only delete 'user' accounts
-      allow delete: if (isOwner(userId) && isActiveAccount(resource.data)) ||
-        isSuperAdmin() ||
-        (isAdminOrAbove() && resource.data.role == 'user');
+      allow delete: if isOwner(userId) && resource.data.role == 'user' &&
+        isActiveAccount(resource.data);
 
       // User Meals Subcollection (strict active-owner isolation + schema validation)
       match /meals/{mealId} {
@@ -552,7 +535,7 @@ service cloud.firestore {
           request.resource.data.id == resource.data.id &&
           request.resource.data.created_at == resource.data.created_at;
         // Active owner can delete own meals (during normal use or before users/{uid} is deleted); Admin/Super Admin can purge
-        allow delete: if (isOwner(userId) && isActiveUser()) || isAdminOrAbove();
+        allow delete: if isOwner(userId) && isActiveUser();
       }
     }
 
@@ -561,14 +544,15 @@ service cloud.firestore {
     // so deleting profiles/{userId} after users/{userId} during account deletion succeeds cleanly.
     match /profiles/{userId} {
       allow read: if (isOwner(userId) && isActiveUser()) || isAdminOrAbove();
-      allow delete: if isOwner(userId) || isAdminOrAbove();
+      allow delete: if isOwner(userId);
       allow create, update: if false;
     }
 
     // --- Foods Catalog ---
     match /foods/{foodId} {
       // Active users may ONLY read active foods (is_active == true); CMS staff can read all foods
-      allow read: if (isActiveUser() && resource.data.is_active == true) || isCmsStaff();
+      allow read: if (isActiveUser() && resource.data.is_active == true) || isCmsStaff() ||
+        (isVerifiedOperator() && getUserData().role == 'staff');
       allow create, update: if isAdminOrAbove() && isValidFoodDoc(request.resource.data);
       allow delete: if isAdminOrAbove();
     }
@@ -636,7 +620,14 @@ service cloud.firestore {
     // --- CMS Audit Logs ---
     match /cms_audit_logs/{logId} {
       allow read: if isAdminOrAbove();
-      allow create: if isCmsStaff() && isValidAuditLog(request.resource.data);
+      allow create: if isValidAuditLog(request.resource.data) &&
+        request.resource.data.id == logId &&
+        (isCmsStaff() || (isVerifiedOperator() && getUserData().role == 'staff' &&
+          request.resource.data.action in ['LOGIN_SUCCESS', 'LOGOUT'])) &&
+        (!(request.resource.data.action in ['LOGIN_SUCCESS', 'LOGOUT']) ||
+          (request.resource.data.user_id == request.auth.uid && request.resource.data.entity_id == request.auth.uid)) &&
+        (!(request.resource.data.action in ['STAFF_ROLE_UPDATE', 'USER_SUSPEND', 'USER_ACTIVATE']) ||
+          (isAdminOrAbove() && getAfter(userDocPath(request.resource.data.user_id)).data.last_admin_audit_id == logId));
       // Audit logs are completely immutable once created
       allow update, delete: if false;
     }

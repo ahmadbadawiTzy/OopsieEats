@@ -7,6 +7,8 @@ export const RoleBadge: React.FC<{ role: UserRole }> = ({ role }) => {
       return <span className="neo-badge neo-badge-cobalt">SUPER ADMIN</span>;
     case 'admin':
       return <span className="neo-badge neo-badge-tangerine">ADMIN</span>;
+    case 'staff':
+      return <span className="neo-badge neo-badge-recess">STAFF</span>;
     case 'content_editor':
       return <span className="neo-badge neo-badge-lilac">CONTENT EDITOR</span>;
     default:

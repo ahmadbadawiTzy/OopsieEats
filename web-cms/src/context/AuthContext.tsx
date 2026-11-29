@@ -44,17 +44,10 @@ export const AuthProvider: React.FC<{
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [activeModule, setActiveModule] = useState<CmsModuleKey>('dashboard');
 
-  useEffect(() => {
-    if (initialActor || actor) return;
-    const maybeRestore = (service as { restoreSession?: () => Promise<CmsUserRecord | null> }).restoreSession;
-    if (typeof maybeRestore === 'function') {
-      void maybeRestore.call(service).then((restored) => {
-        if (restored) {
-          setActor(restored);
-        }
-      });
-    }
-  }, [service, initialActor, actor]);
+  useEffect(() => service.onSessionExpired?.(() => {
+    setActor(null);
+    setAuthError('Sesi telah berakhir. Silakan masuk kembali.');
+  }), [service]);
 
   const login = async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
@@ -62,18 +55,11 @@ export const AuthProvider: React.FC<{
     try {
       const user = await service.loginStaff(email, password);
       setActor(user);
-      setActiveModule('dashboard');
+      setActiveModule(user.role === 'staff' ? 'foods' : 'dashboard');
       return true;
-    } catch (err) {
+    } catch {
       setActor(null);
-      if (err instanceof CmsAuthError) {
-        setErrorCode(err.code);
-        setAuthError(err.message);
-      } else if (err instanceof Error) {
-        setAuthError(err.message);
-      } else {
-        setAuthError('Gagal melakukan autentikasi staf.');
-      }
+      setAuthError('Email atau kata sandi salah, atau akses tidak tersedia.');
       return false;
     }
   };

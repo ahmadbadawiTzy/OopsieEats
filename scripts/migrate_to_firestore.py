@@ -61,7 +61,7 @@ def seed_foods(db):
     batch = db.batch()
     count = 0
     for item in foods:
-        doc_ref = db.collection("foods").doc(str(item["id"]))
+        doc_ref = db.collection("foods").document(str(item["id"]))
         doc_data = {
             "id": int(item["id"]),
             "name": str(item["name"]),
@@ -140,7 +140,7 @@ def seed_users(db):
     ]
 
     for u in users:
-        db.collection("users").doc(u["uid"]).set(u)
+        db.collection("users").document(u["uid"]).set(u)
     print(f"    Successfully seeded {len(users)} users.")
 
 
@@ -153,7 +153,7 @@ def seed_cms(db):
     ]
     for cat in categories:
         cat["created_at"] = datetime.now(timezone.utc).isoformat()
-        db.collection("cms_categories").doc(str(cat["id"])).set(cat)
+        db.collection("cms_categories").document(str(cat["id"])).set(cat)
 
     articles = [
         {
@@ -202,7 +202,7 @@ Dengan mengetahui kebutuhan kalori harian yang akurat, Anda dapat merencanakan p
         },
     ]
     for art in articles:
-        db.collection("cms_articles").doc(str(art["id"])).set(art)
+        db.collection("cms_articles").document(str(art["id"])).set(art)
 
     announcements = [
         {
@@ -215,17 +215,17 @@ Dengan mengetahui kebutuhan kalori harian yang akurat, Anda dapat merencanakan p
         }
     ]
     for ann in announcements:
-        db.collection("cms_announcements").doc(str(ann["id"])).set(ann)
+        db.collection("cms_announcements").document(str(ann["id"])).set(ann)
 
     # Initial audit log
-    db.collection("cms_audit_logs").doc("initial_migration").set({
+    db.collection("cms_audit_logs").document("initial_migration").set({
         "id": 1,
         "user_id": 1,
-        "user_email": "admin@nutriview.id",
+        "performed_by": "seed_script",
         "action": "bootstrap",
         "entity_type": "system",
         "entity_id": "firestore_migration",
-        "details": "Initialized Firestore database collections with seed foods, admin users, and CMS content.",
+        "details": "Initialized Firestore database collections with seed foods, and CMS content.",
         "created_at": datetime.now(timezone.utc).isoformat(),
     })
     print("    Successfully seeded CMS categories, articles, announcements, and audit log.")
@@ -237,7 +237,8 @@ def main():
     print("==================================================")
     db = init_firestore()
     seed_foods(db)
-    seed_users(db)
+    if os.environ.get("FIRESTORE_EMULATOR_HOST") in {"localhost:8080", "127.0.0.1:8080"}:
+        seed_users(db)
     seed_cms(db)
     print("==================================================")
     print(" Migration to Firestore completed successfully!   ")
