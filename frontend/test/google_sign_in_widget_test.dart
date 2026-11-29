@@ -38,8 +38,6 @@ void main() {
               const Scaffold(body: Text('DASHBOARD_SCREEN')),
           AppRoutes.completeProfile: (_) =>
               const Scaffold(body: Text('COMPLETE_PROFILE_SCREEN')),
-          AppRoutes.adminDashboard: (_) =>
-              const Scaffold(body: Text('ADMIN_DASHBOARD_SCREEN')),
           AppRoutes.register: (_) =>
               const Scaffold(body: Text('REGISTER_SCREEN')),
         },
@@ -184,7 +182,7 @@ void main() {
       expect(find.text('COMPLETE_PROFILE_SCREEN'), findsOneWidget);
     });
 
-    testWidgets('successful admin login routes to admin dashboard', (
+    testWidgets('staff role login in mobile app routes through consumer flow without admin dashboard', (
       tester,
     ) async {
       final fakeAdmin = User(
@@ -193,6 +191,7 @@ void main() {
         fullName: 'Administrator',
         role: 'admin',
         isActive: true,
+        isProfileComplete: false,
       );
 
       when(
@@ -210,7 +209,7 @@ void main() {
       await tester.tap(googleBtnFinder);
       await tester.pumpAndSettle();
 
-      expect(find.text('ADMIN_DASHBOARD_SCREEN'), findsOneWidget);
+      expect(find.text('COMPLETE_PROFILE_SCREEN'), findsOneWidget);
     });
 
     testWidgets(

@@ -280,73 +280,6 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
           preferredSize: const Size.fromHeight(1.5),
           child: Container(color: NeoTokens.ink, height: 1.5),
         ),
-        actions: [
-          // Admin shortcut badge (if user has admin role)
-          Consumer<AuthProvider>(
-            builder: (context, auth, _) {
-              if (!auth.isAdmin) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(right: NeoTokens.space16),
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.pushNamed(
-                      context,
-                      AppRoutes.adminDashboard,
-                      arguments: {
-                        'email': auth.email,
-                        'role': auth.role,
-                        'name': auth.name,
-                      },
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: NeoTokens.lime,
-                      borderRadius: BorderRadius.circular(
-                        NeoTokens.radiusSmall,
-                      ),
-                      border: Border.all(
-                        color: NeoTokens.ink,
-                        width: NeoTokens.borderWidthThin,
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: NeoTokens.ink,
-                          offset: Offset(2, 2),
-                          blurRadius: NeoTokens.shadowBlurRadius,
-                        ),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          AppIcons.adminPanelSettings,
-                          size: AppIcons.sizeMedium,
-                          color: NeoTokens.ink,
-                        ),
-                        SizedBox(width: 4),
-                        Text(
-                          'ADMIN',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                            color: NeoTokens.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
       ),
       body: RefreshIndicator(
         color: NeoTokens.ink,
@@ -400,11 +333,12 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
                   // Date Navigation NeoCard
                   NeoCard(
                     backgroundColor: NeoTokens.paper,
+                    borderWidth: NeoTokens.borderWidthThin,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8.0,
                       vertical: 6.0,
                     ),
-                    shadowOffset: NeoTokens.shadowOffsetSmall,
+                    shadowOffset: Offset.zero,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -447,14 +381,14 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
-                                      dateDisplay.toUpperCase(),
+                                      dateDisplay,
                                       overflow: TextOverflow.ellipsis,
                                       maxLines: 1,
                                       style: const TextStyle(
-                                        fontFamily: 'monospace',
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w900,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
                                         color: NeoTokens.ink,
+                                        letterSpacing: -0.2,
                                       ),
                                     ),
                                   ),
@@ -572,6 +506,8 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
                   // Medical & Calculation Methodology Disclaimer
                   NeoCard(
                     backgroundColor: NeoTokens.recess,
+                    borderWidth: NeoTokens.borderWidthThin,
+                    shadowOffset: Offset.zero,
                     padding: const EdgeInsets.all(NeoTokens.space12),
                     child: const Row(
                       crossAxisAlignment: CrossAxisAlignment.start,

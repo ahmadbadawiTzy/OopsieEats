@@ -17,11 +17,10 @@ OopsieEats mempertahankan **Firebase** sebagai ekosistem identitas dan basis dat
 
 ### Spesifikasi Proyek Supabase:
 - **Bucket**: `food-history-images` (**Bucket Privat**)
-- **Project Ref**: `rnfvudxqcwcwilcyicow`
 - **Region**: `ap-southeast-1` (Singapura)
-- **Endpoint URL**: `https://rnfvudxqcwcwilcyicow.supabase.co`
-- **Public Key**: `sb_publishable_zkmZHcq6D4fTB1L9qvIvYw_izbuSHDj`
-- **Aturan Keamanan Kunci**: Kunci rahasia `service_role` **DILARANG KERAS** dimasukkan ke kode klien. Klien Flutter hanya menggunakan `publishableKey` publik dengan verifikasi jalur multi-tenant.
+- **Konfigurasi Lingkungan**: Disediakan secara eksklusif pada saat build/run melalui `--dart-define` / `--dart-define-from-file=.env` (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_BUCKET`). Lihat [`.env.example`](../.env.example).
+- **Autentikasi Klien**: Klien Flutter mengirimkan **Firebase Auth ID Token** secara otomatis melalui callback `accessToken` pada `Supabase.initialize(...)` menggunakan fitur **Supabase Third-Party Auth (Firebase)**.
+- **Aturan Keamanan Kunci**: Kunci rahasia `service_role` **DILARANG KERAS** dimasukkan ke kode klien maupun dokumentasi repositori.
 
 ---
 
@@ -116,46 +115,26 @@ Untuk memudahkan penelusuran masalah pengunggahan foto profil di perangkat nyata
 
 ## 7. Kebijakan Keamanan Supabase Storage Row Level Security (RLS)
 
-Untuk menjamin bahwa setiap pengguna hanya dapat membaca, mengunggah, dan menghapus berkas di dalam jalurnya sendiri, script SQL berikut diterapkan pada Supabase SQL Editor:
+Untuk menjamin bahwa setiap pengguna hanya dapat membaca, mengunggah, memperbarui, dan menghapus berkas di dalam folder Firebase UID miliknya sendiri (serta mencegah akses lintas-pengguna / anonim):
+
+1. Di **Supabase Dashboard → Authentication → Sign In / Providers → Third-Party Auth**, tambahkan integrasi **Firebase** dengan Project ID `nutriview-943cd`.
+2. Jalankan skrip SQL idempoten [`scripts/supabase_storage_rls.sql`](../scripts/supabase_storage_rls.sql) di **Supabase SQL Editor** (menggunakan `auth.jwt() ->> 'sub'` karena Firebase UID bertipe string alfanumerik, bukan UUID Postgres, dan memeriksa `iss`/`aud` proyek Firebase):
 
 ```sql
--- 1. Buat bucket privat jika belum ada
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES (
-  'food-history-images',
-  'food-history-images',
-  false,
-  5242880, -- Maksimal 5 MB
-  ARRAY['image/jpeg', 'image/jpg', 'image/png', 'image/webp']
-)
-ON CONFLICT (id) DO UPDATE SET
-  public = false,
-  file_size_limit = 5242880,
-  allowed_mime_types = ARRAY['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+CREATE OR REPLACE FUNCTION public.oopsieeats_is_firebase_owner(object_name text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT
+    (auth.jwt() ->> 'iss') = 'https://securetoken.google.com/nutriview-943cd'
+    AND (auth.jwt() ->> 'aud') = 'nutriview-943cd'
+    AND COALESCE(auth.jwt() ->> 'sub', '') <> ''
+    AND (storage.foldername(object_name))[1] = (auth.jwt() ->> 'sub');
+$$;
 
--- 2. Aktifkan Row Level Security pada storage.objects
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
-
--- 3. Kebijakan Akses: Pengguna hanya dapat membaca citra di folder UID mereka
-CREATE POLICY "Users can view their own media"
-ON storage.objects FOR SELECT
-USING (
-  bucket_id = 'food-history-images'
-);
-
--- 4. Kebijakan Unggah: Pengguna hanya dapat mengunggah ke path berawalan UID mereka
-CREATE POLICY "Users can upload their own media"
-ON storage.objects FOR INSERT
-WITH CHECK (
-  bucket_id = 'food-history-images' AND
-  (storage.foldername(name))[1] = auth.uid()::text
-);
-
--- 5. Kebijakan Hapus: Pengguna hanya dapat menghapus media milik mereka
-CREATE POLICY "Users can delete their own media"
-ON storage.objects FOR DELETE
-USING (
-  bucket_id = 'food-history-images' AND
-  (storage.foldername(name))[1] = auth.uid()::text
-);
+-- Terapkan pada SELECT, INSERT, UPDATE, dan DELETE untuk bucket 'food-history-images'
+-- Lihat berkas lengkap: scripts/supabase_storage_rls.sql
 ```

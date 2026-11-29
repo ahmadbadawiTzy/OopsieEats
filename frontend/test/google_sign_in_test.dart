@@ -84,7 +84,7 @@ void main() {
     when(() => mockGoogleSignIn.signOut()).thenAnswer((_) async {});
     when(() => mockAuth.signOut()).thenAnswer((_) async {});
     when(() => mockApiClient.clearToken()).thenAnswer((_) async {});
-    when(() => mockApiClient.clearBiometricPreference())
+    when(() => mockApiClient.clearLegacyBiometricData())
         .thenAnswer((_) async {});
     when(() => mockApiClient.saveToken(any())).thenAnswer((_) async {});
     when(

@@ -184,10 +184,6 @@ void main() {
 
     setUp(() {
       mockAuthRepo = MockAuthRepository();
-      when(() => mockAuthRepo.isBiometricAvailable()).thenAnswer((_) async => false);
-      when(() => mockAuthRepo.getAvailableBiometrics()).thenAnswer((_) async => []);
-      when(() => mockAuthRepo.isBiometricEnabled()).thenAnswer((_) async => false);
-      when(() => mockAuthRepo.hasPromptedBiometric()).thenAnswer((_) async => false);
       authProvider = AuthProvider(mockAuthRepo);
     });
 
@@ -212,7 +208,6 @@ void main() {
                 settings.name == AppRoutes.mealDetail;
 
             if (auth.isLoggedIn &&
-                !auth.isAdmin &&
                 !auth.isProfileComplete &&
                 isProtectedFeature) {
               return MaterialPageRoute(
@@ -230,8 +225,6 @@ void main() {
                 return MaterialPageRoute(builder: (_) => const Scaffold(body: Text('MEAL_HISTORY_SCREEN')));
               case AppRoutes.completeProfile:
                 return MaterialPageRoute(builder: (_) => const Scaffold(body: Text('COMPLETE_PROFILE_SCREEN')));
-              case AppRoutes.adminDashboard:
-                return MaterialPageRoute(builder: (_) => const Scaffold(body: Text('ADMIN_DASHBOARD_SCREEN')));
               default:
                 return MaterialPageRoute(builder: (_) => const Scaffold(body: Text('UNKNOWN_SCREEN')));
             }
@@ -288,7 +281,7 @@ void main() {
       expect(find.text('GUARDED_COMPLETE_PROFILE_SCREEN'), findsNothing);
     });
 
-    testWidgets('allows admin users access to admin screens regardless of biodata', (tester) async {
+    testWidgets('enforces biodata guard equally on staff-role accounts in consumer mobile app', (tester) async {
       authProvider.setCurrentUser(User(
         id: 1,
         email: 'admin@nutriview.id',
@@ -297,10 +290,10 @@ void main() {
         isProfileComplete: false,
       ));
 
-      await tester.pumpWidget(createGuardedApp(initialRoute: AppRoutes.adminDashboard));
+      await tester.pumpWidget(createGuardedApp(initialRoute: AppRoutes.dashboard));
       await tester.pumpAndSettle();
 
-      expect(find.text('ADMIN_DASHBOARD_SCREEN'), findsOneWidget);
+      expect(find.text('GUARDED_COMPLETE_PROFILE_SCREEN'), findsOneWidget);
     });
   });
 
@@ -316,11 +309,6 @@ void main() {
       mockAuthRepo = MockAuthRepository();
       mockProfileRepo = MockProfileRepository();
       mockDashboardRepo = MockDashboardRepository();
-
-      when(() => mockAuthRepo.isBiometricAvailable()).thenAnswer((_) async => false);
-      when(() => mockAuthRepo.getAvailableBiometrics()).thenAnswer((_) async => []);
-      when(() => mockAuthRepo.isBiometricEnabled()).thenAnswer((_) async => false);
-      when(() => mockAuthRepo.hasPromptedBiometric()).thenAnswer((_) async => false);
 
       authProvider = AuthProvider(mockAuthRepo);
       profileProvider = ProfileProvider(mockProfileRepo);

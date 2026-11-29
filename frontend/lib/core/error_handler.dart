@@ -23,7 +23,7 @@ class ApiException implements Exception {
       case 'PROFILE_INCOMPLETE':
         return 'Profil Anda belum lengkap. Silakan lengkapi profil terlebih dahulu.';
       case 'MODEL_UNAVAILABLE':
-        return 'Layanan deteksi makanan saat ini belum siap di server. Anda dapat mencatat makanan secara manual.';
+        return 'Layanan deteksi makanan di perangkat saat ini belum siap. Anda dapat mencatat makanan secara manual.';
       case 'FOOD_NOT_FOUND':
         return 'Makanan yang dipilih tidak ditemukan.';
       case 'FILE_TOO_LARGE':
@@ -37,16 +37,8 @@ class ApiException implements Exception {
       case 'SESSION_EXPIRED':
       case 'UNAUTHORIZED':
         return 'Sesi login telah berakhir. Silakan login kembali.';
-      case 'BIOMETRIC_UNAVAILABLE':
-        return 'Sensor biometrik tidak tersedia pada perangkat ini.';
-      case 'BIOMETRIC_NOT_ENABLED':
-        return 'Kunci biometrik belum diaktifkan pada akun ini.';
-      case 'BIOMETRIC_CANCELLED':
-        return 'Verifikasi biometrik dibatalkan.';
-      case 'BIOMETRIC_AUTH_FAILED':
-        return 'Verifikasi biometrik tidak cocok. Coba lagi atau gunakan kata sandi.';
-      case 'BIOMETRIC_ACCOUNT_MISMATCH':
-        return 'Biometrik terdaftar untuk akun berbeda. Silakan masuk dengan kata sandi.';
+      case 'ACCOUNT_DEACTIVATED':
+        return 'Akun Anda telah dinonaktifkan oleh administrator.';
       case 'WRONG_PASSWORD':
         return 'Kata sandi salah. Silakan coba lagi.';
       case 'VALIDATION_ERROR':

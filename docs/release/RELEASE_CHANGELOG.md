@@ -4,6 +4,24 @@ Seluruh perubahan teknis, pengerasan keamanan (*security hardening*), penyelaras
 
 ---
 
+## [1.0.1+2003] — 27 November 2026 (Google Play Closed Testing Update)
+
+### Pemisahan Mobile Consumer-Only & Web CMS
+- **OopsieEats Mobile (`frontend/`) Murni Konsumen:** Menghapus total modul `features/admin/**` (11 file), route `/admin/*`, `AdminRepository`, dan pintasan Portal Admin di Dashboard & Profile.
+- **OopsieEats Web CMS (`web-cms/`):** Membangun aplikasi web terpisah (Vite + React 18 + TypeScript) dengan 6 modul (Dashboard, User Management, Food Management + Atwater Validator, Content Management, Media Management, Staff & Access + Audit Log) dan RBAC (`super_admin`, `admin`, `content_editor`).
+- **RBAC & Account Status Terpisah:** Memisahkan `role` (`user`, `super_admin`, `admin`, `content_editor`) dari `status` (`pending_profile`, `active`, `suspended`, `deleted`) dengan kompatibilitas penuh terhadap dokumen lama.
+
+### Autentikasi Konvensional (Penghapusan Biometric Gatekeeper)
+- **Penghapusan Total Biometric Gatekeeper:** Menghapus `local_auth`, `BiometricService`, `FlutterFragmentActivity`, serta menambahkan `tools:node="remove"` untuk `USE_BIOMETRIC` dan `USE_FINGERPRINT` di `AndroidManifest.xml`.
+- **Persistent Session Firebase:** Pengguna dengan sesi Firebase aktif langsung diarahkan ke Beranda atau Lengkapi Profil sesuai status biodata.
+
+### Redesign UI/UX, Keamanan & Verifikasi
+- **Kontras WCAG AA & Responsivitas:** Perbaikan token `NeoTokens`, hierarki Dashboard, keselarasan warna makro, serta `FittedBox(fit: BoxFit.scaleDown)` pada tampilan nilai makro agar bebas overflow di layar `320px`.
+- **Keamanan Backend Lokal:** Memperbarui `firestore.rules` (RBAC 4-Role/4-Status), `scripts/supabase_storage_rls.sql` (drop 12 legacy/current policies + Firebase JWT ownership), dan `scripts/migrate_rbac_roles_and_status.js`.
+- **Automated Test & AAB:** `flutter analyze` (0 issue), `flutter test` **318/318** lulus, `web-cms` Vitest **54/54** lulus + `tsc --noEmit` 0 error + `vite build` 0 warning + deploy config ALL PASS, Firestore Emulator Security Rules **26/26** lulus, Local Supabase RLS **32/32** lulus (synthetic JWT), RBAC migration **11/11** lulus, dan `validate_release.sh` **24/24 PASS** (AAB SHA-256: `208579a5902a6a072f29857971d0e8a2ce1fd28614c8ee0267d3b1df10884cc7`).
+
+---
+
 ## [1.0.0+2002] — 13 November 2026
 
 ### 🛡️ Security Hardening & Google Play Policy Compliance

@@ -273,12 +273,12 @@ class _NextButtonState extends State<_NextButton> {
       button: true,
       label: 'Slide berikutnya',
       child: GestureDetector(
+        onTap: widget.onPressed,
         onTapDown: (_) {
           if (mounted) setState(() => _isPressed = true);
         },
         onTapUp: (_) {
           if (mounted) setState(() => _isPressed = false);
-          widget.onPressed();
         },
         onTapCancel: () {
           if (mounted) setState(() => _isPressed = false);
@@ -343,8 +343,10 @@ class _StartCtaButtonState extends State<_StartCtaButton> {
 
     return Semantics(
       button: true,
+      enabled: !widget.isCompleting,
       label: 'Mulai Sekarang',
       child: GestureDetector(
+        onTap: widget.isCompleting ? null : widget.onPressed,
         onTapDown: widget.isCompleting
             ? null
             : (_) {
@@ -354,7 +356,6 @@ class _StartCtaButtonState extends State<_StartCtaButton> {
             ? null
             : (_) {
                 if (mounted) setState(() => _isPressed = false);
-                widget.onPressed();
               },
         onTapCancel: () {
           if (mounted) setState(() => _isPressed = false);

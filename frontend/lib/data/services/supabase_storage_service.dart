@@ -234,7 +234,7 @@ class SupabaseStorageService {
     Duration expiresIn = SupabaseConfig.signedUrlTtl,
   }) async {
     if (path.isEmpty || !isSafePath(path)) {
-      if (path.isNotEmpty) {
+      if (kDebugMode && path.isNotEmpty) {
         debugPrint(
           '[SupabaseStorageService] Security violation blocked: unsafe path "$path"',
         );
@@ -287,9 +287,11 @@ class SupabaseStorageService {
           error: e,
         );
       }
-      debugPrint(
-        '[SupabaseStorageService] Failed to create signed URL for $path: $e',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[SupabaseStorageService] Failed to create signed URL for $path: $e',
+        );
+      }
       // Zero fallback to public or unsigned URLs for private food history images
       return null;
     }
@@ -306,11 +308,41 @@ class SupabaseStorageService {
     try {
       await sb.storage.from(_bucket).remove([path]);
     } catch (e) {
-      debugPrint('[SupabaseStorageService] Failed to delete image $path: $e');
+      if (kDebugMode) {
+        debugPrint(
+          '[SupabaseStorageService] Failed to delete image ${ProfilePhotoLogger.maskPath(path)}: $e',
+        );
+      }
     }
   }
 
-  /// Recursively cleans up all stored food images for a given user.
+  /// Lists all objects under [folderPath] across paginated 100-item pages.
+  Future<List<FileObject>> _listAllInFolder(
+    SupabaseClient sb,
+    String folderPath,
+  ) async {
+    const pageSize = 100;
+    final allItems = <FileObject>[];
+    var offset = 0;
+
+    while (true) {
+      final page = await sb.storage
+          .from(_bucket)
+          .list(
+            path: folderPath,
+            searchOptions: SearchOptions(limit: pageSize, offset: offset),
+          );
+      if (page.isEmpty) break;
+      allItems.addAll(page);
+      if (page.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    return allItems;
+  }
+
+  /// Recursively cleans up all stored food and profile images for a given user.
+  /// Paginates all storage folders (>100 entries) and chunks removal batches.
   /// Used during the cascading Account Deletion workflow.
   Future<void> deleteUserFoodImages(String userId) async {
     if (userId.isEmpty || !isSafeIdentifier(userId)) return;
@@ -319,33 +351,44 @@ class SupabaseStorageService {
     if (sb == null) return;
 
     try {
-      // List all meal directories under user folder
-      final mealFolders = await sb.storage.from(_bucket).list(path: userId);
+      // List all meal & profile directories under user folder with full pagination
+      final mealFolders = await _listAllInFolder(sb, userId);
       final List<String> pathsToDelete = [];
 
       for (final item in mealFolders) {
         if (item.id == null && item.name.isNotEmpty) {
-          // Subdirectory: list contents
+          // Subdirectory: list all contents across pages
           final subPath = '$userId/${item.name}';
-          final subItems = await sb.storage.from(_bucket).list(path: subPath);
+          final subItems = await _listAllInFolder(sb, subPath);
           for (final sub in subItems) {
-            pathsToDelete.add('$subPath/${sub.name}');
+            if (sub.name.isNotEmpty) {
+              pathsToDelete.add('$subPath/${sub.name}');
+            }
           }
-        } else {
+        } else if (item.name.isNotEmpty) {
           pathsToDelete.add('$userId/${item.name}');
         }
       }
 
       if (pathsToDelete.isNotEmpty) {
-        await sb.storage.from(_bucket).remove(pathsToDelete);
-        for (final p in pathsToDelete) {
-          _signedUrlCache.remove(p);
+        const chunkSize = 100;
+        for (var i = 0; i < pathsToDelete.length; i += chunkSize) {
+          final end = (i + chunkSize > pathsToDelete.length)
+              ? pathsToDelete.length
+              : i + chunkSize;
+          final chunk = pathsToDelete.sublist(i, end);
+          await sb.storage.from(_bucket).remove(chunk);
+          for (final p in chunk) {
+            _signedUrlCache.remove(p);
+          }
         }
       }
     } catch (e) {
-      debugPrint(
-        '[SupabaseStorageService] Failed to purge user folder $userId: $e',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[SupabaseStorageService] Failed to purge user folder ${ProfilePhotoLogger.maskUid(userId)}: $e',
+        );
+      }
     }
   }
 
@@ -476,9 +519,11 @@ class SupabaseStorageService {
         durationMs: stopwatch.elapsedMilliseconds,
         error: e,
       );
-      debugPrint(
-        '[SupabaseStorageService] Failed to delete profile photo $path: $e',
-      );
+      if (kDebugMode) {
+        debugPrint(
+          '[SupabaseStorageService] Failed to delete profile photo $path: $e',
+        );
+      }
     }
   }
 

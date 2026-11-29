@@ -70,12 +70,20 @@ class ProfileRepository {
 
       if (photoPath != null && photoPath.isNotEmpty) {
         try {
-          final signed = await _storageService.getSignedImageUrl(photoPath);
+          final signed = await _storageService
+              .getSignedImageUrl(photoPath)
+              .timeout(const Duration(seconds: 2));
           if (signed != null && signed.isNotEmpty) {
             photoUrl = signed;
           }
         } catch (_) {}
       }
+
+      final rawStatus = (data['status'] as String?)?.toLowerCase().trim();
+      final isActive =
+          (data['is_active'] as bool? ?? true) &&
+          rawStatus != AccountStatus.suspended.value &&
+          rawStatus != AccountStatus.deleted.value;
 
       return User(
         id: (data['id'] as num?)?.toInt() ?? uid.hashCode.abs(),
@@ -85,7 +93,8 @@ class ProfileRepository {
             _auth.currentUser?.displayName ??
             '',
         role: data['role'] as String? ?? 'user',
-        isActive: data['is_active'] as bool? ?? true,
+        status: rawStatus,
+        isActive: isActive,
         isProfileComplete:
             (data['is_profile_complete'] as bool?) ??
             (profile != null &&
@@ -145,6 +154,7 @@ class ProfileRepository {
       await _firestore.collection('users').doc(uid).set({
         'profile': profile.toJson(),
         'daily_target': targetMap,
+        'status': AccountStatus.active.value,
         'is_profile_complete': true,
         'updated_at': DateTime.now().toIso8601String(),
       }, SetOptions(merge: true));
@@ -208,6 +218,7 @@ class ProfileRepository {
                 'formula': 'mifflin_st_jeor',
               },
             },
+            'updated_at': DateTime.now().toIso8601String(),
           }, SetOptions(merge: true));
         }
 
@@ -317,6 +328,11 @@ class ProfileRepository {
           durationMs: firestoreStopwatch.elapsedMilliseconds,
           error: e,
         );
+        try {
+          await _storageService.deleteProfilePhoto(newPath);
+        } catch (_) {
+          // Best-effort orphan cleanup; preserve original Firestore error.
+        }
         rethrow;
       }
 
@@ -407,6 +423,7 @@ class ProfileRepository {
       await _firestore.collection('users').doc(uid).update({
         'profile': FieldValue.delete(),
         'daily_target': FieldValue.delete(),
+        'status': AccountStatus.pendingProfile.value,
         'is_profile_complete': false,
         'updated_at': DateTime.now().toIso8601String(),
       });
@@ -459,6 +476,7 @@ class ProfileRepository {
         'full_name': fullName.trim(),
         'profile': profile.toJson(),
         'daily_target': targetMap,
+        'status': AccountStatus.active.value,
         'is_profile_complete': true,
         'updated_at': DateTime.now().toIso8601String(),
       }, SetOptions(merge: true));

@@ -37,10 +37,6 @@
 -keep class androidx.security.crypto.** { *; }
 -dontwarn androidx.security.crypto.**
 
-# Biometric & Local Authentication
--keep class androidx.biometric.** { *; }
--dontwarn androidx.biometric.**
-
 # Image Picker & Media Capture
 -keep class io.flutter.plugins.imagepicker.** { *; }
 

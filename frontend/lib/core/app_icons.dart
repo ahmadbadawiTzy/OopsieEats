@@ -109,7 +109,6 @@ class AppIcons {
   static const IconData personAddAlt = Icons.person_add_alt_1_rounded;
   static const IconData peopleAlt = Icons.people_alt_rounded;
   static const IconData badge = Icons.badge_rounded;
-  static const IconData adminPanelSettings = Icons.admin_panel_settings_rounded;
   static const IconData medicalServices = Icons.medical_services_rounded;
   static const IconData security = Icons.security_rounded;
   static const IconData shield = Icons.shield_rounded;

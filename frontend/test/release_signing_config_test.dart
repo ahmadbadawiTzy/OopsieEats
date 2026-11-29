@@ -84,9 +84,6 @@ void main() {
 
       // Supabase & Secure Storage Crypto
       expect(proguardContent, contains('-keep class androidx.security.crypto.** { *; }'));
-
-      // Biometrics
-      expect(proguardContent, contains('-keep class androidx.biometric.** { *; }'));
     });
 
     test('5. TFLite model is guarded against zip compression in aaptOptions', () {
@@ -124,7 +121,7 @@ void main() {
       );
     });
 
-    test('9. AndroidManifest.xml strips transitive legacy permissions (READ_PHONE_STATE, READ/WRITE_EXTERNAL_STORAGE)', () {
+    test('9. AndroidManifest.xml strips transitive legacy & biometric permissions (READ_PHONE_STATE, READ/WRITE_EXTERNAL_STORAGE, USE_BIOMETRIC, USE_FINGERPRINT)', () {
       final projectDir = Directory.current.path.endsWith('frontend')
           ? Directory.current.parent
           : Directory.current;
@@ -142,6 +139,14 @@ void main() {
       expect(
         manifestContent,
         contains('android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"'),
+      );
+      expect(
+        manifestContent,
+        contains('android:name="android.permission.USE_BIOMETRIC" tools:node="remove"'),
+      );
+      expect(
+        manifestContent,
+        contains('android:name="android.permission.USE_FINGERPRINT" tools:node="remove"'),
       );
     });
   });

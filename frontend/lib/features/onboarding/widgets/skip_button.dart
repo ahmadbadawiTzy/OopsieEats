@@ -25,12 +25,12 @@ class _SkipButtonState extends State<SkipButton> {
       button: true,
       label: 'Lewati onboarding',
       child: GestureDetector(
+        onTap: widget.onPressed,
         onTapDown: (_) {
           if (mounted) setState(() => _isPressed = true);
         },
         onTapUp: (_) {
           if (mounted) setState(() => _isPressed = false);
-          widget.onPressed();
         },
         onTapCancel: () {
           if (mounted) setState(() => _isPressed = false);

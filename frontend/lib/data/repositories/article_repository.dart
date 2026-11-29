@@ -44,7 +44,10 @@ class ArticleRepository {
           DateTime.now().difference(_articlesCacheTime!) < _cmsCacheTtl) {
         allArticles = _cachedArticles!;
       } else {
-        final snapshot = await db.collection('cms_articles').get();
+        final snapshot = await db
+            .collection('cms_articles')
+            .where('status', isEqualTo: 'published')
+            .get();
         allArticles = snapshot.docs.map((doc) {
           final data = Map<String, dynamic>.from(doc.data());
           if (!data.containsKey('id')) {
@@ -113,6 +116,7 @@ class ArticleRepository {
     final query = await db
         .collection('cms_articles')
         .where('slug', isEqualTo: slug)
+        .where('status', isEqualTo: 'published')
         .limit(1)
         .get();
 
@@ -126,9 +130,11 @@ class ArticleRepository {
       return ArticleItem.fromJson(data);
     }
 
-    // Try by document ID
+    // Try by document ID (only return published articles)
     final doc = await db.collection('cms_articles').doc(slug).get();
-    if (doc.exists && doc.data() != null) {
+    if (doc.exists &&
+        doc.data() != null &&
+        doc.data()!['status'] == 'published') {
       final data = Map<String, dynamic>.from(doc.data()!);
       if (!data.containsKey('id')) {
         data['id'] = int.tryParse(doc.id) ?? doc.id.hashCode.abs();

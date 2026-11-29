@@ -307,9 +307,9 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        // Greeting and identity
+        // Greeting and identity (decluttered header without redundant uppercase pill)
         expect(find.textContaining('Halo, Ahmad Badawi'), findsOneWidget);
-        expect(find.text('CATATAN GIZI HARIAN'), findsWidgets);
+        expect(find.text('CATATAN GIZI HARIAN'), findsNothing);
         expect(find.text('NUTRIVIEW // PROTOKOL GIZI'), findsNothing);
         expect(find.byType(NeoAvatar), findsWidgets);
 

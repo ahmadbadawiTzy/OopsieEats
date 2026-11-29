@@ -41,8 +41,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
 
     if (user != null && mounted) {
-      // Direct new user to mandatory biodata completion onboarding
-      Navigator.pushReplacementNamed(context, AppRoutes.completeProfile);
+      // Direct new user to mandatory biodata completion onboarding and clear auth back-stack
+      Navigator.pushNamedAndRemoveUntil(
+        context,
+        AppRoutes.completeProfile,
+        (route) => false,
+      );
     }
   }
 

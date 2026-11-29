@@ -101,7 +101,7 @@ void main() {
       mockWriteBatch = MockWriteBatch();
 
       when(() => mockApiClient.clearToken()).thenAnswer((_) async {});
-      when(() => mockApiClient.clearBiometricPreference())
+      when(() => mockApiClient.clearLegacyBiometricData())
           .thenAnswer((_) async {});
 
       when(() => mockUser.uid).thenReturn(testUid);
@@ -122,6 +122,8 @@ void main() {
       when(() => mockUserDoc.collection('meals'))
           .thenReturn(mockMealsCollection);
 
+      when(() => mockMealsCollection.limit(any()))
+          .thenReturn(mockMealsCollection);
       when(() => mockMealsCollection.get())
           .thenAnswer((_) async => mockMealsSnapshot);
       when(() => mockMealsSnapshot.docs).thenReturn([]);
@@ -135,7 +137,7 @@ void main() {
     });
 
     test(
-      'deletes account and cleans data when session is fresh (< 5 mins)',
+      'deletes account and cleans data when session is fresh (< 3 mins)',
       () async {
         // Last sign in: 1 minute ago
         when(() => mockMetadata.lastSignInTime)
@@ -150,7 +152,8 @@ void main() {
 
         await authRepository.deleteAccount();
 
-        // Verify meals deleted in batch
+        // Verify meals deleted in paginated batch
+        verify(() => mockMealsCollection.limit(450)).called(1);
         verify(() => mockWriteBatch.delete(mockMealDocRef)).called(1);
         verify(() => mockWriteBatch.commit()).called(1);
         // Verify user document deleted
@@ -162,12 +165,12 @@ void main() {
       },
     );
 
-    test('throws REQUIRES_RECENT_LOGIN and preserves data if session > 5 mins without password', () async {
+    test('throws REQUIRES_RECENT_LOGIN and preserves data if session > 3 mins without password', () async {
       // Last sign in: 10 minutes ago
       when(() => mockMetadata.lastSignInTime)
           .thenReturn(DateTime.now().subtract(const Duration(minutes: 10)));
 
-      expect(
+      await expectLater(
         () => authRepository.deleteAccount(),
         throwsA(
           isA<ApiException>().having(
@@ -183,6 +186,26 @@ void main() {
       verifyNever(() => mockUser.delete());
       // Verify local token was NOT prematurely wiped
       verifyNever(() => mockApiClient.clearToken());
+    });
+
+    test('throws REQUIRES_RECENT_LOGIN when device clock is skewed in the past relative to lastSignInTime', () async {
+      // Future lastSignInTime (clock skew attack)
+      when(() => mockMetadata.lastSignInTime)
+          .thenReturn(DateTime.now().add(const Duration(minutes: 5)));
+
+      await expectLater(
+        () => authRepository.deleteAccount(),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.code,
+            'code',
+            'REQUIRES_RECENT_LOGIN',
+          ),
+        ),
+      );
+
+      verifyNever(() => mockUserDoc.delete());
+      verifyNever(() => mockUser.delete());
     });
 
     test(
@@ -206,7 +229,7 @@ void main() {
         when(() => mockUser.reauthenticateWithCredential(any()))
             .thenThrow(fb.FirebaseAuthException(code: 'wrong-password'));
 
-        expect(
+        await expectLater(
           () => authRepository.deleteAccount(password: 'WrongPassword'),
           throwsA(
             isA<ApiException>().having((e) => e.code, 'code', 'WRONG_PASSWORD'),
@@ -226,7 +249,7 @@ void main() {
         when(() => mockUserDoc.delete())
             .thenThrow(Exception('Firestore error'));
 
-        expect(
+        await expectLater(
           () => authRepository.deleteAccount(),
           throwsA(
             isA<ApiException>().having(

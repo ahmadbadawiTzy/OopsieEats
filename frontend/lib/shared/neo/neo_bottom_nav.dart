@@ -151,11 +151,9 @@ class _NeoNavTabItemState extends State<_NeoNavTabItem> {
       label: widget.label,
       selected: widget.isActive,
       child: GestureDetector(
+        onTap: widget.onTap,
         onTapDown: (_) => setState(() => _isPressed = true),
-        onTapUp: (_) {
-          setState(() => _isPressed = false);
-          widget.onTap();
-        },
+        onTapUp: (_) => setState(() => _isPressed = false),
         onTapCancel: () => setState(() => _isPressed = false),
         behavior: HitTestBehavior.opaque,
         child: Transform.translate(
@@ -165,21 +163,12 @@ class _NeoNavTabItemState extends State<_NeoNavTabItem> {
             height: 48,
             padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2),
             decoration: BoxDecoration(
-              color: widget.isActive ? NeoTokens.lime : Colors.transparent,
+              color: widget.isActive ? NeoTokens.ink : Colors.transparent,
               borderRadius: BorderRadius.circular(10.0),
               border: Border.all(
                 color: widget.isActive ? NeoTokens.ink : Colors.transparent,
-                width: 1.8,
+                width: 1.5,
               ),
-              boxShadow: widget.isActive && !_isPressed
-                  ? const [
-                      BoxShadow(
-                        color: NeoTokens.ink,
-                        offset: Offset(1.5, 1.5),
-                        blurRadius: 0,
-                      ),
-                    ]
-                  : null,
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -189,7 +178,7 @@ class _NeoNavTabItemState extends State<_NeoNavTabItem> {
                   widget.icon,
                   size: AppIcons.sizeControl,
                   color: widget.isActive
-                      ? NeoTokens.ink
+                      ? NeoTokens.lime
                       : NeoTokens.inkSecondary,
                 ),
                 const SizedBox(height: 2),
@@ -206,7 +195,7 @@ class _NeoNavTabItemState extends State<_NeoNavTabItem> {
                           : FontWeight.w700,
                       letterSpacing: -0.2,
                       color: widget.isActive
-                          ? NeoTokens.ink
+                          ? NeoTokens.paper
                           : NeoTokens.inkSecondary,
                     ),
                   ),
@@ -242,11 +231,9 @@ class _NeoNavScanButtonState extends State<_NeoNavScanButton> {
       button: true,
       label: 'Pindai Makanan',
       child: GestureDetector(
+        onTap: widget.onPressed,
         onTapDown: (_) => setState(() => _isPressed = true),
-        onTapUp: (_) {
-          setState(() => _isPressed = false);
-          widget.onPressed();
-        },
+        onTapUp: (_) => setState(() => _isPressed = false),
         onTapCancel: () => setState(() => _isPressed = false),
         behavior: HitTestBehavior.opaque,
         child: Transform.translate(

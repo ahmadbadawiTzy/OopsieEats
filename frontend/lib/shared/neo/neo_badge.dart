@@ -53,6 +53,7 @@ class NeoBadge extends StatelessWidget {
     if (customTextColor != null) return customTextColor!;
     switch (color) {
       case NeoBadgeColor.coral:
+      case NeoBadgeColor.sky:
       case NeoBadgeColor.dark:
         return NeoTokens.white;
       default:

@@ -82,8 +82,8 @@ flutter pub get
 ### 3.3. Konfigurasi Kredensial Supabase Storage
 Supabase Storage digunakan secara eksklusif untuk bucket privat `food-history-images`. Kredensial publik diteruskan saat menjalankan aplikasi atau build:
 ```bash
---dart-define=SUPABASE_URL=https://rnfvudxqcwcwilcyicow.supabase.co \
---dart-define=SUPABASE_ANON_KEY=sb_publishable_zkmZHcq6D4fTB1L9qvIvYw_izbuSHDj
+--dart-define=SUPABASE_URL=https://<your-project-ref>.supabase.co \
+--dart-define=SUPABASE_ANON_KEY=<your-supabase-publishable-key>
 ```
 
 ---

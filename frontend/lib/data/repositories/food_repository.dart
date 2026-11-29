@@ -86,7 +86,10 @@ class FoodRepository {
     final db = _firestore;
     if (db != null) {
       try {
-        final snapshot = await db.collection('foods').get();
+        final snapshot = await db
+            .collection('foods')
+            .where('is_active', isEqualTo: true)
+            .get();
         if (snapshot.docs.isNotEmpty) {
           _cachedAllFoods = snapshot.docs.map((doc) {
             final data = Map<String, dynamic>.from(doc.data());

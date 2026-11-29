@@ -45,8 +45,6 @@ void main() {
                     const Scaffold(body: Text('DASHBOARD_SCREEN')),
                 AppRoutes.completeProfile: (_) =>
                     const Scaffold(body: Text('COMPLETE_PROFILE_SCREEN')),
-                AppRoutes.adminDashboard: (_) =>
-                    const Scaffold(body: Text('ADMIN_DASHBOARD_SCREEN')),
                 AppRoutes.login: (_) =>
                     const Scaffold(body: Text('LOGIN_SCREEN')),
               },
@@ -203,7 +201,7 @@ void main() {
     );
 
     testWidgets(
-      'navigates to AppRoutes.adminDashboard when admin user is authenticated',
+      'navigates staff-role session without complete profile to AppRoutes.completeProfile (zero mobile admin bypass)',
       (tester) async {
         when(() => mockAuthRepository.isLoggedIn())
             .thenAnswer((_) async => true);
@@ -225,7 +223,7 @@ void main() {
         await tester.pump();
         await tester.pumpAndSettle();
 
-        expect(find.text('ADMIN_DASHBOARD_SCREEN'), findsOneWidget);
+        expect(find.text('COMPLETE_PROFILE_SCREEN'), findsOneWidget);
       },
     );
 

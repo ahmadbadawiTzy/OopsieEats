@@ -113,10 +113,10 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
                     const SizedBox(height: NeoTokens.space16),
                   ],
                   NeoCard(
-                    backgroundColor: NeoTokens.mintGreen,
+                    backgroundColor: NeoTokens.paper,
                     padding: const EdgeInsets.all(NeoTokens.space16),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -133,31 +133,86 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
                             Text(
                               _formatTime(_meal!.consumedAt),
                               style: const TextStyle(
-                                fontSize: 13,
+                                fontFamily: 'monospace',
+                                fontFeatures: [FontFeature.tabularFigures()],
+                                fontSize: 12,
                                 fontWeight: FontWeight.w800,
-                                color: NeoTokens.black,
+                                color: NeoTokens.inkSecondary,
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: NeoTokens.space16),
+                        const SizedBox(height: NeoTokens.space14),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: NeoTokens.space14,
+                            vertical: NeoTokens.space12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NeoTokens.lime,
+                            borderRadius: BorderRadius.circular(
+                              NeoTokens.radiusSmall,
+                            ),
+                            border: Border.all(
+                              color: NeoTokens.ink,
+                              width: NeoTokens.borderWidthThin,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              const Text(
+                                'Kalori',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: NeoTokens.ink,
+                                ),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text(
+                                    '${_meal!.totals.caloriesKcal}',
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w900,
+                                      color: NeoTokens.ink,
+                                      letterSpacing: -0.6,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Text(
+                                    'kkal',
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                      color: NeoTokens.ink,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: NeoTokens.space10),
                         Row(
                           children: [
-                            Expanded(
-                              child: _macroItem(
-                                'Kalori',
-                                '${_meal!.totals.caloriesKcal}',
-                                'kkal',
-                                NeoTokens.vividYellow,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
                             Expanded(
                               child: _macroItem(
                                 'Protein',
                                 '${_meal!.totals.proteinG}',
                                 'g',
-                                NeoTokens.skyBlue,
+                                NeoTokens.cobalt,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -166,7 +221,7 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
                                 'Karbo',
                                 '${_meal!.totals.carbsG}',
                                 'g',
-                                NeoTokens.orangeCarb,
+                                NeoTokens.tangerine,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -175,7 +230,7 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
                                 'Lemak',
                                 '${_meal!.totals.fatG}',
                                 'g',
-                                NeoTokens.lavender,
+                                NeoTokens.lilac,
                               ),
                             ),
                           ],
@@ -260,34 +315,57 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
     );
   }
 
-  Widget _macroItem(String label, String value, String unit, Color color) {
+  Widget _macroItem(String label, String value, String unit, Color accent) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
       decoration: BoxDecoration(
-        color: color,
+        color: NeoTokens.recess,
         borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
         border: Border.all(
-          color: NeoTokens.black,
+          color: NeoTokens.ink,
           width: NeoTokens.borderWidthThin,
         ),
       ),
       child: Column(
         children: [
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w900,
-              color: NeoTokens.black,
-              letterSpacing: -0.3,
+          Container(
+            width: 24,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-          Text(
-            unit,
-            style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: NeoTokens.black,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontFeatures: [FontFeature.tabularFigures()],
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    color: NeoTokens.ink,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Text(
+                  unit,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: NeoTokens.inkSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 2),
@@ -296,7 +374,7 @@ class _MealDetailScreenState extends State<MealDetailScreen> {
             style: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: NeoTokens.black,
+              color: NeoTokens.inkMuted,
             ),
           ),
         ],

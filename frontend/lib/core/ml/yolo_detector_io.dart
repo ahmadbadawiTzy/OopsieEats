@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
@@ -261,17 +262,46 @@ class YoloDetector {
   Interpreter? _interpreter;
   List<String> _labels = defaultClasses;
   bool _isInitialized = false;
+  bool _isClosing = false;
+  Future<void>? _initFuture;
+  Future<void> _inferenceQueue = Future<void>.value();
+  int _inFlightInferences = 0;
 
-  bool get isAvailable => _isInitialized && _interpreter != null;
+  bool get isAvailable => _isInitialized && !_isClosing && _interpreter != null;
   List<String> get labels => _labels;
 
   Future<void> initialize({
     String modelAssetPath = 'assets/models/best.tflite',
     String labelsAssetPath = 'assets/models/classes.txt',
     int? numThreads,
-  }) async {
-    if (_isInitialized && _interpreter != null) return;
+  }) {
+    if (_isInitialized && !_isClosing && _interpreter != null) {
+      return Future<void>.value();
+    }
+    final existing = _initFuture;
+    if (existing != null) {
+      return existing;
+    }
 
+    final future = _initializeInternal(
+      modelAssetPath: modelAssetPath,
+      labelsAssetPath: labelsAssetPath,
+      numThreads: numThreads,
+    );
+    _initFuture = future;
+    return future.whenComplete(() {
+      if (identical(_initFuture, future)) {
+        _initFuture = null;
+      }
+    });
+  }
+
+  Future<void> _initializeInternal({
+    required String modelAssetPath,
+    required String labelsAssetPath,
+    int? numThreads,
+  }) async {
+    _isClosing = false;
     final threads = numThreads ?? (Platform.numberOfProcessors >= 4 ? 4 : 2);
 
     try {
@@ -303,12 +333,13 @@ class YoloDetector {
 
       // 2. Load Interpreter
       final options = InterpreterOptions()..threads = threads;
+      Interpreter? loadedInterpreter;
       try {
-        _interpreter = await Interpreter.fromAsset(
+        loadedInterpreter = await Interpreter.fromAsset(
           modelAssetPath,
           options: options,
         );
-      } catch (assetError) {
+      } catch (_) {
         // Fallback for tests or local paths
         final candidateFiles = [
           File(modelAssetPath),
@@ -318,15 +349,27 @@ class YoloDetector {
         ];
         for (final candidate in candidateFiles) {
           if (candidate.existsSync()) {
-            _interpreter = Interpreter.fromFile(candidate, options: options);
+            loadedInterpreter = Interpreter.fromFile(
+              candidate,
+              options: options,
+            );
             break;
           }
         }
-        if (_interpreter == null) {
+        if (loadedInterpreter == null) {
           rethrow;
         }
       }
 
+      // If close() was called while model asset was still loading, free immediately
+      if (_isClosing) {
+        loadedInterpreter.close();
+        _interpreter = null;
+        _isInitialized = false;
+        return;
+      }
+
+      _interpreter = loadedInterpreter;
       _isInitialized = true;
     } catch (e) {
       _isInitialized = false;
@@ -340,7 +383,7 @@ class YoloDetector {
     double confidenceThreshold = 0.15,
     double iouThreshold = 0.45,
   }) async {
-    if (!_isInitialized || _interpreter == null) {
+    if (!_isInitialized || _interpreter == null || _isClosing) {
       await initialize();
     }
 
@@ -356,29 +399,79 @@ class YoloDetector {
     Uint8List imageBytes, {
     double confidenceThreshold = 0.15,
     double iouThreshold = 0.45,
-  }) async {
-    if (_interpreter == null) {
-      throw StateError('YOLO interpreter is not initialized.');
+  }) {
+    if (_isClosing || _interpreter == null) {
+      return Future<List<RawDetection>>.error(
+        StateError('YOLO interpreter is not initialized.'),
+      );
     }
 
-    // Run entire pipeline (image decoding, orientation, resizing, tensor prep,
-    // native inference, and non-maximum suppression) in background isolate.
-    // Memory buffers are strictly isolated and collected without inter-isolate copying.
-    final params = _InferenceParams(
+    // Serialize native TfLiteInterpreter* access across calls so background
+    // isolates never invoke the same native interpreter handle concurrently
+    // or after close() frees it.
+    final prev = _inferenceQueue;
+    final done = Completer<void>();
+    _inferenceQueue = done.future;
+
+    return _runSerializedInference(
+      previous: prev,
+      signal: done,
       imageBytes: imageBytes,
-      interpreterAddress: _interpreter!.address,
-      labels: _labels,
       confidenceThreshold: confidenceThreshold,
       iouThreshold: iouThreshold,
     );
+  }
 
-    return Isolate.run(() => _runInferencePipeline(params));
+  Future<List<RawDetection>> _runSerializedInference({
+    required Future<void> previous,
+    required Completer<void> signal,
+    required Uint8List imageBytes,
+    required double confidenceThreshold,
+    required double iouThreshold,
+  }) async {
+    try {
+      await previous;
+      final interpreter = _interpreter;
+      if (_isClosing || interpreter == null) {
+        throw StateError('YOLO interpreter is closed or not initialized.');
+      }
+
+      _inFlightInferences++;
+      try {
+        final params = _InferenceParams(
+          imageBytes: imageBytes,
+          interpreterAddress: interpreter.address,
+          labels: List<String>.unmodifiable(_labels),
+          confidenceThreshold: confidenceThreshold,
+          iouThreshold: iouThreshold,
+        );
+        return await Isolate.run(() => _runInferencePipeline(params));
+      } finally {
+        _inFlightInferences--;
+      }
+    } finally {
+      if (!signal.isCompleted) {
+        signal.complete();
+      }
+    }
   }
 
   void close() {
-    _interpreter?.close();
-    _interpreter = null;
+    _isClosing = true;
     _isInitialized = false;
+    final interpreterToClose = _interpreter;
+    _interpreter = null;
+
+    if (interpreterToClose == null) return;
+
+    if (_inFlightInferences == 0) {
+      interpreterToClose.close();
+    } else {
+      // Wait for any active background isolate using this pointer to finish before freeing
+      _inferenceQueue.whenComplete(() {
+        interpreterToClose.close();
+      });
+    }
   }
 }
 

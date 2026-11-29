@@ -227,7 +227,6 @@ void main() {
       when(() => mockRepo.getUserName()).thenAnswer((_) async => 'Test User');
       when(() => mockRepo.getUserEmail())
           .thenAnswer((_) async => 'user@example.com');
-      when(() => mockRepo.isBiometricAvailable()).thenAnswer((_) async => false);
 
       await provider.checkAuthStatus();
 

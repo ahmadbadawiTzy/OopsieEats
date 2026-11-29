@@ -39,12 +39,6 @@ void main() {
 
   setUp(() {
     mockAuthRepo = MockAuthRepository();
-    when(() => mockAuthRepo.isBiometricAvailable())
-        .thenAnswer((_) async => false);
-    when(() => mockAuthRepo.getAvailableBiometrics())
-        .thenAnswer((_) async => []);
-    when(() => mockAuthRepo.isBiometricEnabled())
-        .thenAnswer((_) async => false);
     authProvider = AuthProvider(mockAuthRepo);
   });
 
@@ -201,7 +195,7 @@ void main() {
     });
 
     testWidgets(
-      'admin credentials sign in and MUST route directly to admin dashboard',
+      'staff credentials in consumer mobile app route to CompleteProfile when biodata incomplete (no admin dashboard)',
       (tester) async {
         when(
           () => mockAuthRepo.login(
@@ -214,6 +208,7 @@ void main() {
             email: 'admin@example.com',
             fullName: 'Admin NutriView',
             role: 'admin',
+            isProfileComplete: false,
           ),
         );
 
@@ -228,8 +223,8 @@ void main() {
               routes: {
                 AppRoutes.dashboard: (_) =>
                     const Scaffold(body: Text('DASHBOARD_ROUTE')),
-                AppRoutes.adminDashboard: (_) =>
-                    const Scaffold(body: Text('ADMIN_DASHBOARD_ROUTE')),
+                AppRoutes.completeProfile: (_) =>
+                    const Scaffold(body: Text('COMPLETE_PROFILE_ROUTE')),
               },
             ),
           ),
@@ -255,7 +250,7 @@ void main() {
             password: 'adminPassword123',
           ),
         ).called(1);
-        expect(find.text('ADMIN_DASHBOARD_ROUTE'), findsOneWidget);
+        expect(find.text('COMPLETE_PROFILE_ROUTE'), findsOneWidget);
         expect(find.text('DASHBOARD_ROUTE'), findsNothing);
       },
     );

@@ -97,73 +97,9 @@ class ApiClient {
     return null;
   }
 
-  Future<void> saveBiometricEnabled(bool enabled) async {
-    await _storage.write(
-      key: _biometricEnabledKey,
-      value: enabled ? 'true' : 'false',
-    );
-  }
-
-  Future<bool> isBiometricEnabled() async {
-    final value = await _storage.read(key: _biometricEnabledKey);
-    if (value != null) return value == 'true';
-    final legacy = await _storage.read(key: _legacyBiometricEnabledKey);
-    if (legacy != null) {
-      await _storage.write(key: _biometricEnabledKey, value: legacy);
-      return legacy == 'true';
-    }
-    return false;
-  }
-
-  Future<void> saveBiometricEmail(String email) async {
-    await _storage.write(key: _biometricEmailKey, value: email);
-  }
-
-  Future<String?> getBiometricEmail() async {
-    final value = await _storage.read(key: _biometricEmailKey);
-    if (value != null) return value;
-    final legacy = await _storage.read(key: _legacyBiometricEmailKey);
-    if (legacy != null) {
-      await _storage.write(key: _biometricEmailKey, value: legacy);
-      return legacy;
-    }
-    return null;
-  }
-
-  Future<void> saveBiometricUid(String uid) async {
-    await _storage.write(key: _biometricUidKey, value: uid);
-  }
-
-  Future<String?> getBiometricUid() async {
-    final value = await _storage.read(key: _biometricUidKey);
-    if (value != null) return value;
-    final legacy = await _storage.read(key: _legacyBiometricUidKey);
-    if (legacy != null) {
-      await _storage.write(key: _biometricUidKey, value: legacy);
-      return legacy;
-    }
-    return null;
-  }
-
-  Future<void> saveBiometricPrompted(bool prompted) async {
-    await _storage.write(
-      key: _biometricPromptedKey,
-      value: prompted ? 'true' : 'false',
-    );
-  }
-
-  Future<bool> hasPromptedBiometric() async {
-    final value = await _storage.read(key: _biometricPromptedKey);
-    if (value != null) return value == 'true';
-    final legacy = await _storage.read(key: _legacyBiometricPromptedKey);
-    if (legacy != null) {
-      await _storage.write(key: _biometricPromptedKey, value: legacy);
-      return legacy == 'true';
-    }
-    return false;
-  }
-
-  Future<void> clearBiometricPreference() async {
+  /// Removes legacy biometric storage keys left over from older app versions.
+  /// Never touches Firebase Auth credentials, session tokens, or onboarding state.
+  Future<void> clearLegacyBiometricData() async {
     await _storage.delete(key: _biometricEnabledKey);
     await _storage.delete(key: _biometricEmailKey);
     await _storage.delete(key: _biometricUidKey);

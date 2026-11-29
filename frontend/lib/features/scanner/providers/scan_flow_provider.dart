@@ -281,6 +281,14 @@ class ScanFlowProvider extends ChangeNotifier {
   }
 
   Future<bool> submitMeal() async {
+    if (_isProcessing) return false;
+    if (_confirmedItems.isEmpty || _confirmedItems.length > 30) {
+      _errorMessage = _confirmedItems.isEmpty
+          ? 'Pilih minimal 1 makanan sebelum menyimpan.'
+          : 'Maksimal 30 item makanan dalam satu catatan makan.';
+      notifyListeners();
+      return false;
+    }
     if (_confirmedItems.any((i) => i.foodId == null)) {
       _errorMessage = 'Harap pilih atau ganti makanan yang belum terdaftar di database sebelum menyimpan.';
       notifyListeners();

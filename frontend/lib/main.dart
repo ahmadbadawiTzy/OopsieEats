@@ -1,12 +1,16 @@
+import 'dart:ui';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/config.dart';
 import 'package:oopsieeats/core/config/supabase_config.dart';
 import 'package:oopsieeats/core/ml/yolo_detector.dart';
+import 'package:oopsieeats/core/neo_tokens.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
 import 'package:oopsieeats/data/api_client.dart';
@@ -19,8 +23,6 @@ import 'package:oopsieeats/data/repositories/meal_repository.dart';
 import 'package:oopsieeats/data/repositories/profile_repository.dart';
 import 'package:oopsieeats/data/services/supabase_storage_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:oopsieeats/features/admin/data/admin_repository.dart';
-import 'package:oopsieeats/features/admin/presentation/screens/admin_dashboard_screen.dart';
 import 'package:oopsieeats/features/article/screens/article_detail_screen.dart';
 import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
 import 'package:oopsieeats/features/auth/screens/complete_profile_screen.dart';
@@ -48,6 +50,38 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Global error boundaries (foundation before Crashlytics integration)
+  FlutterError.onError = (FlutterErrorDetails details) {
+    if (kDebugMode) {
+      FlutterError.presentError(details);
+    }
+  };
+  PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    if (kDebugMode) {
+      debugPrint('[GlobalAsyncError] $error\n$stack');
+    }
+    return true;
+  };
+  if (kReleaseMode) {
+    ErrorWidget.builder = (FlutterErrorDetails _) => const Material(
+      color: NeoTokens.canvas,
+      child: Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Terjadi gangguan tampilan. Silakan mulai ulang halaman ini.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: NeoTokens.ink,
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   // 1. Parallelize initial synchronous and network configurations
   await Future.wait([
     initializeDateFormatting('id_ID', null),
@@ -63,7 +97,9 @@ void main() async {
           cacheSizeBytes: 104857600,
         );
       } catch (e) {
-        debugPrint('Firebase initialization warning: $e');
+        if (kDebugMode) {
+          debugPrint('Firebase initialization warning: $e');
+        }
       }
     }(),
     () async {
@@ -72,19 +108,28 @@ void main() async {
           await Supabase.initialize(
             url: SupabaseConfig.url,
             publishableKey: SupabaseConfig.anonKey,
+            // Bridge Firebase Auth ID token into Supabase Storage requests
+            // for server-side Third-Party Auth RLS enforcement.
+            accessToken: () async {
+              try {
+                if (Firebase.apps.isEmpty) return null;
+                return await fb.FirebaseAuth.instance.currentUser?.getIdToken();
+              } catch (_) {
+                return null;
+              }
+            },
           );
         } catch (e) {
-          debugPrint('Supabase initialization warning: $e');
+          if (kDebugMode) {
+            debugPrint('Supabase initialization warning: $e');
+          }
         }
       }
     }(),
   ]);
 
+  // Lazy-initialized on first scanner invocation (avoids ~9.6 MB native load during Splash/Auth/Admin)
   final yoloDetector = YoloDetector();
-  // Asynchronously warmup YOLO in background without blocking first frame/startup
-  yoloDetector.initialize().catchError((e) {
-    debugPrint('Background YOLO detector initialization warning: $e');
-  });
 
   final storageService = SupabaseStorageService();
   final apiClient = ApiClient();
@@ -93,10 +138,15 @@ void main() async {
     null,
     null,
     null,
+    storageService,
+  );
+  // Share storageService so signed URL cache is properly evicted on logout
+  final profileRepository = ProfileRepository(
+    apiClient,
+    null,
     null,
     storageService,
   );
-  final profileRepository = ProfileRepository(apiClient);
   final foodRepository = FoodRepository(apiClient, null, yoloDetector);
   final mealRepository = MealRepository(
     apiClient,
@@ -107,16 +157,23 @@ void main() async {
   );
   final dashboardRepository = DashboardRepository(apiClient);
   final articleRepository = ArticleRepository(client: apiClient);
-  final adminRepository = AdminRepository(client: apiClient);
 
   final authProvider = AuthProvider(authRepository);
   final profileProvider = ProfileProvider(profileRepository);
   final dashboardProvider = DashboardProvider(dashboardRepository);
+  final scanFlowProvider = ScanFlowProvider(
+    foodRepository: foodRepository,
+    mealRepository: mealRepository,
+    storageService: storageService,
+  );
+  final mealHistoryProvider = MealHistoryProvider(mealRepository);
 
   authProvider.onLogout = () {
     dashboardRepository.invalidateUserCache();
     dashboardProvider.clear();
     profileProvider.clear();
+    scanFlowProvider.reset();
+    mealHistoryProvider.clear();
     foodRepository.invalidateCache();
     articleRepository.invalidateCache();
     storageService.clearUrlCache();
@@ -151,21 +208,16 @@ void main() async {
         Provider<MealRepository>.value(value: mealRepository),
         Provider<DashboardRepository>.value(value: dashboardRepository),
         Provider<ArticleRepository>.value(value: articleRepository),
-        Provider<AdminRepository>.value(value: adminRepository),
         ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
         ChangeNotifierProvider<ProfileProvider>.value(value: profileProvider),
         ChangeNotifierProvider<DashboardProvider>.value(
           value: dashboardProvider,
         ),
-        ChangeNotifierProvider<ScanFlowProvider>(
-          create: (_) => ScanFlowProvider(
-            foodRepository: foodRepository,
-            mealRepository: mealRepository,
-            storageService: storageService,
-          ),
+        ChangeNotifierProvider<ScanFlowProvider>.value(
+          value: scanFlowProvider,
         ),
-        ChangeNotifierProvider<MealHistoryProvider>(
-          create: (_) => MealHistoryProvider(mealRepository),
+        ChangeNotifierProvider<MealHistoryProvider>.value(
+          value: mealHistoryProvider,
         ),
       ],
       child: const OopsieEatsApp(),
@@ -191,7 +243,7 @@ class OopsieEatsApp extends StatelessWidget {
       onGenerateRoute: (settings) {
         final auth = context.read<AuthProvider>();
 
-        // Profile completion guard: If user is authenticated, not admin,
+        // Profile completion guard: If user is authenticated
         // and has not completed biodata profile, protect core feature routes.
         final isProtectedFeature =
             settings.name == AppRoutes.dashboard ||
@@ -209,7 +261,6 @@ class OopsieEatsApp extends StatelessWidget {
             auth.isProfileComplete || profileProvider.isProfileComplete;
 
         if (auth.isLoggedIn &&
-            !auth.isAdmin &&
             !isProfileCompleted &&
             isProtectedFeature) {
           return MaterialPageRoute(
@@ -266,22 +317,16 @@ class OopsieEatsApp extends StatelessWidget {
             return MaterialPageRoute(
               builder: (_) => MealDetailScreen(mealId: mealId),
             );
-          case AppRoutes.adminLogin:
-            return MaterialPageRoute(builder: (_) => const LoginScreen());
-          case AppRoutes.adminDashboard:
-            final args = settings.arguments as Map<String, dynamic>? ?? {};
-            final currentAuth = context.read<AuthProvider>();
-            return MaterialPageRoute(
-              builder: (_) => AdminDashboardScreen(
-                adminEmail: args['email'] ?? currentAuth.email,
-                adminRole: args['role'] ?? currentAuth.role,
-                adminName: args['name'] ?? currentAuth.name,
-              ),
-            );
           case AppRoutes.articleDetail:
-            final article = settings.arguments as ArticleItem;
+            final args = settings.arguments;
+            if (args is! ArticleItem) {
+              return MaterialPageRoute(
+                builder: (_) =>
+                    const DashboardScreen(initialTab: NeoNavTab.article),
+              );
+            }
             return MaterialPageRoute(
-              builder: (_) => ArticleDetailScreen(article: article),
+              builder: (_) => ArticleDetailScreen(article: args),
             );
           case AppRoutes.biodata:
             return MaterialPageRoute(builder: (_) => const BiodataScreen());

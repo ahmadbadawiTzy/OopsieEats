@@ -1,10 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/core/error_handler.dart';
 import 'package:oopsieeats/data/api_client.dart';
 import 'package:oopsieeats/data/models/profile.dart';
 import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/features/admin/data/admin_repository.dart';
 import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
 import 'package:oopsieeats/data/repositories/auth_repository.dart';
 
@@ -13,9 +11,9 @@ class MockApiClient extends Mock implements ApiClient {}
 class MockAuthRepository extends Mock implements AuthRepository {}
 
 void main() {
-  group('Strict Binary Role System Tests (user & admin only)', () {
+  group('Decoupled Role & Account Status System Tests', () {
     test(
-      'User model strictly allows ONLY role == admin to have isAdmin == true',
+      'User model distinguishes consumer user from CMS staff roles without exposing isAdmin in mobile',
       () {
         final regularUser = User(
           id: 1,
@@ -24,7 +22,9 @@ void main() {
           role: 'user',
         );
         expect(regularUser.role, 'user');
-        expect(regularUser.isAdmin, isFalse);
+        expect(regularUser.userRole, UserRole.user);
+        expect(regularUser.isConsumerUser, isTrue);
+        expect(regularUser.isCmsStaff, isFalse);
 
         final adminUser = User(
           id: 2,
@@ -33,36 +33,33 @@ void main() {
           role: 'admin',
         );
         expect(adminUser.role, 'admin');
-        expect(adminUser.isAdmin, isTrue);
+        expect(adminUser.userRole, UserRole.admin);
+        expect(adminUser.isConsumerUser, isFalse);
+        expect(adminUser.isCmsStaff, isTrue);
 
-        // Verify that old/legacy role strings are NO LONGER recognized as admin
-        final oldSuperAdmin = User(
+        final superAdmin = User(
           id: 3,
-          email: 'old_super@nutriview.id',
-          fullName: 'Old Super Admin',
+          email: 'super@nutriview.id',
+          fullName: 'Super Admin',
           role: 'super_admin',
         );
-        expect(oldSuperAdmin.isAdmin, isFalse);
+        expect(superAdmin.userRole, UserRole.superAdmin);
+        expect(superAdmin.isConsumerUser, isFalse);
+        expect(superAdmin.isCmsStaff, isTrue);
 
-        final oldDietitian = User(
+        final contentEditor = User(
           id: 4,
-          email: 'old_dietitian@nutriview.id',
-          fullName: 'Old Dietitian',
-          role: 'dietitian',
+          email: 'editor@nutriview.id',
+          fullName: 'Content Editor',
+          role: 'content_editor',
         );
-        expect(oldDietitian.isAdmin, isFalse);
-
-        final oldEditor = User(
-          id: 5,
-          email: 'old_editor@nutriview.id',
-          fullName: 'Old Editor',
-          role: 'editor',
-        );
-        expect(oldEditor.isAdmin, isFalse);
+        expect(contentEditor.userRole, UserRole.contentEditor);
+        expect(contentEditor.isConsumerUser, isFalse);
+        expect(contentEditor.isCmsStaff, isTrue);
       },
     );
 
-    test('Strict Separation: Display Profession does NOT grant admin permissions (No Privilege Escalation)', () {
+    test('Strict Separation: Display Profession does NOT change role or grant CMS staff flags', () {
       // User with profession 'Ahli Gizi' but security role 'user'
       final dietitianProfile = UserProfile(
         age: 30,
@@ -85,7 +82,8 @@ void main() {
       expect(userWithDietitianProfession.profile?.profession, 'Ahli Gizi');
       // Crucial security guarantee:
       expect(userWithDietitianProfession.role, 'user');
-      expect(userWithDietitianProfession.isAdmin, isFalse);
+      expect(userWithDietitianProfession.isConsumerUser, isTrue);
+      expect(userWithDietitianProfession.isCmsStaff, isFalse);
     });
 
     test('UserProfile profession serialization and defaults', () {
@@ -114,7 +112,7 @@ void main() {
       expect(parsed.calculatedAge, 29);
     });
 
-    test('AuthProvider reflects strict binary role status and prevents unauthorized access', () async {
+    test('AuthProvider reflects consumer vs CMS staff role status without any mobile admin privileges', () async {
       final mockRepo = MockAuthRepository();
       final authProvider = AuthProvider(mockRepo);
 
@@ -126,29 +124,15 @@ void main() {
 
       await authProvider.checkAuthStatus();
       expect(authProvider.role, 'user');
-      expect(authProvider.isAdmin, isFalse);
+      expect(authProvider.isConsumerUser, isTrue);
+      expect(authProvider.isCmsStaff, isFalse);
 
-      // Admin role
+      // CMS Staff role
       when(() => mockRepo.getRole()).thenAnswer((_) async => 'admin');
       await authProvider.checkAuthStatus();
       expect(authProvider.role, 'admin');
-      expect(authProvider.isAdmin, isTrue);
-    });
-
-    test('AdminRepository.setUserStatus enforces Admin authorization and blocks non-admin callers', () async {
-      final mockClient = MockApiClient();
-
-      // Non-admin user trying to alter user status
-      when(() => mockClient.getRole()).thenAnswer((_) async => 'user');
-      when(() => mockClient.getUserEmail())
-          .thenAnswer((_) async => 'user@nutri.id');
-
-      final repo = AdminRepository(client: mockClient);
-
-      expect(
-        () async => await repo.setUserStatus(100, false),
-        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'FORBIDDEN')),
-      );
+      expect(authProvider.isConsumerUser, isFalse);
+      expect(authProvider.isCmsStaff, isTrue);
     });
   });
 }

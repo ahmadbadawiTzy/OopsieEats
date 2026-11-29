@@ -30,8 +30,8 @@ class NeoTokens {
     0xFF4A4A4A,
   ); // Sub-data and secondary copy
   static const Color inkMuted = Color(
-    0xFF737373,
-  ); // Telemetry microcopy and captions
+    0xFF595959,
+  ); // Telemetry microcopy and captions (WCAG AA 6.66:1 on canvas)
 
   // Backward-compatible ink aliases
   static const Color black = ink;
@@ -49,13 +49,22 @@ class NeoTokens {
   static const Color cobalt = Color(
     0xFF1D4ED8,
   ); // Deep Cobalt (Protein, CTA, profile)
-  static const Color alert = Color(0xFFEF4444); // Alert Red (Danger, delete)
+  static const Color alert = Color(
+    0xFFDC2626,
+  ); // Alert Red (Danger, delete — WCAG AA 4.83:1 with white)
   static const Color tangerine = Color(
     0xFFFF6B00,
-  ); // Industrial Tangerine (Carbs)
+  ); // Industrial Tangerine (Carbs — pair with ink, 6.61:1)
   static const Color lilac = Color(0xFFC4B5FD); // Bio Lilac / Lavender (Fat)
   static const Color cyan = Color(0xFF06B6D4); // Cyan / Sky (Water, gallery)
-  static const Color primaryGreen = Color(0xFF16A34A);
+  static const Color primaryGreen = Color(
+    0xFF15803D,
+  ); // Deep Forest Green (WCAG AA 5.02:1 with white)
+
+  /// Returns an accessible foreground color (`ink` or `paper`) for any surface.
+  /// Uses the exact WCAG 2.1 crossover luminance (~0.192) between `ink` and `paper`.
+  static Color foregroundFor(Color background) =>
+      background.computeLuminance() > 0.192 ? ink : paper;
 
   // Backward-compatible accent aliases
   static const Color acidLime = lime;

@@ -710,7 +710,7 @@ class _PortionInputScreenState extends State<PortionInputScreen> {
                                               child: _buildMacroItem(
                                                 'Protein',
                                                 '${confirmedItem.estimatedProtein.toStringAsFixed(1)}g',
-                                                NeoTokens.cobaltBlue,
+                                                NeoTokens.cobalt,
                                               ),
                                             ),
                                           ),
@@ -720,7 +720,7 @@ class _PortionInputScreenState extends State<PortionInputScreen> {
                                               child: _buildMacroItem(
                                                 'Karbo',
                                                 '${confirmedItem.estimatedCarbs.toStringAsFixed(1)}g',
-                                                NeoTokens.vividYellow,
+                                                NeoTokens.tangerine,
                                               ),
                                             ),
                                           ),
@@ -730,7 +730,7 @@ class _PortionInputScreenState extends State<PortionInputScreen> {
                                               child: _buildMacroItem(
                                                 'Lemak',
                                                 '${confirmedItem.estimatedFat.toStringAsFixed(1)}g',
-                                                NeoTokens.coralRed,
+                                                NeoTokens.lilac,
                                               ),
                                             ),
                                           ),

@@ -166,11 +166,6 @@ void main() {
       when(() => mockAuthProvider.role).thenReturn('user');
       when(() => mockAuthProvider.name).thenReturn('Ahmad Badawi');
       when(() => mockAuthProvider.email).thenReturn('ahmadbadawi@example.com');
-      when(() => mockAuthProvider.isAdmin).thenReturn(false);
-      when(() => mockAuthProvider.isBiometricEnabled).thenReturn(false);
-      when(() => mockAuthProvider.isBiometricAvailable).thenReturn(false);
-      when(() => mockAuthProvider.hasPromptedBiometric).thenReturn(false);
-      when(() => mockAuthProvider.checkBiometricAvailability()).thenAnswer((_) async {});
       when(() => mockAuthProvider.currentUser).thenReturn(User(
         id: 1,
         email: 'ahmadbadawi@example.com',

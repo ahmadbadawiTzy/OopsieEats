@@ -83,6 +83,12 @@ Thumbs.db
 # Backups & Data Dumps
 scripts/backups/
 
+# RBAC migration snapshots & dry-run reports (contain user PII — never commit)
+scripts/.rbac_migration_snapshot.json
+scripts/.rbac_live_snapshot.json
+scripts/.rbac_dry_run_report.json
+scripts/backups/*.json
+
 # Agent skills & internal AI metadata
 .agents/
 skills-lock.json
@@ -97,3 +103,12 @@ frontend/blobs/
 # Local Python caches & screenshots
 docs/play_store_assets/__pycache__/
 docs/audit_screenshots/
+
+# Node.js & Web CMS build artifacts
+node_modules/
+web-cms/node_modules/
+web-cms/dist/
+
+
+# Local Supabase stack (never committed)
+.local-supabase/

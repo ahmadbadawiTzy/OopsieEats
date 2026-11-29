@@ -175,9 +175,8 @@ class DailyCalorieHeroCard extends StatelessWidget {
                       child: Text(
                         'Ringkasan Hari Ini',
                         style: TextStyle(
-                          fontFamily: 'monospace',
                           fontWeight: FontWeight.w900,
-                          fontSize: 14,
+                          fontSize: 16,
                           color: NeoTokens.ink,
                           letterSpacing: -0.3,
                         ),
@@ -200,56 +199,124 @@ class DailyCalorieHeroCard extends StatelessWidget {
           ),
           const SizedBox(height: NeoTokens.space16),
 
-          // 3-Column Statistical Numbers
-          Row(
-            children: [
-              // 1. Target Harian
-              Expanded(
-                child: _buildStatColumn(
-                  label: 'TARGET HARIAN',
-                  value: target.toStringAsFixed(0),
-                  unit: 'kkal',
-                  color: NeoTokens.ink,
+          // Primary Focal Metric (Sudah Masuk) + Supporting Target / Sisa Row
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: NeoTokens.space14,
+              vertical: NeoTokens.space12,
+            ),
+            decoration: BoxDecoration(
+              color: isOver
+                  ? NeoTokens.alert.withValues(alpha: 0.08)
+                  : NeoTokens.recess,
+              borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
+              border: Border.all(
+                color: isOver ? NeoTokens.alert : NeoTokens.ink,
+                width: NeoTokens.borderWidthThin,
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // Focal Consumed Calorie
+                Expanded(
+                  flex: 5,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'SUDAH MASUK',
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: NeoTokens.inkMuted,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              consumed.toStringAsFixed(0),
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                                fontSize: 34,
+                                fontWeight: FontWeight.w900,
+                                height: 1.0,
+                                color: isOver ? NeoTokens.alert : NeoTokens.ink,
+                                letterSpacing: -1.0,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Text(
+                              'kkal',
+                              style: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: NeoTokens.inkSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Container(
-                width: 2,
-                height: 48,
-                color: NeoTokens.ink.withValues(alpha: 0.15),
-              ),
-              // 2. Sudah Masuk
-              Expanded(
-                child: _buildStatColumn(
-                  label: 'SUDAH MASUK',
-                  value: consumed.toStringAsFixed(0),
-                  unit: 'kkal',
-                  color: isOver ? NeoTokens.alert : NeoTokens.ink,
+                Container(
+                  width: 1.5,
+                  height: 44,
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  color: NeoTokens.ink.withValues(alpha: 0.16),
                 ),
-              ),
-              Container(
-                width: 2,
-                height: 48,
-                color: NeoTokens.ink.withValues(alpha: 0.15),
-              ),
-              // 3. Sisa / Kelebihan
-              Expanded(
-                child: _buildStatColumn(
-                  label: isOver ? 'KELEBIHAN' : 'SISA TARGET',
-                  value: isOver
-                      ? '+${excess.toStringAsFixed(0)}'
-                      : remaining.toStringAsFixed(0),
-                  unit: 'kkal',
-                  color: isOver ? NeoTokens.alert : NeoTokens.primaryGreen,
+                // Supporting Stats: Target & Sisa/Kelebihan
+                Expanded(
+                  flex: 6,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _buildStatColumn(
+                          label: 'TARGET HARIAN',
+                          value: target.toStringAsFixed(0),
+                          unit: 'kkal',
+                          color: NeoTokens.ink,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _buildStatColumn(
+                          label: isOver ? 'KELEBIHAN' : 'SISA TARGET',
+                          value: isOver
+                              ? '+${excess.toStringAsFixed(0)}'
+                              : remaining.toStringAsFixed(0),
+                          unit: 'kkal',
+                          color: isOver
+                              ? NeoTokens.alert
+                              : NeoTokens.primaryGreen,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: NeoTokens.space16),
+          const SizedBox(height: NeoTokens.space14),
 
           // Brutalist Progress Bar
           NeoProgressBar(
             value: visualFraction,
-            height: 18,
+            height: 14,
             fillColor: isOver ? NeoTokens.alert : NeoTokens.lime,
             backgroundColor: NeoTokens.recess,
             borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
@@ -266,9 +333,8 @@ class DailyCalorieHeroCard extends StatelessWidget {
                       ? 'Konsumsi melampaui batas harian (+${excess.toStringAsFixed(0)} kkal)'
                       : 'Tersisa ${remaining.toStringAsFixed(0)} kkal untuk mencapai target',
                   style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                     color: isOver ? NeoTokens.alert : NeoTokens.inkSecondary,
                   ),
                   maxLines: 1,
@@ -277,7 +343,7 @@ class DailyCalorieHeroCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: isOver ? NeoTokens.alert : NeoTokens.lime,
                   borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
@@ -290,6 +356,7 @@ class DailyCalorieHeroCard extends StatelessWidget {
                   '${percentage.toStringAsFixed(1)}%',
                   style: TextStyle(
                     fontFamily: 'monospace',
+                    fontFeatures: const [FontFeature.tabularFigures()],
                     fontWeight: FontWeight.w900,
                     fontSize: 11,
                     color: isOver ? NeoTokens.paper : NeoTokens.ink,
@@ -310,21 +377,24 @@ class DailyCalorieHeroCard extends StatelessWidget {
     required Color color,
   }) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           label,
-          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
             fontFamily: 'monospace',
-            fontSize: 10,
+            fontSize: 9,
             fontWeight: FontWeight.w800,
             color: NeoTokens.inkMuted,
-            letterSpacing: 0.2,
+            letterSpacing: 0.1,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 3),
         FittedBox(
           fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -334,10 +404,11 @@ class DailyCalorieHeroCard extends StatelessWidget {
                 value,
                 style: TextStyle(
                   fontFamily: 'monospace',
-                  fontSize: 22,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  fontSize: 18,
                   fontWeight: FontWeight.w900,
                   color: color,
-                  letterSpacing: -0.5,
+                  letterSpacing: -0.4,
                 ),
               ),
               const SizedBox(width: 2),

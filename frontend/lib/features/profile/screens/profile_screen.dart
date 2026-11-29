@@ -40,12 +40,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final profileProv = context.read<ProfileProvider>();
       if (profileProv.user == null) {
         await profileProv.loadProfile();
-      }
-      if (mounted) {
-        await context.read<AuthProvider>().checkBiometricAvailability();
       }
       if (mounted) {
         setState(() {
@@ -53,26 +51,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         });
       }
     });
-  }
-
-  Future<void> _handleToggleBiometric(bool value) async {
-    final auth = context.read<AuthProvider>();
-    if (value) {
-      final success = await auth.setBiometricEnabled(true);
-      if (success && mounted) {
-        NeoSnackBars.success(context, 'Kunci biometrik berhasil diaktifkan.');
-      } else if (mounted) {
-        NeoSnackBars.error(
-          context,
-          auth.errorMessage ?? 'Gagal mengaktifkan biometrik.',
-        );
-      }
-    } else {
-      await auth.setBiometricEnabled(false);
-      if (mounted) {
-        NeoSnackBars.info(context, 'Kunci biometrik dinonaktifkan.');
-      }
-    }
   }
 
   Future<void> _openPhotoActionSheet(
@@ -213,6 +191,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     required Color color,
     required VoidCallback onTap,
   }) {
+    final fg = NeoTokens.foregroundFor(color);
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -220,10 +199,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         decoration: BoxDecoration(
           color: color,
           borderRadius: BorderRadius.circular(NeoTokens.radiusMedium),
-          border: Border.all(color: NeoTokens.black, width: 2),
+          border: Border.all(color: NeoTokens.ink, width: 2),
           boxShadow: const [
             BoxShadow(
-              color: NeoTokens.black,
+              color: NeoTokens.ink,
               offset: Offset(2, 2),
               blurRadius: 0,
             ),
@@ -234,13 +213,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: NeoTokens.white,
+                color: NeoTokens.paper,
                 borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
-                border: Border.all(color: NeoTokens.black, width: 1.5),
+                border: Border.all(color: NeoTokens.ink, width: 1.5),
               ),
               child: Icon(
                 icon,
-                color: NeoTokens.black,
+                color: NeoTokens.ink,
                 size: AppIcons.sizeToolbar,
               ),
             ),
@@ -251,28 +230,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w900,
-                      color: NeoTokens.black,
+                      color: fg,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
-                      color: NeoTokens.black,
-                      fontWeight: FontWeight.w500,
+                      color: fg,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
               ),
             ),
-            const Icon(
+            Icon(
               AppIcons.chevronRight,
               size: AppIcons.sizeControl,
-              color: NeoTokens.black,
+              color: fg,
             ),
           ],
         ),
@@ -623,145 +602,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<String?> _showReauthPasswordDialog() async {
-    final passwordController = TextEditingController();
-    bool obscure = true;
-
-    return await showDialog<String>(
+  Future<String?> _showReauthPasswordDialog() {
+    return showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              elevation: 0,
-              insetPadding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 24,
-              ),
-              child: Container(
-                padding: const EdgeInsets.all(NeoTokens.space20),
-                decoration: BoxDecoration(
-                  color: NeoTokens.paper,
-                  borderRadius: BorderRadius.circular(NeoTokens.radiusLarge),
-                  border: Border.all(
-                    color: NeoTokens.black,
-                    width: NeoTokens.borderWidth,
-                  ),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: NeoTokens.black,
-                      offset: NeoTokens.shadowOffsetMedium,
-                      blurRadius: 0,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: NeoTokens.alert,
-                            borderRadius: BorderRadius.circular(
-                              NeoTokens.radiusSmall,
-                            ),
-                            border: Border.all(
-                              color: NeoTokens.black,
-                              width: 2,
-                            ),
-                          ),
-                          child: const Icon(
-                            AppIcons.lock,
-                            size: AppIcons.sizeMedium,
-                            color: NeoTokens.paper,
-                          ),
-                        ),
-                        const SizedBox(width: NeoTokens.space12),
-                        const Expanded(
-                          child: Text(
-                            'Konfirmasi Sandi',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w900,
-                              color: NeoTokens.black,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: NeoTokens.space16),
-                    const Text(
-                      'Demi keamanan, masukkan kata sandi akun Anda untuk mengonfirmasi penghapusan permanen.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: NeoTokens.textMuted,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: NeoTokens.space16),
-                    NeoInput(
-                      controller: passwordController,
-                      label: 'Kata Sandi',
-                      hintText: 'Masukkan kata sandi Anda',
-                      prefixIcon: const Icon(
-                        AppIcons.lock,
-                        size: AppIcons.sizeSmall,
-                        color: NeoTokens.black,
-                      ),
-                      obscureText: obscure,
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          obscure
-                              ? AppIcons.visibility
-                              : AppIcons.visibilityOff,
-                          size: AppIcons.sizeSmall,
-                          color: NeoTokens.black,
-                        ),
-                        onPressed: () {
-                          setDialogState(() {
-                            obscure = !obscure;
-                          });
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: NeoTokens.space20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: NeoButton(
-                            text: 'Batal',
-                            variant: NeoButtonVariant.secondary,
-                            onPressed: () => Navigator.of(dialogCtx).pop(null),
-                          ),
-                        ),
-                        const SizedBox(width: NeoTokens.space12),
-                        Expanded(
-                          child: NeoButton(
-                            text: 'Hapus Akun',
-                            variant: NeoButtonVariant.danger,
-                            onPressed: () {
-                              final pwd = passwordController.text;
-                              if (pwd.isEmpty) {
-                                return;
-                              }
-                              Navigator.of(dialogCtx).pop(pwd);
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
+      builder: (_) => const _ReauthPasswordDialog(),
     );
   }
 
@@ -793,7 +638,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     if (!mounted) return;
 
-    // Handle re-authentication requirement if session is older than 5 minutes
+    // Handle re-authentication requirement if session is stale
     if (!success && auth.errorCode == 'REQUIRES_RECENT_LOGIN') {
       Navigator.of(
         context,
@@ -812,10 +657,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ).pop(); // dismiss loading dialog
       } else {
         final password = await _showReauthPasswordDialog();
-        if (!mounted) {
-          setState(() => _isDeleting = false);
-          return;
-        }
+        if (!mounted) return;
 
         if (password != null && password.isNotEmpty) {
           _showLoadingDialog('Memverifikasi sandi & menghapus akun...');
@@ -1052,16 +894,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                         ),
 
-                        // Security Role Badge
+                        // Consumer Account Badge
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: user?.isAdmin == true
-                                ? NeoTokens.vividYellow
-                                : NeoTokens.white,
+                            color: NeoTokens.white,
                             borderRadius: BorderRadius.circular(
                               NeoTokens.radiusSmall,
                             ),
@@ -1070,20 +910,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               width: 1.2,
                             ),
                           ),
-                          child: Row(
+                          child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                user?.isAdmin == true
-                                    ? AppIcons.adminPanelSettings
-                                    : AppIcons.person,
+                                AppIcons.person,
                                 size: AppIcons.sizeMicro,
                                 color: NeoTokens.black,
                               ),
-                              const SizedBox(width: 4),
+                              SizedBox(width: 4),
                               Text(
-                                user?.isAdmin == true ? 'ADMIN' : 'USER',
-                                style: const TextStyle(
+                                'USER',
+                                style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w900,
                                   fontFamily: 'monospace',
@@ -1319,23 +1157,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: NeoTokens.space12),
 
-                // Daily Nutrition Target Card
+                // Daily Nutrition Target Card (Editorial Paper + Focal Calorie Hero)
                 if (target != null)
                   NeoCard(
-                    backgroundColor: NeoTokens.mintGreen,
+                    backgroundColor: NeoTokens.paper,
                     padding: const EdgeInsets.all(NeoTokens.space16),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
+                        const Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: const [
+                          children: [
                             Row(
                               children: [
                                 Icon(
                                   AppIcons.trackChanges,
                                   size: AppIcons.sizeLarge,
-                                  color: NeoTokens.black,
+                                  color: NeoTokens.ink,
                                 ),
                                 SizedBox(width: 6),
                                 Text(
@@ -1343,7 +1181,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w900,
-                                    color: NeoTokens.black,
+                                    color: NeoTokens.ink,
                                   ),
                                 ),
                               ],
@@ -1355,24 +1193,77 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: NeoTokens.space12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: NeoTokens.space14,
+                            vertical: NeoTokens.space10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: NeoTokens.lime,
+                            borderRadius: BorderRadius.circular(
+                              NeoTokens.radiusSmall,
+                            ),
+                            border: Border.all(
+                              color: NeoTokens.ink,
+                              width: NeoTokens.borderWidthThin,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              const Text(
+                                'Kalori',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: NeoTokens.ink,
+                                ),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.baseline,
+                                textBaseline: TextBaseline.alphabetic,
+                                children: [
+                                  Text(
+                                    '${target.caloriesKcal}',
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w900,
+                                      color: NeoTokens.ink,
+                                      letterSpacing: -0.5,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Text(
+                                    'kkal',
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: NeoTokens.ink,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: NeoTokens.space10),
                         Row(
                           children: [
-                            Expanded(
-                              child: _targetCard(
-                                'Kalori',
-                                '${target.caloriesKcal}',
-                                'kkal',
-                                NeoTokens.vividYellow,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
                             Expanded(
                               child: _targetCard(
                                 'Protein',
                                 '${target.proteinG}',
                                 'g',
-                                NeoTokens.skyBlue,
+                                NeoTokens.cobalt,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1381,7 +1272,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 'Karbo',
                                 '${target.carbsG}',
                                 'g',
-                                NeoTokens.orangeCarb,
+                                NeoTokens.tangerine,
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -1390,7 +1281,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 'Lemak',
                                 '${target.fatG}',
                                 'g',
-                                NeoTokens.lavender,
+                                NeoTokens.lilac,
                               ),
                             ),
                           ],
@@ -1415,27 +1306,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Column(
                   children: [
-                    if (user?.isAdmin == true) ...[
-                      _menuTile(
-                        icon: AppIcons.adminPanelSettings,
-                        iconColor: NeoTokens.lime,
-                        title: 'Portal Admin',
-                        subtitle:
-                            'Kelola pangan, artikel CMS, pengguna & log sistem',
-                        onTap: () => Navigator.pushNamed(
-                          context,
-                          AppRoutes.adminDashboard,
-                        ),
-                      ),
-                      const Divider(
-                        color: NeoTokens.black,
-                        height: 1,
-                        thickness: 1,
-                      ),
-                    ],
                     _menuTile(
                       icon: AppIcons.info,
-                      iconColor: NeoTokens.skyBlue,
+                      iconColor: NeoTokens.cobalt,
                       title: 'Tentang OopsieEats & Pembuat',
                       subtitle: 'Profil Ahmad Badawi, tujuan & versi aplikasi',
                       onTap: () =>
@@ -1446,28 +1319,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       height: 1,
                       thickness: 1,
                     ),
-                    if (auth.isBiometricAvailable) ...[
-                      _switchMenuTile(
-                        icon: auth.hasFace
-                            ? AppIcons.face
-                            : AppIcons.fingerprint,
-                        iconColor: NeoTokens.lime,
-                        title: auth.hasFace
-                            ? 'Kunci Wajah (Face Unlock)'
-                            : (auth.hasFingerprint
-                                  ? 'Kunci Sidik Jari'
-                                  : 'Kunci Biometrik'),
-                        subtitle:
-                            'Buka sesi aplikasi dengan cepat tanpa kata sandi',
-                        value: auth.isBiometricEnabled,
-                        onChanged: _handleToggleBiometric,
-                      ),
-                      const Divider(
-                        color: NeoTokens.black,
-                        height: 1,
-                        thickness: 1,
-                      ),
-                    ],
                     _menuTile(
                       icon: AppIcons.logout,
                       iconColor: NeoTokens.vividYellow,
@@ -1482,16 +1333,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                     _menuTile(
                       icon: AppIcons.deleteForever,
-                      iconColor: NeoTokens.coralRed,
+                      iconColor: NeoTokens.alert,
                       title: 'Hapus Akun & Data',
                       subtitle: 'Hapus akun autentikasi dan data permanen',
-                      textColor: NeoTokens.coralRed,
+                      textColor: NeoTokens.alert,
                       onTap: _isDeleting ? null : _handleDeleteAccount,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 40),
+              SizedBox(height: widget.isTab ? 112 : 40),
             ],
           ),
         ),
@@ -1554,46 +1405,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _targetCard(String label, String value, String unit, Color color) {
+  Widget _targetCard(String label, String value, String unit, Color accent) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
       decoration: BoxDecoration(
-        color: color,
+        color: NeoTokens.recess,
         borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
-        border: Border.all(color: NeoTokens.black, width: 1.5),
-        boxShadow: const [
-          BoxShadow(
-            color: NeoTokens.black,
-            offset: Offset(1.5, 1.5),
-            blurRadius: 0,
-          ),
-        ],
+        border: Border.all(color: NeoTokens.ink, width: 1.5),
       ),
       child: Column(
         children: [
+          Container(
+            width: 24,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 6),
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontFeatures: [FontFeature.tabularFigures()],
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: NeoTokens.ink,
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Text(
+                  unit,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: NeoTokens.inkSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 2),
           Text(
             label,
             style: const TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w800,
-              color: NeoTokens.black,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w900,
-              color: NeoTokens.black,
-            ),
-          ),
-          Text(
-            unit,
-            style: const TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              color: NeoTokens.black,
+              color: NeoTokens.inkMuted,
             ),
           ),
         ],
@@ -1618,9 +1485,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           decoration: BoxDecoration(
             color: iconColor,
             borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
-            border: Border.all(color: NeoTokens.black, width: 1.5),
+            border: Border.all(color: NeoTokens.ink, width: 1.5),
           ),
-          child: Icon(icon, color: NeoTokens.black, size: AppIcons.sizeControl),
+          child: Icon(
+            icon,
+            color: NeoTokens.foregroundFor(iconColor),
+            size: AppIcons.sizeControl,
+          ),
         ),
         title: Text(
           title,
@@ -1644,46 +1515,140 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _switchMenuTile({
-    required IconData icon,
-    required Color iconColor,
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool>? onChanged,
-  }) {
-    return Material(
-      color: Colors.transparent,
-      child: ListTile(
-        leading: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: iconColor,
-            borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
-            border: Border.all(color: NeoTokens.black, width: 1.5),
-          ),
-          child: Icon(icon, color: NeoTokens.black, size: AppIcons.sizeControl),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w900,
+}
+
+class _ReauthPasswordDialog extends StatefulWidget {
+  const _ReauthPasswordDialog();
+
+  @override
+  State<_ReauthPasswordDialog> createState() => _ReauthPasswordDialogState();
+}
+
+class _ReauthPasswordDialogState extends State<_ReauthPasswordDialog> {
+  final TextEditingController _passwordController = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: Container(
+        padding: const EdgeInsets.all(NeoTokens.space20),
+        decoration: BoxDecoration(
+          color: NeoTokens.paper,
+          borderRadius: BorderRadius.circular(NeoTokens.radiusLarge),
+          border: Border.all(
             color: NeoTokens.black,
+            width: NeoTokens.borderWidth,
           ),
+          boxShadow: const [
+            BoxShadow(
+              color: NeoTokens.black,
+              offset: NeoTokens.shadowOffsetMedium,
+              blurRadius: 0,
+            ),
+          ],
         ),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(fontSize: 12, color: NeoTokens.textMuted),
-        ),
-        trailing: Switch.adaptive(
-          value: value,
-          activeThumbColor: NeoTokens.black,
-          activeTrackColor: NeoTokens.lime,
-          inactiveThumbColor: NeoTokens.white,
-          inactiveTrackColor: NeoTokens.recess,
-          onChanged: onChanged,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: NeoTokens.alert,
+                    borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
+                    border: Border.all(color: NeoTokens.black, width: 2),
+                  ),
+                  child: const Icon(
+                    AppIcons.lock,
+                    size: AppIcons.sizeMedium,
+                    color: NeoTokens.paper,
+                  ),
+                ),
+                const SizedBox(width: NeoTokens.space12),
+                const Expanded(
+                  child: Text(
+                    'Konfirmasi Sandi',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: NeoTokens.black,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: NeoTokens.space16),
+            const Text(
+              'Demi keamanan, masukkan kata sandi akun Anda untuk mengonfirmasi penghapusan permanen.',
+              style: TextStyle(
+                fontSize: 13,
+                color: NeoTokens.textMuted,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: NeoTokens.space16),
+            NeoInput(
+              controller: _passwordController,
+              label: 'Kata Sandi',
+              hintText: 'Masukkan kata sandi Anda',
+              prefixIcon: const Icon(
+                AppIcons.lock,
+                size: AppIcons.sizeSmall,
+                color: NeoTokens.black,
+              ),
+              obscureText: _obscure,
+              suffixIcon: IconButton(
+                icon: Icon(
+                  _obscure ? AppIcons.visibility : AppIcons.visibilityOff,
+                  size: AppIcons.sizeSmall,
+                  color: NeoTokens.black,
+                ),
+                onPressed: () {
+                  setState(() {
+                    _obscure = !_obscure;
+                  });
+                },
+              ),
+            ),
+            const SizedBox(height: NeoTokens.space20),
+            Row(
+              children: [
+                Expanded(
+                  child: NeoButton(
+                    text: 'Batal',
+                    variant: NeoButtonVariant.secondary,
+                    onPressed: () => Navigator.of(context).pop(null),
+                  ),
+                ),
+                const SizedBox(width: NeoTokens.space12),
+                Expanded(
+                  child: NeoButton(
+                    text: 'Hapus Akun',
+                    variant: NeoButtonVariant.danger,
+                    onPressed: () {
+                      final pwd = _passwordController.text;
+                      if (pwd.isEmpty) {
+                        return;
+                      }
+                      Navigator.of(context).pop(pwd);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

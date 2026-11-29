@@ -421,16 +421,17 @@ class DetectionConfirmationScreen extends StatelessWidget {
                   if (items.isNotEmpty) ...[
                     const SizedBox(height: NeoTokens.space12),
                     NeoCard(
-                      backgroundColor: NeoTokens.surfaceMuted,
+                      backgroundColor: NeoTokens.recess,
+                      borderWidth: NeoTokens.borderWidthThin,
                       padding: const EdgeInsets.all(NeoTokens.space12),
-                      shadowOffset: NeoTokens.shadowOffsetSmall,
+                      shadowOffset: Offset.zero,
                       child: const Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
                             AppIcons.info,
                             size: AppIcons.sizeControl,
-                            color: NeoTokens.black,
+                            color: NeoTokens.inkSecondary,
                           ),
                           SizedBox(width: NeoTokens.space12),
                           Expanded(
@@ -439,7 +440,7 @@ class DetectionConfirmationScreen extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
-                                color: NeoTokens.textDark,
+                                color: NeoTokens.inkSecondary,
                                 height: 1.35,
                               ),
                             ),
@@ -549,12 +550,12 @@ class BoundingBoxOverlayPainter extends CustomPainter {
         boxBorderPaint,
       );
 
-      // Label chip with black border
+      // Label chip with black border and WCAG AA foreground contrast
       final label = '${det.displayName} ${(det.confidence * 100).toInt()}%';
       final textSpan = TextSpan(
         text: label,
-        style: const TextStyle(
-          color: NeoTokens.black,
+        style: TextStyle(
+          color: NeoTokens.foregroundFor(color),
           fontSize: 11,
           fontWeight: FontWeight.w900,
         ),

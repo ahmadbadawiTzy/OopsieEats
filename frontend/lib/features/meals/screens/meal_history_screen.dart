@@ -608,7 +608,7 @@ class _MealHistoryScreenState extends State<MealHistoryScreen> {
                   ),
                 ),
                 const SizedBox(height: NeoTokens.space8),
-                // 4 Brutal Stat Pills
+                // Clean Stat Pills: Focal Calorie + Quiet Macro Pills with Accent Dots
                 Wrap(
                   spacing: 5,
                   runSpacing: 5,
@@ -620,16 +620,18 @@ class _MealHistoryScreenState extends State<MealHistoryScreen> {
                     ),
                     _buildStatPill(
                       label: 'P: ${meal.totals.proteinG.toStringAsFixed(1)}g',
-                      color: NeoTokens.cobalt,
-                      textColor: NeoTokens.paper,
+                      color: NeoTokens.recess,
+                      accentDot: NeoTokens.cobalt,
                     ),
                     _buildStatPill(
                       label: 'C: ${meal.totals.carbsG.toStringAsFixed(1)}g',
-                      color: NeoTokens.tangerine,
+                      color: NeoTokens.recess,
+                      accentDot: NeoTokens.tangerine,
                     ),
                     _buildStatPill(
                       label: 'F: ${meal.totals.fatG.toStringAsFixed(1)}g',
-                      color: NeoTokens.lilac,
+                      color: NeoTokens.recess,
+                      accentDot: NeoTokens.lilac,
                     ),
                   ],
                 ),
@@ -645,6 +647,7 @@ class _MealHistoryScreenState extends State<MealHistoryScreen> {
     required String label,
     required Color color,
     Color textColor = NeoTokens.ink,
+    Color? accentDot,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
@@ -656,14 +659,32 @@ class _MealHistoryScreenState extends State<MealHistoryScreen> {
           width: NeoTokens.borderWidthThin,
         ),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 10,
-          fontWeight: FontWeight.w900,
-          color: textColor,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (accentDot != null) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: accentDot,
+                shape: BoxShape.circle,
+                border: Border.all(color: NeoTokens.ink, width: 0.8),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontFamily: 'monospace',
+              fontFeatures: const [FontFeature.tabularFigures()],
+              fontSize: 10,
+              fontWeight: FontWeight.w900,
+              color: textColor,
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,3 +1,28 @@
+int _parseSafeInt(dynamic raw, {int fallback = 0}) {
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  if (raw is String) return int.tryParse(raw) ?? raw.hashCode.abs();
+  return fallback;
+}
+
+int? _parseSafeNullableInt(dynamic raw) {
+  if (raw == null) return null;
+  if (raw is int) return raw;
+  if (raw is num) return raw.toInt();
+  if (raw is String) return int.tryParse(raw);
+  return null;
+}
+
+String? _parseSafeDateString(dynamic raw) {
+  if (raw == null) return null;
+  if (raw is String) return raw;
+  try {
+    final dt = (raw as dynamic).toDate();
+    if (dt is DateTime) return dt.toIso8601String();
+  } catch (_) {}
+  return raw.toString();
+}
+
 class ArticleItem {
   final int id;
   final String title;
@@ -29,18 +54,18 @@ class ArticleItem {
 
   factory ArticleItem.fromJson(Map<String, dynamic> json) {
     return ArticleItem(
-      id: json['id'] as int,
+      id: _parseSafeInt(json['id']),
       title: json['title'] as String? ?? '',
       slug: json['slug'] as String? ?? '',
-      excerpt: json['excerpt'] as String?,
+      excerpt: (json['excerpt'] ?? json['summary']) as String?,
       coverImageUrl: json['cover_image_url'] as String?,
-      categoryId: json['category_id'] as int?,
+      categoryId: _parseSafeNullableInt(json['category_id']),
       categoryName: json['category_name'] as String?,
       authorName: json['author_name'] as String?,
       status: json['status'] as String? ?? 'published',
-      contentMarkdown: json['content_markdown'] as String?,
-      publishedAt: json['published_at'] as String?,
-      createdAt: json['created_at'] as String?,
+      contentMarkdown: (json['content_markdown'] ?? json['content']) as String?,
+      publishedAt: _parseSafeDateString(json['published_at']),
+      createdAt: _parseSafeDateString(json['created_at']),
     );
   }
 }
@@ -60,7 +85,7 @@ class CategoryItem {
 
   factory CategoryItem.fromJson(Map<String, dynamic> json) {
     return CategoryItem(
-      id: json['id'] as int,
+      id: _parseSafeInt(json['id']),
       name: json['name'] as String? ?? '',
       slug: json['slug'] as String? ?? '',
       description: json['description'] as String?,
@@ -91,14 +116,14 @@ class AnnouncementItem {
 
   factory AnnouncementItem.fromJson(Map<String, dynamic> json) {
     return AnnouncementItem(
-      id: json['id'] as int,
+      id: _parseSafeInt(json['id']),
       title: json['title'] as String? ?? '',
-      message: json['message'] as String? ?? '',
-      type: json['type'] as String? ?? 'info',
+      message: (json['message'] ?? json['body']) as String? ?? '',
+      type: (json['type'] ?? json['severity']) as String? ?? 'info',
       isActive: json['is_active'] as bool? ?? true,
-      startsAt: json['starts_at'] as String?,
-      endsAt: json['ends_at'] as String?,
-      createdAt: json['created_at'] as String?,
+      startsAt: _parseSafeDateString(json['starts_at']),
+      endsAt: _parseSafeDateString(json['ends_at']),
+      createdAt: _parseSafeDateString(json['created_at']),
     );
   }
 }

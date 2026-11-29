@@ -5,11 +5,12 @@
 [![Android Target SDK](https://img.shields.io/badge/Android%20Target%20SDK-36%20(Android%2016)-3DDC84?logo=android)](https://developer.android.com)
 [![Firebase Serverless](https://img.shields.io/badge/Backend-Firebase%20Spark%20Tier-FFCA28?logo=firebase)](https://firebase.google.com)
 [![Supabase Storage](https://img.shields.io/badge/Storage-Supabase%20Private%20Bucket-3ECF8E?logo=supabase)](https://supabase.com)
-[![Tests Passing](https://img.shields.io/badge/Tests-359%20Passed%20(100%25)-brightgreen?logo=checkmarx)](docs/TESTING_AND_QA.md)
+[![Tests Passing](https://img.shields.io/badge/Flutter%20Tests-318%20Passed-brightgreen?logo=checkmarx)](docs/TESTING_AND_QA.md)
+[![Web CMS Tests](https://img.shields.io/badge/Web%20CMS%20Tests-13%20Passed-brightgreen?logo=vitest)](web-cms/README.md)
 
-**OopsieEats** (`com.oopsieeats.app`, nama historis repositori: *NutriView*) adalah aplikasi pelacak nutrisi makanan *mobile* berbasis **Flutter** dengan kemampuan **Computer Vision On-Device (YOLO26n TFLite)** dan arsitektur nirserver (**Firebase Serverless + Supabase Storage**).
-
-Pengguna mengatur profil fisik pribadi, memperoleh target kalori dan makronutrien harian secara deterministik menggunakan persamaan Mifflin-St Jeor, serta mencatat makanan dengan memotret hidangan mereka. Model neural network terkuantisasi **YOLO26n TensorFlow Lite (~9.4 MB)** mengidentifikasi 29 kelas makanan populer Indonesia langsung pada perangkat pengguna tanpa memerlukan koneksi internet aktif. Pengguna mengonfirmasi porsi gram, dan metrik gizi dihitung secara deterministik dengan validasi konsistensi faktor energi Atwater sebelum disinkronkan ke Cloud Firestore dan Supabase Storage dengan dukungan persistensi *offline* penuh.
+**OopsieEats** (`com.oopsieeats.app`, nama historis repositori: *NutriView*) terdiri dari dua produk terpisah dengan satu backend bersama (**Firebase Serverless + Supabase Storage**):
+1. **OopsieEats Mobile (`frontend/`)**: Aplikasi Flutter *consumer-only* untuk pelacakan nutrisi dengan **Computer Vision On-Device (YOLO26n TFLite)**, kalkulasi target harian Mifflin-St Jeor, dan validasi Atwater. Tidak memuat fitur Admin/CMS.
+2. **OopsieEats Web CMS (`web-cms/`)**: Aplikasi web React + TypeScript (Vite) khusus staf (`super_admin`, `admin`, `content_editor`) untuk manajemen pengguna, katalog pangan, artikel edukasi, media, dan audit log berbasis RBAC.
 
 > [!NOTE] **Pernyataan Penyangkalan Medis (Disclaimer)**  
 > Nilai gizi dan rekomendasi yang disajikan oleh OopsieEats merupakan estimasi algoritmik untuk pemantauan gaya hidup sehat umum dan **tidak dapat menggantikan saran medis, diagnosis klinis, atau konsultasi ahli gizi profesional**.
@@ -18,14 +19,12 @@ Pengguna mengatur profil fisik pribadi, memperoleh target kalori dan makronutrie
 
 ## 1. Ringkasan Arsitektur Sistem
 
-OopsieEats mengimplementasikan arsitektur *edge-AI mobile* nirserver (*serverless*):
-
 ```mermaid
 flowchart TB
-    subgraph Client ["Aplikasi Klien (OopsieEats Mobile)"]
-        UI["Presentation Layer\n(Screens, Overkill Neo-Brutalism Widgets)"]
-        State["State Management Layer\n(ChangeNotifier Providers: Auth, Dashboard, Scan, Meal, Profile)"]
-        Repo["Data & Repository Layer\n(Auth, Profile, Food, Meal, Dashboard, Article, Admin, Storage)"]
+    subgraph MobileClient ["OopsieEats Mobile (frontend/ — Consumer Only)"]
+        UI["Presentation Layer\n(Screens, Neo-Brutalism UI)"]
+        State["State Management\n(Auth, Dashboard, Scan, Meal, Profile)"]
+        Repo["Data & Repository Layer\n(Auth, Profile, Food, Meal, Dashboard, Article, Storage)"]
         
         subgraph ComputeEngine ["Edge Compute & ML Core"]
             YOLO["On-Device YOLO26n TFLite\n(best.tflite ~9.4 MB, Background Isolate)"]
@@ -33,20 +32,24 @@ flowchart TB
         end
         
         subgraph LocalStore ["Local Storage & Offline Resilience"]
-            FSS["FlutterSecureStorage\n(Encrypted Tokens & Biometric Sesi)"]
+            FSS["FlutterSecureStorage\n(Local Role & Session Metadata)"]
             SeedDB["Katalog Pangan Lokal Fallback\n(assets/data/seed_foods.json)"]
             FSCache["Firestore SQLite Cache\n(Bounded 100 MB Persistent Storage)"]
         end
     end
 
+    subgraph WebCMS ["OopsieEats Web CMS (web-cms/ — Staff Only)"]
+        CMSUI["React 18 + TypeScript + Vite\n(6 Modul + RBAC Guard)"]
+    end
+
     subgraph FirebaseCloud ["Google Firebase (Spark Tier Serverless)"]
         FBAuth["Firebase Authentication\n(Email/Password, Google OAuth 2.0)"]
-        Firestore["Cloud Firestore Database\n(Declarative RBAC: Strict 2-Role System)"]
+        Firestore["Cloud Firestore Database\n(RBAC 4-Role & 4-Account-Status)"]
         FBHosting["Firebase Hosting\n(Privacy Policy & Delete Account)"]
     end
 
     subgraph SupabaseCloud ["Supabase Storage (Private Cloud Bucket)"]
-        SupabaseBucket["Supabase Storage Service\n(Bucket: food-history-images, RLS Enabled,\nTemporary Signed URLs 1 Hour TTL)"]
+        SupabaseBucket["Supabase Storage Service\n(Bucket: food-history-images, Firebase JWT RLS,\nTemporary Signed URLs 1 Hour TTL)"]
     end
 
     %% Wiring

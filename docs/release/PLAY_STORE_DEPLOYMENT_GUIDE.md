@@ -22,9 +22,9 @@ Berikut adalah data teknis aktual hasil audit langsung pada kode sumber dan buil
 | **Compile SDK Level** | `36` (Android 16) | `build.gradle.kts` (`compileSdk = maxOf(flutter.compileSdkVersion, 36)`) |
 | **File Android App Bundle (AAB)** | `frontend/build/app/outputs/bundle/release/app-release.aab` | Ukuran: `91.1 MB` (`91,095,371 bytes`), SHA-256: `e00d17b1ed02...` |
 | **Firebase Project ID** | `nutriview-943cd` | `frontend/lib/firebase_options.dart`, `.firebaserc`, `firebase.json` |
-| **Supabase Project URL** | `https://rnfvudxqcwcwilcyicow.supabase.co` | `frontend/lib/core/config/supabase_config.dart` |
-| **Supabase Storage Bucket** | `food-history-images` (Privat, Signed URL TTL 1 Jam) | `frontend/lib/core/config/supabase_config.dart` |
-| **Upload Keystore Path** | `/home/ahmadbadawi/.keystores/oopsieeats-upload-keystore.jks` | `frontend/android/key.properties` (`alias: oopsieeats_upload`) |
+| **Supabase Project URL** | `https://<your-project-ref>.supabase.co` *(via `--dart-define` / `.env`)* | `frontend/lib/core/config/supabase_config.dart` |
+| **Supabase Storage Bucket** | `food-history-images` (Privat, Signed URL TTL 1 Jam, Firebase JWT RLS) | `frontend/lib/core/config/supabase_config.dart` |
+| **Upload Keystore Path** | `<local-keystore-dir>/oopsieeats-upload-keystore.jks` | `frontend/android/key.properties` (`alias: oopsieeats_upload`) |
 | **Upload Key SHA-1** | `7F:2A:D7:60:53:9A:BE:8D:4C:CE:C0:EA:32:66:BD:DE:A8:A5:7A:D8` | `keytool -list -v -keystore oopsieeats-upload-keystore.jks` |
 | **Upload Key SHA-256** | `B7:34:8D:DD:47:D5:33:C8:08:DD:15:1E:E2:39:56:9E:45:2B:1C:90:74:1D:BB:2A:06:8C:C7:9D:32:C6:BC:2C` | `keytool -list -v -keystore oopsieeats-upload-keystore.jks` |
 | **Support Email Pengembang** | `ahmadbadawi.biu.si@gmail.com` | `firebase.json` (`supportEmail`), `AboutScreen.dart` |

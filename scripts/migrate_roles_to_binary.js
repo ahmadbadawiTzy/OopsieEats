@@ -68,32 +68,48 @@ function request(url, options = {}) {
   });
 }
 
+async function fetchAllUsers() {
+  const allDocs = [];
+  let pageToken = null;
+  do {
+    const query = pageToken
+      ? `?pageSize=100&pageToken=${encodeURIComponent(pageToken)}`
+      : '?pageSize=100';
+    const res = await request(`${BASE_URL}${query}`);
+    if (res.statusCode !== 200 || !res.body) {
+      console.error('[Error] Failed to fetch users:', res.body || res.raw);
+      process.exit(1);
+    }
+    if (Array.isArray(res.body.documents)) {
+      allDocs.push(...res.body.documents);
+    }
+    pageToken = res.body.nextPageToken || null;
+  } while (pageToken);
+  return allDocs;
+}
+
 async function run() {
   console.log(`=======================================================`);
-  console.log(` NutriView Role Unification Migration: ONLY 2 ROLES   `);
+  console.log(` OopsieEats Role Unification Migration: ONLY 2 ROLES   `);
   console.log(` Target Project : ${PROJECT_ID}                       `);
   console.log(` Mode           : ${isDryRun ? 'DRY-RUN (Preview Only)' : 'APPLY (Live Updates)'} `);
   console.log(`=======================================================\n`);
 
-  // 1. Fetch all users
-  const listRes = await request(BASE_URL);
-  if (!listRes.body || !listRes.body.documents) {
-    console.error('[Error] Failed to fetch users:', listRes.body);
-    process.exit(1);
-  }
-
-  const users = listRes.body.documents;
+  // 1. Fetch all users across all pages (avoids 20-doc default Firestore REST limit)
+  const users = await fetchAllUsers();
   console.log(`[Info] Retrieved ${users.length} user records from Firestore.\n`);
 
-  // 2. Create timestamped backup of current users state
-  const backupDir = path.join(__dirname, 'backups');
-  if (!fs.existsSync(backupDir)) {
-    fs.mkdirSync(backupDir, { recursive: true });
+  // 2. Create timestamped backup ONLY when --apply is requested (never dump PII in --dry-run)
+  if (!isDryRun) {
+    const backupDir = path.join(__dirname, 'backups');
+    if (!fs.existsSync(backupDir)) {
+      fs.mkdirSync(backupDir, { recursive: true });
+    }
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupFile = path.join(backupDir, `users_backup_${timestamp}.json`);
+    fs.writeFileSync(backupFile, JSON.stringify(users, null, 2), 'utf8');
+    console.log(`[Backup] Original users backup saved to: ${backupFile}\n`);
   }
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupFile = path.join(backupDir, `users_backup_${timestamp}.json`);
-  fs.writeFileSync(backupFile, JSON.stringify(users, null, 2), 'utf8');
-  console.log(`[Backup] Original users backup saved to: ${backupFile}\n`);
 
   // 3. Evaluate each user
   const migrationPlan = [];
@@ -141,7 +157,7 @@ async function run() {
   console.log(`\nTotal accounts needing role unification: ${updateCount} of ${migrationPlan.length}\n`);
 
   if (isDryRun) {
-    console.log(`[Dry-Run Complete] No documents were modified.`);
+    console.log(`[Dry-Run Complete] No documents were modified and no PII backup was written.`);
     console.log(`To execute live migration, re-run with: node scripts/migrate_roles_to_binary.js --apply\n`);
     return;
   }
@@ -151,7 +167,7 @@ async function run() {
   for (const item of migrationPlan) {
     if (!item.needsUpdate) continue;
 
-    console.log(`- Updating ${item.email} (UID: ${item.uid}) to role 'admin'...`);
+    console.log(`- Updating ${item.email} (UID: ${item.uid}) to role '${item.targetRole}'...`);
     const patchUrl = `https://firestore.googleapis.com/v1/${item.docName}?updateMask.fieldPaths=role&updateMask.fieldPaths=updated_at`;
     const patchBody = {
       fields: {
@@ -172,10 +188,9 @@ async function run() {
     }
   }
 
-  // 5. Verification
+  // 5. Verification across all pages
   console.log('\n[Verifying Migration Result]...');
-  const verifyRes = await request(BASE_URL);
-  const verifyDocs = verifyRes.body.documents || [];
+  const verifyDocs = await fetchAllUsers();
   let allClean = true;
 
   for (const doc of verifyDocs) {

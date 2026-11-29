@@ -19,12 +19,6 @@ void main() {
 
   setUp(() {
     mockAuthRepo = MockAuthRepository();
-    when(() => mockAuthRepo.isBiometricAvailable())
-        .thenAnswer((_) async => false);
-    when(() => mockAuthRepo.getAvailableBiometrics())
-        .thenAnswer((_) async => []);
-    when(() => mockAuthRepo.isBiometricEnabled())
-        .thenAnswer((_) async => false);
     authProvider = AuthProvider(mockAuthRepo);
   });
 

@@ -105,6 +105,12 @@ class NutritionCalculator {
     required double carbs,
     required double fat,
   }) {
+    if (calories < 0 || protein < 0 || carbs < 0 || fat < 0) {
+      throw ArgumentError(
+        'Nilai kalori dan makronutrien tidak boleh negatif.',
+      );
+    }
+
     final totalMacros = protein + carbs + fat;
     if (totalMacros > 100.0) {
       throw ArgumentError(

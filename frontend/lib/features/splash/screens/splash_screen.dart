@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
@@ -98,6 +99,7 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _startSplashSequence() async {
+    if (!mounted) return;
     final disableAnimations =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
 
@@ -113,45 +115,50 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   Future<void> _verifyAuth() async {
+    if (!mounted) return;
+    final authProvider = context.read<AuthProvider>();
+    ProfileProvider? profileProvider;
     try {
-      final authProvider = context.read<AuthProvider>();
-      ProfileProvider? profileProvider;
-      try {
-        profileProvider = context.read<ProfileProvider>();
-      } catch (_) {}
-      ApiClient? apiClient;
-      try {
-        apiClient = context.read<ApiClient>();
-      } catch (_) {}
+      profileProvider = context.read<ProfileProvider>();
+    } catch (_) {}
+    ApiClient? apiClient;
+    try {
+      apiClient = context.read<ApiClient>();
+    } catch (_) {}
 
+    try {
       await authProvider.checkAuthStatus().timeout(widget.authTimeout);
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[SplashScreen] Auth check fallback: $e');
+      }
+    }
 
-      if (authProvider.isLoggedIn &&
-          !authProvider.isAdmin &&
-          profileProvider != null) {
-        try {
-          await profileProvider.loadProfile().timeout(
-            const Duration(seconds: 4),
-          );
-          if (profileProvider.user != null) {
-            authProvider.setCurrentUser(profileProvider.user!);
-          }
-        } catch (e) {
+    if (!mounted) return;
+
+    if (authProvider.isLoggedIn && profileProvider != null) {
+      try {
+        await profileProvider.loadProfile().timeout(
+          const Duration(seconds: 4),
+        );
+        if (mounted && profileProvider.user != null) {
+          authProvider.setCurrentUser(profileProvider.user!);
+        }
+      } catch (e) {
+        if (kDebugMode) {
           debugPrint('[SplashScreen] Profile load fallback: $e');
         }
-      } else if (!authProvider.isLoggedIn) {
-        if (apiClient != null) {
-          try {
-            _hasCompletedOnboarding = await apiClient.hasCompletedOnboarding();
-          } catch (_) {
-            _hasCompletedOnboarding = false;
-          }
-        } else {
-          _hasCompletedOnboarding = true;
-        }
       }
-    } catch (e) {
-      debugPrint('[SplashScreen] Auth check fallback: $e');
+    } else if (!authProvider.isLoggedIn) {
+      if (apiClient != null) {
+        try {
+          _hasCompletedOnboarding = await apiClient.hasCompletedOnboarding();
+        } catch (_) {
+          _hasCompletedOnboarding = false;
+        }
+      } else {
+        _hasCompletedOnboarding = true;
+      }
     }
   }
 
@@ -171,13 +178,8 @@ class _SplashScreenState extends State<SplashScreen>
 
     final String targetRoute;
 
-    if (authProvider.isBiometricLocked) {
-      // Session exists but protected by biometric lock
-      targetRoute = AppRoutes.login;
-    } else if (authProvider.isLoggedIn) {
-      if (authProvider.isAdmin) {
-        targetRoute = AppRoutes.adminDashboard;
-      } else if (!isProfileComplete) {
+    if (authProvider.isLoggedIn) {
+      if (!isProfileComplete) {
         // MANDATORY ONBOARDING: User must complete physical biodata before accessing app
         targetRoute = AppRoutes.completeProfile;
       } else {

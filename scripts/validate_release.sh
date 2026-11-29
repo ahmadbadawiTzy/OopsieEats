@@ -106,14 +106,43 @@ fi
 # STAGE 4: Release AAB Build
 # ------------------------------------------------------------------------------
 section "STAGE 4: Release Android App Bundle (.aab) Build"
+ENV_FILE="$ROOT_DIR/.env"
+DART_DEFINE_ARGS=()
+
+if [ -f "$ENV_FILE" ]; then
+  if grep -qE '^SUPABASE_URL=https://.+\.supabase\.co' "$ENV_FILE" && \
+     ! grep -qE '^SUPABASE_URL=.*your-project-ref' "$ENV_FILE" && \
+     grep -qE '^SUPABASE_ANON_KEY=.+' "$ENV_FILE" && \
+     ! grep -qE '^SUPABASE_ANON_KEY=.*your-supabase' "$ENV_FILE"; then
+    DART_DEFINE_ARGS+=("--dart-define-from-file=$ENV_FILE")
+    pass "Loaded production Supabase configuration from .env"
+  else
+    fail ".env exists but SUPABASE_URL or SUPABASE_ANON_KEY is missing or still placeholder"
+  fi
+elif [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_ANON_KEY:-}" ]; then
+  DART_DEFINE_ARGS+=("--dart-define=SUPABASE_URL=$SUPABASE_URL" "--dart-define=SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY")
+  if [ -n "${SUPABASE_BUCKET:-}" ]; then
+    DART_DEFINE_ARGS+=("--dart-define=SUPABASE_BUCKET=$SUPABASE_BUCKET")
+  fi
+  pass "Loaded production Supabase configuration from environment variables"
+else
+  if [ "$SKIP_BUILD" = true ]; then
+    echo "  [WARN] SUPABASE_URL/SUPABASE_ANON_KEY not set (skipped because --skip-build is active)"
+  else
+    fail "Missing Supabase env configuration (.env or SUPABASE_URL + SUPABASE_ANON_KEY). Refusing to build release AAB with photo storage disabled."
+  fi
+fi
+
 if [ "$SKIP_BUILD" = true ] && [ -f "$AAB_PATH" ]; then
   pass "Using existing release AAB artifact (--skip-build)"
-else
-  if (cd "$FRONTEND_DIR" && flutter build appbundle --release --obfuscate --split-debug-info=../symbols/android); then
-    pass "flutter build appbundle --release --obfuscate succeeded"
+elif [ "${#DART_DEFINE_ARGS[@]}" -gt 0 ]; then
+  if (cd "$FRONTEND_DIR" && flutter build appbundle --release --obfuscate --split-debug-info=../symbols/android "${DART_DEFINE_ARGS[@]}"); then
+    pass "flutter build appbundle --release --obfuscate succeeded with Supabase env configured"
   else
     fail "flutter build appbundle --release failed"
   fi
+else
+  fail "Skipped release AAB build due to missing Supabase configuration"
 fi
 
 # ------------------------------------------------------------------------------
@@ -176,6 +205,10 @@ fi
 # STAGE 7: Target SDK & Versioning Verification
 # ------------------------------------------------------------------------------
 section "STAGE 7: Target SDK (API 36) & Versioning Verification"
+PUBSPEC_VERSION_LINE=$(grep -E '^version:' "$FRONTEND_DIR/pubspec.yaml" | head -n 1 | awk '{print $2}')
+EXPECTED_VERSION_NAME="${PUBSPEC_VERSION_LINE%%+*}"
+EXPECTED_VERSION_CODE="${PUBSPEC_VERSION_LINE#*+}"
+
 if [ -n "$MERGED_MANIFEST" ]; then
   if grep 'android:targetSdkVersion="36"' "$MERGED_MANIFEST" > /dev/null; then
     pass "Merged release manifest targets Android 16 (API 36)"
@@ -183,16 +216,16 @@ if [ -n "$MERGED_MANIFEST" ]; then
     fail "Merged release manifest does not target API 36"
   fi
 
-  if grep 'android:minSdkVersion="24"' "$MERGED_MANIFEST" > /dev/null; then
-    pass "Merged release manifest minSdkVersion is 24"
+  if grep -E 'android:minSdkVersion="(23|24)"' "$MERGED_MANIFEST" > /dev/null; then
+    pass "Merged release manifest minSdkVersion is valid (>= 23)"
   else
     fail "Unexpected minSdkVersion in merged release manifest"
   fi
 
-  if grep 'android:versionCode="2002"' "$MERGED_MANIFEST" > /dev/null && grep 'android:versionName="1.0.0"' "$MERGED_MANIFEST" > /dev/null; then
-    pass "Merged release manifest version is 1.0.0 (versionCode 2002)"
+  if grep "android:versionCode=\"$EXPECTED_VERSION_CODE\"" "$MERGED_MANIFEST" > /dev/null && grep "android:versionName=\"$EXPECTED_VERSION_NAME\"" "$MERGED_MANIFEST" > /dev/null; then
+    pass "Merged release manifest version matches pubspec.yaml ($EXPECTED_VERSION_NAME+$EXPECTED_VERSION_CODE)"
   else
-    fail "Version mismatch in merged release manifest"
+    fail "Version mismatch in merged release manifest (expected $EXPECTED_VERSION_NAME+$EXPECTED_VERSION_CODE)"
   fi
 else
   fail "Merged release AndroidManifest.xml not found"
@@ -234,14 +267,21 @@ else
   fail "Potential secret key found in frontend/lib/"
 fi
 
+LEAKED_KEYS_IN_DOCS=$(grep -rnE "sb_secret_|sb_publishable_[A-Za-z0-9_-]{15,}" "$ROOT_DIR/docs/" || true)
+if [ -z "$LEAKED_KEYS_IN_DOCS" ]; then
+  pass "Zero live Supabase keys found in docs/"
+else
+  fail "Live Supabase key leaked in docs/: $LEAKED_KEYS_IN_DOCS"
+fi
+
 # ------------------------------------------------------------------------------
 # STAGE 10: Merged Manifest Permission & Network Security Audit
 # ------------------------------------------------------------------------------
 section "STAGE 10: Merged Manifest Permission & Network Security Audit"
 if [ -n "$MERGED_MANIFEST" ]; then
-  FORBIDDEN_PERMS=$(grep -E "READ_PHONE_STATE|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|RECORD_AUDIO|READ_CONTACTS" "$MERGED_MANIFEST" || true)
+  FORBIDDEN_PERMS=$(grep -E "USE_BIOMETRIC|USE_FINGERPRINT|READ_PHONE_STATE|WRITE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|RECORD_AUDIO|READ_CONTACTS" "$MERGED_MANIFEST" || true)
   if [ -z "$FORBIDDEN_PERMS" ]; then
-    pass "Zero unnecessary or legacy implied permissions (READ_PHONE_STATE / EXTERNAL_STORAGE) in merged manifest"
+    pass "Zero unnecessary, biometric, or legacy implied permissions (USE_BIOMETRIC / READ_PHONE_STATE / EXTERNAL_STORAGE) in merged manifest"
   else
     fail "Forbidden permissions present in merged manifest: $FORBIDDEN_PERMS"
   fi

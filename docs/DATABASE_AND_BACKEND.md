@@ -70,7 +70,7 @@ Menyimpan identitas akun, peran sistem, status aktivasi, status kelengkapan biod
   "is_active": true,
   "is_profile_complete": true,
   "avatar_preset": "chef_pro",
-  "photo_url": "https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/sign/food-history-images/...?token=...",
+  "photo_url": "https://<your-project-ref>.supabase.co/storage/v1/object/sign/food-history-images/...?token=...",
   "photo_path": "ABcdEFGhij1234567890/profile/profile_1731456000000.jpg",
   "created_at": "2026-10-24T10:00:00.000Z",
   "updated_at": "2026-11-13T12:30:00.000Z",
@@ -330,3 +330,34 @@ Untuk mendukung kueri pengurutan dan pemfilteran gabungan tanpa menimbulkan gala
    ```
 2. **Katalog Pangan Offline Fallback (`seed_foods.json`)**:
    Apabila perangkat berada di luar jangkauan sinyal internet dan cache lokal Firestore belum terisi, `FoodRepository` secara transparan memuat data dari berkas aset terbundel `frontend/assets/data/seed_foods.json`. Fitur pencarian pangan dan kalkulasi gizi porsi tetap berfungsi normal tanpa hambatan.
+
+## 6. Kontrak Data Mobile ↔ Web CMS (Contract Matrix)
+
+Tujuan: satu tabel acuan field mana yang ditulis/dibaca sisi mana, agar kompatibilitas
+legacy terjaga tanpa melemahkan validasi. Diverifikasi lewat `firestore.rules` (emulator
+**23/23 PASS**) dan kontrak unit web-cms (**53/53 PASS — termasuk 19 test kontrak baru;
+semua berbasis MOCK Firebase/Supabase, bukan runtime produksi**).
+
+| Koleksi / Field | Ditulis oleh | Dibaca oleh | Status di `firestore.rules` | Catatan kontrak |
+|---|---|---|---|---|
+| `users.role` (`user`/`super_admin`/`admin`/`content_editor`) | CMS (admin) + migrasi RBAC | Mobile & CMS | divalidasi enum; user biasa tak boleh ubah role sendiri (case 4) | Migrasi: `scripts/migrate_rbac_roles_and_status.js` (belum `--apply`) |
+| `users.status` (`pending_profile`/`active`/`suspended`/`deleted`) | CMS + migrasi RBAC | CMS (gate login staf) | wajib saat tulis oleh CMS; user biasa tak boleh tulis | Legacy `is_active`/`is_profile_complete` **tetap ditulis (dual-write)** |
+| `users.is_active`, `users.is_profile_complete` | Mobile (profil) + migrasi | Mobile (gate fitur) | divalidasi boolean | Field legacy yang dipertahankan |
+| `users.deactivation_reason` | CMS saat suspend | CMS saat menampilkan pesan blokir | **diizinkan legacy** (string, tanpa dipaksa wajib) | Tidak dibaca mobile (0 referensi di `frontend/lib`) |
+| `users.permissions[]` | CMS (super admin) | CMS | hanya super admin boleh ubah (case 11) | — |
+| `users/{uid}/meals[].items[]` | Mobile | Mobile & CMS read | **item 0 wajib cocok skema kanonik `isValidMealItem`**, semua slot 0–29 dipaksa `is map`, ukuran 1–30, tolak 0/31 (case 21–23) | Terbatas 1000 evaluasi ekspresi/rules-engine → lihat catatan di `firestore.rules` |
+| `users/{uid}/meals.totals`, `consumed_date`, `meal_type` | Mobile | Mobile & CMS | divalidasi rentang/tipe | — |
+| `foods.*` termasuk legacy `name_en`, `serving_size_g` | Seed/ CMS lama | Mobile | **diizinkan legacy** (tipe & rentang tetap divalidasi) | Tidak ada kode baru yang menulisnya; ditoleransi agar dokumen lama tetap terbaca (bukan jalan untuk mem-bypass validasi) |
+| `cms_articles.*` termasuk legacy `reading_time_minutes` | CMS | CMS | **diizinkan legacy** (int ≥ 0) | — |
+| `cms_audit_logs.*` (`created_at` campuran string legacy & Timestamp) | CMS | CMS (dashboard) | immutable: admin & super admin ditolak update/delete (case 13) | **Kontrak diperbaiki**: normalisasi tipe & pengurutan descending di klien tanpa `orderBy` Firestore |
+| `cms_categories.article_count`, `created_at` | CMS | CMS | divalidasi CMS-side | **Kontrak diperbaiki**: nilai legacy dipertahankan saat edit (termasuk `article_count: 0`), `created_at` tidak dioverwrite |
+| `cms_media` (`storage_path`, `signed_url`) | CMS (upload Supabase Storage) | CMS | **read hanya staf CMS** (`isCmsStaff()`, case 20 emulator) | **Kontrak diperbaiki**: cleanup objek Storage best-effort bila penulisan Firestore gagal |
+
+### 6.1 Perbaikan kontrak yang diuji (`web-cms/src/__tests__/cms_contract.test.ts`, 19 test)
+1. **`cms_audit_logs.created_at` mixed-type**: string ISO legacy, string ber-offset zona, Firestore `Timestamp` (`toDate()` & `{seconds,nanoseconds}`), `Date`, epoch ms, nilai kosong/tak dikenal — semua dinormalkan tanpa melempar error; string tak terparse dipertahankan agar jejak audit tidak hilang.
+2. **Pengurutan descending di klien**: campuran string legacy & Timestamp baru terurut benar (termasuk potongan dashboard 5 terbaru), nilai invalid ditaruh di akhir, array input tidak dimutasi.
+3. **`cms_categories`**: `article_count` & `created_at` legacy dipertahankan saat edit, `created_at` dokumen baru = sekarang, `article_count` negatif/NaN dibuang, string numerik dikoersi.
+4. **Cleanup Storage**: objek yang terunggah dihapus bila tulis Firestore gagal; tanpa path = tanpa panggilan; kegagalan cleanup ditelan tanpa menutupi error asli.
+
+> Semua test di atas dijalankan dengan mock adapter (vitest) — bukan bukti terhadap
+> produksi. Bukti runtime hanya berasal dari emulator rules (23/23) dan suite RLS lokal.

@@ -13,31 +13,40 @@ class MealHistoryProvider extends ChangeNotifier {
 
   MealHistoryProvider(this._repository);
 
+  int _loadRequestId = 0;
+
   List<MealRecord> get meals => _meals;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   DateTime? get filterDate => _filterDate;
 
   Future<void> loadMeals({DateTime? date}) async {
+    final requestId = ++_loadRequestId;
     _filterDate = date;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _meals = await _repository.getMeals(
+      final fetched = await _repository.getMeals(
         dateFrom: date,
         dateTo: date,
         page: 1,
         pageSize: 50,
       );
+      if (requestId != _loadRequestId) return;
+      _meals = fetched;
     } on ApiException catch (e) {
+      if (requestId != _loadRequestId) return;
       _errorMessage = e.friendlyMessage;
     } catch (_) {
+      if (requestId != _loadRequestId) return;
       _errorMessage = 'Gagal memuat riwayat makan.';
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (requestId == _loadRequestId) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -46,6 +55,7 @@ class MealHistoryProvider extends ChangeNotifier {
   }
 
   void clear() {
+    _loadRequestId++;
     _meals = [];
     _isLoading = false;
     _errorMessage = null;

@@ -22,7 +22,10 @@ class SupabaseConfig {
   );
 
   /// Dedicated private storage bucket for food detection inspection photos
-  static const String bucket = 'food-history-images';
+  static const String bucket = String.fromEnvironment(
+    'SUPABASE_BUCKET',
+    defaultValue: 'food-history-images',
+  );
 
   /// Dedicated storage bucket for user profile photos
   static const String profileBucket = String.fromEnvironment(

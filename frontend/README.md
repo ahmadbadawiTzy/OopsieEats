@@ -42,11 +42,10 @@ lib/
 │   ├── api_client.dart         # Penyimpanan sesi lokal (FlutterSecureStorage)
 │   ├── models/                 # DTO Model (User, Profile, Food, Meal, Article, Dashboard)
 │   ├── repositories/           # Repositori (Auth, Profile, Food, Meal, Dashboard, Article)
-│   └── services/               # Layanan (BiometricService, SupabaseStorageService)
+│   └── services/               # Layanan (SupabaseStorageService)
 ├── features/               # Modul fungsional
-│   ├── admin/                  # Dashboard CMS manajemen katalog, artikel, audit, & user
 │   ├── article/                # Tampilan daftar dan detail artikel edukasi gizi
-│   ├── auth/                   # Layar Login, Registrasi, Modal Biometrik & Reset Sandi
+│   ├── auth/                   # Layar Login, Registrasi & Reset Sandi (Conventional Auth)
 │   ├── dashboard/              # Layar dashboard utama, bento grid makro, hero kalori
 │   ├── meals/                  # Layar riwayat makan dan rincian detail makanan
 │   ├── onboarding/             # Layar onboarding interaktif 3 slide

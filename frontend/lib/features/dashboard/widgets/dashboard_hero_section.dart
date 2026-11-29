@@ -109,33 +109,6 @@ class _DashboardHeroSectionState extends State<DashboardHeroSection> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: NeoTokens.hud,
-                        borderRadius: BorderRadius.circular(
-                          NeoTokens.radiusSmall,
-                        ),
-                        border: Border.all(
-                          color: NeoTokens.ink,
-                          width: NeoTokens.borderWidthThin,
-                        ),
-                      ),
-                      child: const Text(
-                        'CATATAN GIZI HARIAN',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 9,
-                          fontWeight: FontWeight.w900,
-                          color: NeoTokens.paper,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
                     Text(
                       'Halo, $cleanName',
                       style: const TextStyle(

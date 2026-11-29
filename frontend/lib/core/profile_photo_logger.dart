@@ -21,6 +21,15 @@ class ProfilePhotoLogger {
     );
   }
 
+  static String maskPath(String? path) {
+    if (path == null || path.isEmpty) return '-';
+    final slashIdx = path.indexOf('/');
+    if (slashIdx <= 0) return path;
+    final prefix = path.substring(0, slashIdx);
+    final rest = path.substring(slashIdx);
+    return '${maskUid(prefix)}$rest';
+  }
+
   static void log({
     required String stage,
     required String status,
@@ -30,9 +39,10 @@ class ProfilePhotoLogger {
     int? durationMs,
     Object? error,
   }) {
+    if (!kDebugMode) return;
     final uidStr = maskUid(uid);
     final bucketStr = bucket ?? '-';
-    final pathStr = path ?? '-';
+    final pathStr = maskPath(path);
     final durStr = durationMs != null ? '${durationMs}ms' : '-';
     final errStr = sanitizeError(error);
 
