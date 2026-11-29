@@ -66,7 +66,7 @@ async function seed(docPath, data) {
 
 async function commitAccountChange(token, actor, target, patch, log) {
   const root = `projects/${PROJECT_ID}/databases/(default)/documents`;
-  const id = `log-${crypto.randomUUID()}`;
+  const id = `log-${Date.now()}-${crypto.randomUUID()}`;
   const data = { ...patch, updated_by: actor.uid, updated_at: now, last_admin_audit_id: id };
   const audit = {
     id, user_id: target, entity_id: target, entity_type: 'user',
@@ -79,6 +79,22 @@ async function commitAccountChange(token, actor, target, patch, log) {
   ];
   const response = await fetch(`${BASE_URL}:commit`, {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ writes }),
+  });
+  return { status: response.status, text: await response.text() };
+}
+
+async function createAuditLog(token, id, audit) {
+  const root = `projects/${PROJECT_ID}/databases/(default)/documents`;
+  const writes = [
+    {
+      update: { name: `${root}/cms_audit_logs/${id}`, ...toFsDoc({ id, ...audit }) },
+      updateTransforms: [{ fieldPath: 'created_at', setToServerValue: 'REQUEST_TIME' }],
+    },
+  ];
+  const response = await fetch(`${BASE_URL}:commit`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ writes }),
   });
   return { status: response.status, text: await response.text() };
@@ -112,6 +128,14 @@ async function runTests() {
     uid: 'user-2', email: 'u2@gmail.com', full_name: 'User Dua',
     role: 'user', status: 'active', is_active: true, created_at: now, updated_at: now,
   });
+  await seed('users/user-pending', {
+    uid: 'user-pending', email: 'pending@gmail.com', full_name: 'User Pending',
+    role: 'user', status: 'pending_profile', is_active: true, is_profile_complete: false, created_at: now, updated_at: now,
+  });
+  await seed('users/user-no-uid', {
+    email: 'nouid@gmail.com', full_name: 'Legacy No UID',
+    role: 'user', status: 'active', is_active: true, created_at: now, updated_at: now,
+  });
   await seed('users/user-susp', {
     uid: 'user-susp', email: 'susp@gmail.com', full_name: 'User Suspended',
     role: 'user', status: 'suspended', is_active: false, created_at: now, updated_at: now,
@@ -130,14 +154,19 @@ async function runTests() {
     id: 9001, name: 'Tempe', name_en: 'Tempeh', serving_size_g: 100,
     deactivation_reason: 'legacy import', is_active: true,
   });
-  await seed('cms_articles/art-pub', { title: 'Published', status: 'published', updated_at: now });
-  await seed('cms_articles/art-draft', { title: 'Draft', status: 'draft', updated_at: now });
-  await seed('cms_articles/art-arch', { title: 'Archived', status: 'archived', updated_at: now });
+  await seed('cms_articles/art-pub', { title: 'Published', status: 'published', author_id: 'super-1', updated_at: now });
+  await seed('cms_articles/art-draft', { title: 'Draft', status: 'draft', author_id: 'editor-1', updated_at: now });
+  await seed('cms_articles/art-super-draft', { title: 'Super Draft', status: 'draft', author_id: 'super-1', updated_at: now });
+  await seed('cms_articles/art-arch', { title: 'Archived', status: 'archived', author_id: 'super-1', updated_at: now });
   await seed('cms_articles/art-legacy', {
     title: 'Legacy Artikel', status: 'draft', reading_time_minutes: 5, updated_at: now,
   });
   await seed('cms_media/m-ed', {
     id: 'm-ed', file_name: 'foto.webp', storage_path: 'cms-media/editor-1/foto.webp',
+    mime_type: 'image/webp', size_bytes: 1024, uploaded_by: 'editor-1', created_at: now,
+  });
+  await seed('cms_media/m-ed-2', {
+    id: 'm-ed-2', file_name: 'moderasi.webp', storage_path: 'cms-media/editor-1/moderasi.webp',
     mime_type: 'image/webp', size_bytes: 1024, uploaded_by: 'editor-1', created_at: now,
   });
   await seed('cms_media/m-admin', {
@@ -154,6 +183,7 @@ async function runTests() {
   const tEditor = makeEmulatorJwt('editor-1', 'editor@oopsieeats.com');
   const tEditorPub = makeEmulatorJwt('editor-pub', 'pub@oopsieeats.com');
   const tUser1 = makeEmulatorJwt('user-1', 'u1@gmail.com');
+  const tUserNoUid = makeEmulatorJwt('user-no-uid', 'nouid@gmail.com');
   const tSusp = makeEmulatorJwt('user-susp', 'susp@gmail.com');
 
   const mealItem = (id) => ({
@@ -162,15 +192,29 @@ async function runTests() {
   });
 
   const cases = [
-    ['Read-only operational staff, strict status and revocation', async () => {
+    ['Operational staff food create/update allowed, delete denied, strict status/revocation & self password audit', async () => {
       const token = makeEmulatorJwt('ops', 'ops@example.test');
       const doc = { role: 'staff', status: 'active', is_active: true };
       await seed('users/ops', doc);
       assert.equal((await fsReq('GET', 'foods/102', { token })).status, 200);
-      for (const path of ['users/user-1', 'cms_media/m-admin', 'cms_articles/art-draft', 'cms_config/global', 'cms_audit_logs/log-1']) {
+      for (const path of ['users/user-1', 'cms_media/m-admin', 'cms_articles/art-draft', 'cms_audit_logs/log-1']) {
         assert.equal((await fsReq('GET', path, { token })).status, 403, path);
       }
-      assert.equal((await fsReq('PATCH', 'foods/test', { token, body: { name: 'Test', is_active: true } })).status, 403);
+      // Staff boleh create/update food valid (untuk Food Staff workflow), tapi DILARANG delete food
+      assert.equal((await fsReq('PATCH', 'foods/test-staff', { token, body: { name: 'Tahu Kukus', is_active: true, calories_kcal_per_100g: 76, protein_g_per_100g: 8, carbs_g_per_100g: 2, fat_g_per_100g: 4 } })).status, 200);
+      assert.equal((await fsReq('DELETE', 'foods/test-staff', { token })).status, 403);
+      // Staff boleh mencatat ACCOUNT_PASSWORD_CHANGE untuk diri sendiri & FOOD_UPSERT
+      const pwdLog = await createAuditLog(token, `log-${Date.now()}-staffpwd1`, {
+        action: 'ACCOUNT_PASSWORD_CHANGE', entity_type: 'user', entity_id: 'ops',
+        performed_by: 'ops', actor_role: 'staff', user_id: 'ops', user_email: 'ops@example.test', details: 'Self password change',
+      });
+      assert.equal(pwdLog.status, 200, pwdLog.text);
+      // Staff dilarang memalsukan log config
+      const badLog = await createAuditLog(token, `log-${Date.now()}-staffbad1`, {
+        action: 'SYSTEM_CONFIG_UPDATE', entity_type: 'config', entity_id: 'global',
+        performed_by: 'ops', actor_role: 'staff', user_id: 'ops', details: 'Fake config',
+      });
+      assert.equal(badLog.status, 403, badLog.text);
       for (const invalid of [{ role: 'unknown' }, { status: 'pending_profile' }, { is_active: false }]) {
         await seed('users/ops', { ...doc, ...invalid });
         assert.equal((await fsReq('GET', 'foods/102', { token })).status, 403);
@@ -220,8 +264,8 @@ async function runTests() {
       assert.equal((await fsReq('PATCH', 'cms_articles/art-pub', { token: tEditor, body: { title: 'Pub', status: 'draft', updated_at: now } })).status, 403);
     }],
     ['9. Content Editor dengan articles:publish boleh publish draft (200), dilarang unarchive artikel archived (403)', async () => {
-      assert.equal((await fsReq('PATCH', 'cms_articles/art-draft', { token: tEditorPub, body: { title: 'Draft->Pub', status: 'published', updated_at: now } })).status, 200);
-      assert.equal((await fsReq('PATCH', 'cms_articles/art-arch', { token: tEditorPub, body: { title: 'Arch->Pub', status: 'published', updated_at: now } })).status, 403);
+      assert.equal((await fsReq('PATCH', 'cms_articles/art-draft', { token: tEditorPub, body: { title: 'Draft->Pub', status: 'published', author_id: 'editor-1', updated_at: now } })).status, 200);
+      assert.equal((await fsReq('PATCH', 'cms_articles/art-arch', { token: tEditorPub, body: { title: 'Arch->Pub', status: 'published', author_id: 'super-1', updated_at: now } })).status, 403);
     }],
     ['10. Admin dilarang mengubah atau menghapus Super Admin (403), tapi boleh suspend user biasa (200)', async () => {
       const rSuper = await fsReq('PATCH', 'users/super-1', {
@@ -453,9 +497,131 @@ async function runTests() {
 
       const badArt = await fsReq('PATCH', 'cms_articles/art-pub', {
         token: tAdmin,
-        body: { title: 'Published', status: 'published', reading_time_minutes: -1, updated_at: now },
+        body: { title: 'Published', status: 'published', author_id: 'super-1', reading_time_minutes: -1, updated_at: now },
       });
       assert.equal(badArt.status, 403, badArt.text);
+    }],
+    ['27. Users uid/id update bypass & non-HTTPS photo_url ditolak (403)', async () => {
+      const spoofUid = await fsReq('PATCH', 'users/user-no-uid', {
+        token: tUserNoUid,
+        body: {
+          uid: 'super-1', email: 'nouid@gmail.com', full_name: 'Legacy No UID',
+          role: 'user', status: 'active', is_active: true, created_at: now, updated_at: now,
+        },
+      });
+      assert.equal(spoofUid.status, 403, spoofUid.text);
+
+      const badIdType = await fsReq('PATCH', 'users/user-no-uid', {
+        token: tUserNoUid,
+        body: {
+          id: 'bukan-integer-bloat', email: 'nouid@gmail.com', full_name: 'Legacy No UID',
+          role: 'user', status: 'active', is_active: true, created_at: now, updated_at: now,
+        },
+      });
+      assert.equal(badIdType.status, 403, badIdType.text);
+
+      const badPhoto = await fsReq('PATCH', 'users/user-1', {
+        token: tUser1,
+        body: {
+          uid: 'user-1', email: 'u1@gmail.com', full_name: 'User Satu',
+          photo_url: 'javascript:alert(1)',
+          role: 'user', status: 'active', is_active: true, created_at: now, updated_at: now,
+        },
+      });
+      assert.equal(badPhoto.status, 403, badPhoto.text);
+    }],
+    ['28. Audit log blinding (ID zzzz...), payload bloat new_role & cross-role action forgery ditolak (403)', async () => {
+      const blinding = await createAuditLog(tEditor, 'zzzz-blinding-9999999999', {
+        action: 'ARTICLE_UPSERT', entity_type: 'article', entity_id: 'art-1',
+        performed_by: 'editor-1', actor_role: 'content_editor', user_id: 'editor-1', details: 'Blinding',
+      });
+      assert.equal(blinding.status, 403, blinding.text);
+
+      const bloat = await createAuditLog(tEditor, `log-${Date.now()}-bloat01`, {
+        action: 'ARTICLE_UPSERT', entity_type: 'article', entity_id: 'art-1',
+        performed_by: 'editor-1', actor_role: 'content_editor', user_id: 'editor-1', details: 'Bloat',
+        new_role: 'x'.repeat(500),
+      });
+      assert.equal(bloat.status, 403, bloat.text);
+
+      const forgedConfig = await createAuditLog(tEditor, `log-${Date.now()}-forge01`, {
+        action: 'SYSTEM_CONFIG_UPDATE', entity_type: 'config', entity_id: 'global',
+        performed_by: 'editor-1', actor_role: 'content_editor', user_id: 'super-1', details: 'Fake config change',
+      });
+      assert.equal(forgedConfig.status, 403, forgedConfig.text);
+    }],
+    ['29. cms_articles integrity: non-string content_markdown, non-HTTPS cover_image_url & cross-author overwrite ditolak (403)', async () => {
+      const badContent = await fsReq('PATCH', 'cms_articles/art-bad-type', {
+        token: tAdmin,
+        body: { title: 'Bad Type', status: 'draft', content_markdown: 99999, author_id: 'admin-1', updated_at: now },
+      });
+      assert.equal(badContent.status, 403, badContent.text);
+
+      const badCover = await fsReq('PATCH', 'cms_articles/art-bad-url', {
+        token: tAdmin,
+        body: { title: 'Bad URL', status: 'draft', cover_image_url: 'javascript:alert(1)', author_id: 'admin-1', updated_at: now },
+      });
+      assert.equal(badCover.status, 403, badCover.text);
+
+      const spoofAuthor = await fsReq('PATCH', 'cms_articles/art-spoof', {
+        token: tEditor,
+        body: { title: 'Spoofed', status: 'draft', author_id: 'super-1', content_markdown: 'Halo', updated_at: now },
+      });
+      assert.equal(spoofAuthor.status, 403, spoofAuthor.text);
+
+      const overwriteOtherDraft = await fsReq('PATCH', 'cms_articles/art-super-draft', {
+        token: tEditor,
+        body: { title: 'Hijacked', status: 'draft', author_id: 'super-1', content_markdown: 'Hijack', updated_at: now },
+      });
+      assert.equal(overwriteOtherDraft.status, 403, overwriteOtherDraft.text);
+
+      const overwriteOtherPublished = await fsReq('PATCH', 'cms_articles/art-pub', {
+        token: tEditorPub,
+        body: { title: 'Hijacked Pub', status: 'published', author_id: 'super-1', content_markdown: 'Hijack', updated_at: now },
+      });
+      assert.equal(overwriteOtherPublished.status, 403, overwriteOtherPublished.text);
+
+      const goodHttpsCover = await fsReq('PATCH', 'cms_articles/art-good-url', {
+        token: tEditor,
+        body: {
+          title: 'Artikel Valid', status: 'draft', author_id: 'editor-1',
+          content_markdown: 'Konten edukasi valid', cover_image_url: 'https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/public/cms-public-media/a.webp',
+          updated_at: now,
+        },
+      });
+      assert.equal(goodHttpsCover.status, 200, goodHttpsCover.text);
+    }],
+    ['30. Super Admin boleh moderasi delete cms_media milik staf lain (200), signed_url tetap ditolak (403)', async () => {
+      assert.equal((await fsReq('DELETE', 'cms_media/m-ed-2', { token: tSuper })).status, 200);
+      const badSigned = await fsReq('PATCH', 'cms_media/m-bad-signed', {
+        token: tEditor,
+        body: {
+          id: 'm-bad-signed', file_name: 'x.webp', storage_path: 'cms-media/editor-1/x.webp',
+          mime_type: 'image/webp', size_bytes: 1024, uploaded_by: 'editor-1',
+          signed_url: 'https://evil.token', created_at: now,
+        },
+      });
+      assert.equal(badSigned.status, 403, badSigned.text);
+    }],
+    ['31. STAFF_ROLE_UPDATE mengizinkan promosi akun pending_profile -> active staff (200), tolak status suspended (403)', async () => {
+      const actor = { uid: 'super-1', role: 'super_admin' };
+      const okPromote = await commitAccountChange(
+        tSuper,
+        actor,
+        'user-pending',
+        { role: 'staff', status: 'active', permissions: [], is_profile_complete: true },
+        { action: 'STAFF_ROLE_UPDATE', new_role: 'staff', new_permissions: [] },
+      );
+      assert.equal(okPromote.status, 200, okPromote.text);
+
+      const badPromote = await commitAccountChange(
+        tSuper,
+        actor,
+        'user-pending',
+        { role: 'admin', status: 'suspended', permissions: [], is_profile_complete: true },
+        { action: 'STAFF_ROLE_UPDATE', new_role: 'admin', new_permissions: [] },
+      );
+      assert.equal(badPromote.status, 403, badPromote.text);
     }],
   ];
 

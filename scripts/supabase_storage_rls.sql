@@ -1,15 +1,18 @@
 -- ==============================================================================
--- OopsieEats — Supabase Storage RLS Policy (Firebase Third-Party Auth + Spark Tier)
+-- OopsieEats CMS 2.0 — Hardened Supabase Storage RLS Policy
+-- (Firebase Third-Party Auth + Spark Tier + Public CMS Cover Bucket)
 -- ==============================================================================
--- Jalankan skrip ini di Supabase Dashboard -> SQL Editor setelah mengaktifkan:
---   Authentication -> Sign In / Providers -> Third-Party Auth -> Firebase
---   dengan Firebase Project ID: nutriview-943cd
+-- PRASYARAT SEBELUM APPLY DI PRODUKSI:
+--   1. Aktifkan Authentication -> Sign In / Providers -> Third-Party Auth -> Firebase
+--      dengan Firebase Project ID: nutriview-943cd.
+--   2. Isi tabel `public.cms_staff` dengan UID staf aktif (content_editor/admin/super_admin).
+--   3. Jangan hapus policy lama sebelum langkah (1) aktif agar upload mobile tidak terputus.
 --
 -- Selaras 100% dengan harness lokal:
 --   scripts/local-supabase/migrations/20261128120000_oopsieeats_storage_rls.sql
 -- ==============================================================================
 
--- 1. Pastikan bucket privat `food-history-images` terkonfigurasi ketat
+-- 1a. Bucket privat `food-history-images` (foto scan makanan, profil user, media internal CMS)
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES (
   'food-history-images',
@@ -23,22 +26,32 @@ ON CONFLICT (id) DO UPDATE SET
   file_size_limit = 5242880,
   allowed_mime_types = ARRAY['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
--- 2. Tabel allowlist staf CMS (membatasi baca lintas-staf pada `cms-media/*` hanya untuk staf)
+-- 1b. Bucket publik `cms-public-media` (khusus cover artikel edukasi yang dimuat Image.network() mobile)
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'cms-public-media',
+  'cms-public-media',
+  true,
+  5242880,
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = true,
+  file_size_limit = 5242880,
+  allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp'];
+
+-- 2. Tabel allowlist staf CMS (dikelola via Admin SDK / SQL saat promosi/suspensi)
 CREATE TABLE IF NOT EXISTS public.cms_staff (
   uid        text PRIMARY KEY,
   role       text NOT NULL CHECK (role IN ('content_editor', 'admin', 'super_admin')),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.cms_staff ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS cms_staff_read_own ON public.cms_staff;
-CREATE POLICY cms_staff_read_own ON public.cms_staff
-  FOR SELECT TO anon, authenticated
-  USING ((auth.jwt() ->> 'sub') = uid);
 
 -- 3. Aktifkan Row Level Security pada storage.objects
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 
--- 4. Helper functions terpusat untuk verifikasi Firebase JWT & kepemilikan folder
+-- 4. Helper functions terpusat untuk verifikasi Firebase JWT, batas sesi 8 jam, dan peran staf
 CREATE OR REPLACE FUNCTION public.oopsieeats_firebase_sub()
 RETURNS text
 LANGUAGE sql
@@ -55,7 +68,41 @@ AS $$
   END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.oopsieeats_is_firebase_owner(object_name text)
+DROP POLICY IF EXISTS cms_staff_read_own ON public.cms_staff;
+CREATE POLICY cms_staff_read_own ON public.cms_staff
+  FOR SELECT TO anon, authenticated
+  USING (public.oopsieeats_firebase_sub() = uid);
+
+-- Verifikasi staf CMS: token valid + email terverifikasi + sesi <= 8 jam + terdaftar di public.cms_staff
+CREATE OR REPLACE FUNCTION public.oopsieeats_is_verified_cms_staff()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT public.oopsieeats_firebase_sub() IS NOT NULL
+    AND COALESCE((auth.jwt() ->> 'email_verified')::boolean, false) = true
+    AND COALESCE((auth.jwt() ->> 'auth_time')::bigint, 0) >= (extract(epoch from now())::bigint - 28800)
+    AND public.oopsieeats_firebase_sub() IN (SELECT uid FROM public.cms_staff);
+$$;
+
+CREATE OR REPLACE FUNCTION public.oopsieeats_is_super_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT public.oopsieeats_is_verified_cms_staff()
+    AND EXISTS (
+      SELECT 1 FROM public.cms_staff
+      WHERE uid = public.oopsieeats_firebase_sub() AND role = 'super_admin'
+    );
+$$;
+
+-- Kepemilikan folder konsumen mobile (`{uid}/...`, tidak boleh `cms-media/` atau traversal `..`)
+CREATE OR REPLACE FUNCTION public.oopsieeats_is_mobile_owner(object_name text)
 RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -64,13 +111,24 @@ SET search_path = ''
 AS $$
   SELECT public.oopsieeats_firebase_sub() IS NOT NULL
     AND object_name NOT LIKE '%..%'
-    AND (
-      (storage.foldername(object_name))[1] = public.oopsieeats_firebase_sub()
-      OR (
-        (storage.foldername(object_name))[1] = 'cms-media'
-        AND (storage.foldername(object_name))[2] = public.oopsieeats_firebase_sub()
-      )
-    );
+    AND (storage.foldername(object_name))[1] <> 'cms-media'
+    AND (storage.foldername(object_name))[1] <> 'cms-public-media'
+    AND (storage.foldername(object_name))[1] = public.oopsieeats_firebase_sub();
+$$;
+
+-- Kepemilikan folder media CMS (`cms-media/{staff_uid}/...` atau `cms-public-media/{staff_uid}/...`)
+-- Memblokir konsumen biasa (`role: user`) menulis ke namespace CMS.
+CREATE OR REPLACE FUNCTION public.oopsieeats_is_cms_staff_owner(object_name text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT public.oopsieeats_is_verified_cms_staff()
+    AND object_name NOT LIKE '%..%'
+    AND (storage.foldername(object_name))[1] IN ('cms-media', 'cms-public-media')
+    AND (storage.foldername(object_name))[2] = public.oopsieeats_firebase_sub();
 $$;
 
 CREATE OR REPLACE FUNCTION public.oopsieeats_is_cms_staff_reader(object_name text)
@@ -80,10 +138,9 @@ STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT public.oopsieeats_firebase_sub() IS NOT NULL
+  SELECT public.oopsieeats_is_verified_cms_staff()
     AND object_name NOT LIKE '%..%'
-    AND (storage.foldername(object_name))[1] = 'cms-media'
-    AND public.oopsieeats_firebase_sub() IN (SELECT uid FROM public.cms_staff);
+    AND (storage.foldername(object_name))[1] IN ('cms-media', 'cms-public-media');
 $$;
 
 -- 5. Hapus seluruh policy lama/transisi secara idempoten (termasuk 4 NutriView Client * permisif)
@@ -102,59 +159,112 @@ DROP POLICY IF EXISTS "Users can upload their own media" ON storage.objects;
 DROP POLICY IF EXISTS "Users can update their own media" ON storage.objects;
 DROP POLICY IF EXISTS "Users can delete their own media" ON storage.objects;
 
--- 6. SELECT: Pemilik folder (`{uid}/...` atau `cms-media/{uid}/...`) ATAU staf CMS pada `cms-media/*`
+DROP POLICY IF EXISTS "CMS public cover images readable" ON storage.objects;
+DROP POLICY IF EXISTS "CMS public cover images staff upload" ON storage.objects;
+DROP POLICY IF EXISTS "CMS public cover images staff update" ON storage.objects;
+DROP POLICY IF EXISTS "CMS public cover images staff delete" ON storage.objects;
+
+-- 6. Bucket privat `food-history-images`
 CREATE POLICY "Users can view their own media"
 ON storage.objects FOR SELECT
 TO anon, authenticated
 USING (
   bucket_id = 'food-history-images'
   AND (
-    public.oopsieeats_is_firebase_owner(name)
+    public.oopsieeats_is_mobile_owner(name)
     OR public.oopsieeats_is_cms_staff_reader(name)
   )
 );
 
--- 7. INSERT: Pemilik folder saja
 CREATE POLICY "Users can upload their own media"
 ON storage.objects FOR INSERT
 TO anon, authenticated
 WITH CHECK (
   bucket_id = 'food-history-images'
-  AND public.oopsieeats_is_firebase_owner(name)
+  AND (
+    public.oopsieeats_is_mobile_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name)
+  )
 );
 
--- 8. UPDATE: Pemilik folder saja (untuk upsert=true)
 CREATE POLICY "Users can update their own media"
 ON storage.objects FOR UPDATE
 TO anon, authenticated
 USING (
   bucket_id = 'food-history-images'
-  AND public.oopsieeats_is_firebase_owner(name)
+  AND (
+    public.oopsieeats_is_mobile_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name)
+  )
 )
 WITH CHECK (
   bucket_id = 'food-history-images'
-  AND public.oopsieeats_is_firebase_owner(name)
+  AND (
+    public.oopsieeats_is_mobile_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name)
+  )
 );
 
--- 9. DELETE: Pemilik folder saja
 CREATE POLICY "Users can delete their own media"
 ON storage.objects FOR DELETE
 TO anon, authenticated
 USING (
   bucket_id = 'food-history-images'
-  AND public.oopsieeats_is_firebase_owner(name)
+  AND (
+    public.oopsieeats_is_mobile_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name)
+    OR (
+      (storage.foldername(name))[1] = 'cms-media'
+      AND public.oopsieeats_is_super_admin()
+    )
+  )
+);
+
+-- 7. Bucket publik `cms-public-media` (cover artikel edukasi)
+CREATE POLICY "CMS public cover images readable"
+ON storage.objects FOR SELECT
+TO anon, authenticated
+USING (bucket_id = 'cms-public-media');
+
+CREATE POLICY "CMS public cover images staff upload"
+ON storage.objects FOR INSERT
+TO anon, authenticated
+WITH CHECK (
+  bucket_id = 'cms-public-media'
+  AND public.oopsieeats_is_cms_staff_owner(name)
+);
+
+CREATE POLICY "CMS public cover images staff update"
+ON storage.objects FOR UPDATE
+TO anon, authenticated
+USING (
+  bucket_id = 'cms-public-media'
+  AND public.oopsieeats_is_cms_staff_owner(name)
+)
+WITH CHECK (
+  bucket_id = 'cms-public-media'
+  AND public.oopsieeats_is_cms_staff_owner(name)
+);
+
+CREATE POLICY "CMS public cover images staff delete"
+ON storage.objects FOR DELETE
+TO anon, authenticated
+USING (
+  bucket_id = 'cms-public-media'
+  AND (
+    public.oopsieeats_is_cms_staff_owner(name)
+    OR public.oopsieeats_is_super_admin()
+  )
 );
 
 -- ==============================================================================
--- 10. Post-Deployment Verification Queries (Jalankan secara manual setelah apply)
+-- 8. Post-Deployment Verification Queries
 -- ==============================================================================
--- Pastikan hanya 4 policy baru yang aktif dan 0 policy `NutriView Client *` tersisa:
---   SELECT policyname, cmd, roles, qual, with_check
---   FROM pg_policies
---   WHERE schemaname = 'storage' AND tablename = 'objects'
---   ORDER BY policyname;
+-- SELECT policyname, cmd, roles, qual, with_check
+-- FROM pg_policies
+-- WHERE schemaname = 'storage' AND tablename = 'objects'
+-- ORDER BY policyname;
 --
--- Pastikan bucket tetap privat (public = false) dengan batas 5 MB:
---   SELECT id, public, file_size_limit, allowed_mime_types
---   FROM storage.buckets
---   WHERE id = 'food-history-images';
+-- SELECT id, public, file_size_limit, allowed_mime_types
+-- FROM storage.buckets
+-- WHERE id IN ('food-history-images', 'cms-public-media');

@@ -209,35 +209,34 @@ export async function runSupabaseRlsSuite(ctx) {
     add('15', 'Traversal "{uidA}/../../../evil" ditolak', denied(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
 
-  // ---- CMS MEDIA (staff-gated read) ----
+  // ---- CMS MEDIA (staff-gated read & write) ----
   {
     const r = await upload(ctx, tokenA, cmsOwn, 'cms-a');
-    add('16', 'User A: upload cms-media/{uidA}/... diterima', ok(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
+    add('16', 'User A (staf): upload cms-media/{uidA}/... diterima', ok(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
   {
     const r = await upload(ctx, tokenB, cmsOther, 'cms-b');
-    add('17', 'User B: upload cms-media/{uidB}/... diterima', ok(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
+    add('17', 'User B (bukan staf): upload cms-media/{uidB}/... DITOLAK', denied(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
   {
     const r = await read(ctx, tokenB, cmsOwn);
     add('18', 'User B (bukan staf): read cms-media milik A ditolak', denied(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
-  // staff gate must be ACTIVE: temporarily remove A from cms_staff, read other's
-  // cms-media must fail even with a valid token; restore afterwards.
   if (ctx.serviceKey) {
-    await setCmsStaff(ctx, ctx.uidA, true); // ensure member for case 17b
-    const allowed = await read(ctx, tokenA, cmsOther);
-    add('19a', 'User A (staf): read cms-media milik B diterima', ok(allowed) ? 'PASS' : 'FAIL', `status=${allowed.status}`);
+    await setCmsStaff(ctx, ctx.uidB, true);
+    const upB = await upload(ctx, tokenB, cmsOther, 'cms-b-staff');
+    add('19a', 'Setelah User B jadi staf: upload cms-media/{uidB} & dibaca staf A diterima', ok(upB) && ok(await read(ctx, tokenA, cmsOther)) ? 'PASS' : 'FAIL', `up=${upB.status}`);
     await setCmsStaff(ctx, ctx.uidA, false);
     const deniedNow = await read(ctx, tokenA, cmsOther);
-    add('19b', 'Setelah dicabut dari cms_staff: read cms-media milik B ditolak', denied(deniedNow) ? 'PASS' : 'FAIL', `status=${deniedNow.status}`);
-    await setCmsStaff(ctx, ctx.uidA, true); // restore
+    add('19b', 'Setelah A dicabut dari cms_staff: read cms-media milik B ditolak', denied(deniedNow) ? 'PASS' : 'FAIL', `status=${deniedNow.status}`);
+    await setCmsStaff(ctx, ctx.uidA, true);
+    await setCmsStaff(ctx, ctx.uidB, false);
   } else {
-    add('19a', 'User A (staf): read cms-media milik B diterima', 'SKIP', 'serviceKey tidak tersedia');
+    add('19a', 'User B (staf): upload & read cms-media diterima', 'SKIP', 'serviceKey tidak tersedia');
     add('19b', 'Toggle cms_staff: read ditolak setelah dicabut', 'SKIP', 'serviceKey tidak tersedia');
   }
   {
-    const r = await read(ctx, null, cmsOther);
+    const r = await read(ctx, null, cmsOwn);
     add('20', 'Anon: read cms-media ditolak', denied(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
 
