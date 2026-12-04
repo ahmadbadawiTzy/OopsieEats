@@ -67,8 +67,26 @@ export const ArticleStatusBadge: React.FC<{ status: ArticleStatus }> = ({ status
 export const UserAvatar: React.FC<{
   name: string;
   size?: 'sm' | 'md' | 'lg';
-}> = ({ name, size = 'md' }) => {
+  photoUrl?: string | null;
+}> = ({ name, size = 'md', photoUrl }) => {
+  const [imgFailed, setImgFailed] = React.useState(false);
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [photoUrl]);
+
   const initial = (name || '?').trim().charAt(0).toUpperCase() || '?';
+  if (photoUrl && !imgFailed) {
+    return (
+      <span aria-hidden="true" className={`neo-avatar neo-avatar-${size}`}>
+        <img
+          src={photoUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+        />
+      </span>
+    );
+  }
   return (
     <span aria-hidden="true" className={`neo-avatar neo-avatar-${size}`}>
       {initial}

@@ -111,35 +111,57 @@ vi.mock('firebase/firestore', () => ({
 const mockStorageFiles = new Set<string>();
 let mockSignCounter = 0;
 
-vi.mock('@supabase/supabase-js', () => ({
-  createClient: vi.fn(() => ({
-    storage: {
-      from: () => ({
-        upload: async (path: string) => {
-          if (mockSimulateNetworkError) return { error: { message: 'Storage network failure' } };
-          mockStorageFiles.add(path);
-          return { error: null };
-        },
-        createSignedUrl: async (path: string, expiresIn: number) => {
-          if (!mockStorageFiles.has(path)) {
-            return { data: null, error: { message: 'Object not found' } };
-          }
-          mockSignCounter++;
-          return {
-            data: {
-              signedUrl: `https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/sign/food-history-images/${path}?token=signed-${mockSignCounter}&exp=${expiresIn}`,
-            },
-            error: null,
-          };
-        },
-        remove: async (paths: string[]) => {
-          for (const p of paths) mockStorageFiles.delete(p);
-          return { error: null };
-        },
-      }),
-    },
-  })),
-}));
+vi.hoisted(() => {
+  vi.stubEnv('VITE_SUPABASE_URL', 'https://rnfvudxqcwcwilcyicow.supabase.co');
+  vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'test-anon-key');
+});
+
+function mockSignedUrl(path: string, expiresIn: number): string {
+  mockSignCounter++;
+  return `https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/sign/food-history-images/${path}?token=signed-${mockSignCounter}&exp=${expiresIn}`;
+}
+
+function jsonRes(body: unknown, status = 200) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
+
+// Emulasi Edge Function `cms-media-access` (semua operasi Storage CMS lewat server-side)
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async (url: string, init?: { body?: string; headers?: Record<string, string> }) => {
+    if (!String(url).includes('/functions/v1/cms-media-access')) {
+      return jsonRes({ synced: true });
+    }
+    if (!init?.headers?.Authorization?.startsWith('Bearer mock-firebase-jwt-')) {
+      return jsonRes({ error: 'Missing Firebase Authorization Bearer token' }, 401);
+    }
+    const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
+    const path = String(body.storagePath ?? '');
+    switch (body.action) {
+      case 'upload-media':
+        if (mockSimulateNetworkError) return jsonRes({ error: 'Storage network failure' }, 500);
+        mockStorageFiles.add(path);
+        return jsonRes({
+          storagePath: path,
+          signedUrl: mockSignedUrl(path, 3600),
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        });
+      case 'sign-media': {
+        if (!mockStorageFiles.has(path)) return jsonRes({ error: 'Object not found' }, 500);
+        const exp = Number(body.expiresInSeconds ?? 3600);
+        return jsonRes({
+          signedUrl: mockSignedUrl(path, exp),
+          expiresAt: new Date(Date.now() + exp * 1000).toISOString(),
+        });
+      }
+      case 'delete-media':
+        mockStorageFiles.delete(path);
+        return jsonRes({ deleted: true, storagePath: path });
+      default:
+        return jsonRes({ error: 'unknown action' }, 400);
+    }
+  }),
+);
 
 function seedLiveFirestore() {
   mockFirestoreStore.clear();

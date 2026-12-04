@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Camera, CheckCircle2, Eye, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canManageTargetUser } from '../core/rbac';
-import { formatWibDateTime, sanitizeSearchQuery } from '../core/security';
+import { formatWibDateTime, isSafeHttpsUrl, sanitizeSearchQuery } from '../core/security';
+import { createSignedUserProfilePhotoUrlsBatch, isSupabaseConfigured } from '../core/supabase';
 import { AccountStatusBadge, PaginationBar, RoleBadge, UserAvatar, useIsMobileViewport } from '../components/NeoComponents';
 import {
   ConfirmDialog,
@@ -100,6 +101,83 @@ export const UsersPage: React.FC = () => {
     () => filteredUsers.slice((safePage - 1) * USERS_PAGE_SIZE, safePage * USERS_PAGE_SIZE),
     [filteredUsers, safePage],
   );
+
+  const canReadPhotos = checkPermission('users:profile_photo.read');
+  const [rowPhotoUrls, setRowPhotoUrls] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!canReadPhotos || pagedUsers.length === 0) {
+      setRowPhotoUrls({});
+      return;
+    }
+    let cancelled = false;
+    const direct: Record<string, string> = {};
+    const toSign: Array<{ targetUserId: string; storagePath: string }> = [];
+    for (const u of pagedUsers) {
+      if (u.photo_path) {
+        toSign.push({ targetUserId: u.id, storagePath: u.photo_path });
+      } else if (u.photo_url && isSafeHttpsUrl(u.photo_url)) {
+        direct[u.id] = u.photo_url;
+      }
+    }
+    setRowPhotoUrls(direct);
+    if (toSign.length === 0 || !isSupabaseConfigured) return;
+    createSignedUserProfilePhotoUrlsBatch(toSign, 300)
+      .then((signed) => {
+        if (cancelled) return;
+        const merged = { ...direct };
+        for (const [uid, entry] of Object.entries(signed)) merged[uid] = entry.signedUrl;
+        setRowPhotoUrls(merged);
+      })
+      .catch(() => {
+        /* fallback ke inisial jika gagal */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pagedUsers, canReadPhotos]);
+
+  const loadInspectPhoto = useCallback(
+    async (target: CmsUserRecord) => {
+      if (!actor) return;
+      setPhotoState({ loading: true, url: null, expiresAt: null, source: null, error: null, empty: false });
+      try {
+        const res = await service.getUserProfilePhotoUrl(actor, target.id);
+        if (!res) {
+          setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: true });
+        } else {
+          setPhotoState({
+            loading: false,
+            url: res.url,
+            expiresAt: res.expiresAt,
+            source: res.source,
+            error: null,
+            empty: false,
+          });
+        }
+      } catch (err) {
+        setPhotoState({
+          loading: false,
+          url: null,
+          expiresAt: null,
+          source: null,
+          error: err instanceof Error ? err.message : 'Gagal memuat foto profil terproteksi.',
+          empty: false,
+        });
+      }
+    },
+    [actor, service],
+  );
+
+  useEffect(() => {
+    if (!inspectTarget) {
+      setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
+      return;
+    }
+    if (canReadPhotos) {
+      void loadInspectPhoto(inspectTarget);
+    }
+  }, [inspectTarget, canReadPhotos, loadInspectPhoto]);
 
   if (!actor) return null;
 
@@ -241,7 +319,7 @@ export const UsersPage: React.FC = () => {
                     <tr key={u.id} data-testid={`user-row-${u.id}`}>
                       <td>
                         <div className="neo-user-cell">
-                          <UserAvatar name={u.name} size="sm" />
+                          <UserAvatar name={u.name} size="sm" photoUrl={rowPhotoUrls[u.id]} />
                           <div className="neo-user-cell-meta">
                             <div className="neo-user-cell-name">{u.name}</div>
                             <div className="neo-user-cell-email">{u.email}</div>
@@ -316,7 +394,7 @@ export const UsersPage: React.FC = () => {
                 <article key={`m-${u.id}`} className="neo-mobile-card-item">
                   <div className="neo-mobile-card-head">
                     <div className="neo-user-cell">
-                      <UserAvatar name={u.name} size="sm" />
+                      <UserAvatar name={u.name} size="sm" photoUrl={rowPhotoUrls[u.id]} />
                       <div className="neo-user-cell-meta">
                         <div className="neo-user-cell-name">{u.name}</div>
                         <div className="neo-user-cell-email">{u.email}</div>
@@ -435,28 +513,35 @@ export const UsersPage: React.FC = () => {
                   <span>Izin `users:profile_photo.read` diperlukan untuk melihat foto profil privat pengguna.</span>
                 </div>
               ) : photoState.url ? (
-                <div className="neo-stack-sm">
+                <div className="neo-row" style={{ alignItems: 'center', gap: 14 }}>
                   <img
                     src={photoState.url}
                     alt={`Foto profil ${inspectTarget.name}`}
                     data-testid="user-profile-photo-img"
+                    referrerPolicy="no-referrer"
                     style={{
-                      width: 96,
-                      height: 96,
+                      width: 120,
+                      height: 120,
                       objectFit: 'cover',
                       borderRadius: 'var(--neo-radius)',
                       border: 'var(--neo-border)',
+                      background: 'var(--neo-canvas)',
                     }}
                   />
                   <div style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>
                     {photoState.source === 'signed_storage'
-                      ? `Signed URL sementara berlaku hingga ${formatWibDateTime(photoState.expiresAt)}`
-                      : 'URL foto profil terverifikasi'}
+                      ? `Tautan sementara berlaku hingga ${formatWibDateTime(photoState.expiresAt)}`
+                      : 'Foto profil dari akun Google pengguna'}
                   </div>
                 </div>
               ) : photoState.empty ? (
                 <div style={{ fontSize: '0.82rem', color: 'var(--neo-ink-secondary)' }}>
                   Pengguna belum mengunggah foto profil khusus.
+                </div>
+              ) : photoState.loading ? (
+                <div data-testid="user-profile-photo-loading" className="neo-row" style={{ gap: 14 }}>
+                  <SkeletonBlock height={120} width="120px" />
+                  <span style={{ fontSize: '0.8rem', color: 'var(--neo-ink-secondary)' }}>Memuat foto profil…</span>
                 </div>
               ) : (
                 <div className="neo-stack-sm">
@@ -466,37 +551,10 @@ export const UsersPage: React.FC = () => {
                       type="button"
                       data-testid="btn-load-user-photo"
                       className="neo-btn neo-btn-sm"
-                      disabled={photoState.loading}
-                      onClick={async () => {
-                        setPhotoState({ loading: true, url: null, expiresAt: null, source: null, error: null, empty: false });
-                        try {
-                          const res = await service.getUserProfilePhotoUrl(actor, inspectTarget.id);
-                          if (!res) {
-                            setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: true });
-                          } else {
-                            setPhotoState({
-                              loading: false,
-                              url: res.url,
-                              expiresAt: res.expiresAt,
-                              source: res.source,
-                              error: null,
-                              empty: false,
-                            });
-                          }
-                        } catch (err) {
-                          setPhotoState({
-                            loading: false,
-                            url: null,
-                            expiresAt: null,
-                            source: null,
-                            error: err instanceof Error ? err.message : 'Gagal memuat foto profil terproteksi.',
-                            empty: false,
-                          });
-                        }
-                      }}
+                      onClick={() => void loadInspectPhoto(inspectTarget)}
                     >
                       <Camera size={14} aria-hidden="true" />
-                      <span>{photoState.loading ? 'Memuat Signed URL...' : 'Muat Foto Profil (Teraudit)'}</span>
+                      <span>Coba Muat Ulang</span>
                     </button>
                   </div>
                 </div>

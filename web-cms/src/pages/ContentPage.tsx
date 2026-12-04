@@ -1377,6 +1377,10 @@ export const ContentPage: React.FC = () => {
                                       alt=""
                                       className="neo-article-thumb"
                                       loading="lazy"
+                                      referrerPolicy="no-referrer"
+                                      onError={(e) => {
+                                        e.currentTarget.style.display = 'none';
+                                      }}
                                     />
                                   ) : (
                                     <span className="neo-article-thumb-placeholder" aria-hidden="true">
@@ -1509,6 +1513,10 @@ export const ContentPage: React.FC = () => {
                                   alt=""
                                   className="neo-article-thumb"
                                   loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
                                 />
                               ) : (
                                 <span className="neo-article-thumb-placeholder" aria-hidden="true">

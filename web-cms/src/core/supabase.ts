@@ -87,6 +87,45 @@ export function getSupabaseClient(): SupabaseClient {
   return supabaseInstance;
 }
 
+async function callMediaAccessFunction<T>(payload: Record<string, unknown>): Promise<T> {
+  if (!isSupabaseConfigured || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    throw new Error(
+      'Supabase belum dikonfigurasi: VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY wajib diisi.',
+    );
+  }
+  const user = getFirebaseAuth().currentUser;
+  if (!user) {
+    throw new Error('Sesi Firebase tidak tersedia untuk mengakses penyimpanan media.');
+  }
+  const firebaseToken = await user.getIdToken();
+  const baseUrl = SUPABASE_URL.replace(/\/+$/, '');
+  const res = await fetch(`${baseUrl}/functions/v1/cms-media-access`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${firebaseToken}`,
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    throw new Error(data?.error || `Operasi media Supabase gagal (HTTP ${res.status}).`);
+  }
+  return data;
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(reader.error ?? new Error('Gagal membaca file media.'));
+    reader.readAsDataURL(blob);
+  });
+  const commaIdx = dataUrl.indexOf(',');
+  return commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+}
+
 export async function uploadPrivateMediaToStorage(
   uid: string,
   fileName: string,
@@ -98,21 +137,14 @@ export async function uploadPrivateMediaToStorage(
   if (!isSafeCmsStoragePath(storagePath, uid)) {
     throw new Error('Path penyimpanan media tidak valid atau melanggar isolasi pengguna.');
   }
-
-  const supabase = getSupabaseClient();
-  const { error: uploadErr } = await supabase.storage
-    .from(SUPABASE_MEDIA_BUCKET)
-    .upload(storagePath, fileBlob, {
-      contentType: mimeType,
-      upsert: false,
-    });
-
-  if (uploadErr) {
-    throw new Error(`Gagal mengunggah media ke Supabase Storage: ${uploadErr.message}`);
-  }
-
-  const { signedUrl, expiresAt } = await createSignedMediaUrl(storagePath);
-  return { storagePath, signedUrl, expiresAt };
+  const base64Data = await blobToBase64(fileBlob);
+  return callMediaAccessFunction<{ storagePath: string; signedUrl: string; expiresAt: string }>({
+    action: 'upload-media',
+    bucket: SUPABASE_MEDIA_BUCKET,
+    storagePath,
+    mimeType,
+    base64Data,
+  });
 }
 
 export async function uploadPublicCoverToStorage(
@@ -126,21 +158,14 @@ export async function uploadPublicCoverToStorage(
   if (!isSafeCmsStoragePath(storagePath, uid)) {
     throw new Error('Path penyimpanan cover publik tidak valid.');
   }
-
-  const supabase = getSupabaseClient();
-  const { error: uploadErr } = await supabase.storage
-    .from(SUPABASE_PUBLIC_MEDIA_BUCKET)
-    .upload(storagePath, fileBlob, {
-      contentType: mimeType,
-      upsert: false,
-    });
-
-  if (uploadErr) {
-    throw new Error(`Gagal mengunggah cover artikel ke bucket publik: ${uploadErr.message}`);
-  }
-
-  const { data } = supabase.storage.from(SUPABASE_PUBLIC_MEDIA_BUCKET).getPublicUrl(storagePath);
-  return { storagePath, publicUrl: data.publicUrl };
+  const base64Data = await blobToBase64(fileBlob);
+  return callMediaAccessFunction<{ storagePath: string; publicUrl: string }>({
+    action: 'upload-media',
+    bucket: SUPABASE_PUBLIC_MEDIA_BUCKET,
+    storagePath,
+    mimeType,
+    base64Data,
+  });
 }
 
 export async function createSignedMediaUrl(
@@ -150,16 +175,11 @@ export async function createSignedMediaUrl(
   if (!isSafeCmsStoragePath(storagePath)) {
     throw new Error('Path media tidak aman untuk pembuatan signed URL.');
   }
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.storage
-    .from(SUPABASE_MEDIA_BUCKET)
-    .createSignedUrl(storagePath, expiresInSeconds);
-
-  if (error || !data?.signedUrl) {
-    throw new Error(error?.message ?? 'Gagal membuat signed URL dari bucket privat.');
-  }
-  const expiresAt = new Date(Date.now() + expiresInSeconds * 1000).toISOString();
-  return { signedUrl: data.signedUrl, expiresAt };
+  return callMediaAccessFunction<{ signedUrl: string; expiresAt: string }>({
+    action: 'sign-media',
+    storagePath,
+    expiresInSeconds,
+  });
 }
 
 export const PROFILE_PHOTO_SIGNED_TTL_SECONDS = 120; // 2 menit
@@ -187,16 +207,33 @@ export async function createSignedUserProfilePhotoUrl(
   if (!isSafeUserProfilePhotoPath(normalized, targetUserId)) {
     throw new Error('Path foto profil tidak valid atau tidak sesuai kepemilikan akun.');
   }
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.storage
-    .from(SUPABASE_MEDIA_BUCKET)
-    .createSignedUrl(normalized, expiresInSeconds);
+  return callMediaAccessFunction<{ signedUrl: string; expiresAt: string }>({
+    action: 'sign-profile-photo',
+    targetUserId,
+    storagePath: normalized,
+    expiresInSeconds,
+  });
+}
 
-  if (error || !data?.signedUrl) {
-    throw new Error(error?.message ?? 'Gagal membuat signed URL foto profil.');
-  }
-  const expiresAt = new Date(Date.now() + expiresInSeconds * 1000).toISOString();
-  return { signedUrl: data.signedUrl, expiresAt };
+export async function createSignedUserProfilePhotoUrlsBatch(
+  items: Array<{ targetUserId: string; storagePath: string }>,
+  expiresInSeconds = PROFILE_PHOTO_SIGNED_TTL_SECONDS,
+): Promise<Record<string, { signedUrl: string; expiresAt: string }>> {
+  const validItems = items
+    .map((item) => ({
+      targetUserId: item.targetUserId,
+      storagePath: item.storagePath.replace(/^\/+/, ''),
+    }))
+    .filter((item) => isSafeUserProfilePhotoPath(item.storagePath, item.targetUserId));
+  if (validItems.length === 0) return {};
+  const res = await callMediaAccessFunction<{
+    urls?: Record<string, { signedUrl: string; expiresAt: string }>;
+  }>({
+    action: 'sign-profile-photos-batch',
+    items: validItems,
+    expiresInSeconds,
+  });
+  return res.urls ?? {};
 }
 
 export async function deletePrivateMediaFromStorage(
@@ -207,11 +244,11 @@ export async function deletePrivateMediaFromStorage(
   if (!isSafeCmsStoragePath(storagePath, ownerUid)) {
     throw new Error('Akses ditolak: Path media tidak valid atau bukan milik Anda.');
   }
-  const supabase = getSupabaseClient();
-  const { error } = await supabase.storage.from(bucket).remove([storagePath]);
-  if (error) {
-    throw new Error(`Gagal menghapus file dari Supabase Storage: ${error.message}`);
-  }
+  await callMediaAccessFunction<{ deleted: boolean }>({
+    action: 'delete-media',
+    bucket,
+    storagePath,
+  });
 }
 
 export async function syncCmsStaffPermissionsToSupabase(targetUid: string): Promise<void> {

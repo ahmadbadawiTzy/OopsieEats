@@ -588,6 +588,14 @@ textarea {
   font-weight: var(--weight-bold);
   flex-shrink: 0;
   user-select: none;
+  overflow: hidden;
+}
+
+.neo-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .neo-avatar-sm {
@@ -1955,44 +1963,54 @@ textarea {
   padding: var(--space-3) var(--space-4);
   background: var(--neo-paper);
   border-bottom: var(--neo-border);
+  flex-shrink: 0;
 }
 
 .neo-preview-scroll {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--space-5);
-  display: flex;
-  justify-content: center;
+  padding: var(--space-6);
+  background: var(--neo-canvas);
 }
 
 .neo-article-reader {
   background: var(--neo-paper);
   border: var(--neo-border);
   border-radius: var(--neo-radius);
+  box-shadow: var(--neo-shadow);
   padding: var(--space-6);
   width: 100%;
+  height: auto;
+  margin: 0 auto;
+  overflow-wrap: break-word;
 }
 
 .neo-article-reader.is-desktop-frame {
-  max-width: 760px;
+  max-width: 740px;
 }
 
 .neo-article-reader.is-mobile-frame {
-  max-width: 375px;
+  max-width: 390px;
   padding: var(--space-4);
-  box-shadow: var(--neo-shadow);
+  border-width: 3px;
+  border-radius: 14px;
+  box-shadow: var(--neo-shadow-lg);
 }
 
 .neo-reader-header {
   border-bottom: var(--neo-border);
   padding-bottom: var(--space-4);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-5);
 }
 
 .neo-reader-title {
-  font-size: 1.7rem;
+  font-size: 1.75rem;
   font-weight: 800;
   line-height: 1.25;
-  margin: 10px 0 8px;
+  margin: 12px 0 10px;
+  color: var(--neo-ink);
 }
 
 .neo-article-reader.is-mobile-frame .neo-reader-title {
@@ -2001,8 +2019,9 @@ textarea {
 
 .neo-reader-excerpt {
   font-size: 1rem;
+  line-height: 1.55;
   color: var(--neo-ink-secondary);
-  margin-bottom: 12px;
+  margin: 0 0 14px;
 }
 
 .neo-reader-meta {
@@ -2025,8 +2044,10 @@ textarea {
 }
 
 .neo-reader-cover img {
+  display: block;
   width: 100%;
-  max-height: 360px;
+  height: auto;
+  max-height: 380px;
   object-fit: cover;
   border: var(--neo-border);
   border-radius: var(--neo-radius);
@@ -2035,12 +2056,23 @@ textarea {
 .neo-reader-cover figcaption {
   font-size: 12.5px;
   color: var(--neo-ink-muted);
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .neo-reader-body {
   font-size: 15.5px;
   line-height: 1.75;
+  color: var(--neo-ink);
+}
+
+.neo-reader-body p {
+  margin: 0 0 1rem;
+}
+
+.neo-reader-body ul,
+.neo-reader-body ol {
+  margin: 0 0 1rem;
+  padding-left: 1.4rem;
 }
 
 .neo-reader-references {

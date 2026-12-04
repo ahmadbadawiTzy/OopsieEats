@@ -132,9 +132,7 @@ describe('OopsieEats CMS 3.0 — UI Modernization, RBAC & Security Hardening', (
     const inspectBtn = await screen.findByTestId(`btn-inspect-${consumer.id}`);
     fireEvent.click(inspectBtn);
 
-    const loadPhotoBtn = await screen.findByTestId('btn-load-user-photo');
-    fireEvent.click(loadPhotoBtn);
-
+    // Foto profil dimuat otomatis saat modal detail dibuka (tanpa klik tombol)
     const img = await screen.findByTestId('user-profile-photo-img');
     expect(img.getAttribute('src')).toContain(consumer.photo_path);
 

@@ -38,6 +38,11 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = ({
   readingTimeMinutes,
   viewportMode = 'desktop',
 }) => {
+  const [coverFailed, setCoverFailed] = React.useState(false);
+  React.useEffect(() => {
+    setCoverFailed(false);
+  }, [coverImageUrl]);
+
   const safeHtml = sanitizeEditorialHtml(htmlContent || '<p></p>');
   const dateLabel = publishedAt
     ? new Date(publishedAt).toLocaleDateString('id-ID', {
@@ -90,11 +95,13 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = ({
         </div>
       </header>
 
-      {coverImageUrl && (
+      {coverImageUrl && !coverFailed && (
         <figure className="neo-reader-cover">
           <img
             src={coverImageUrl}
             alt={coverImageAlt || title || 'Gambar sampul artikel'}
+            referrerPolicy="no-referrer"
+            onError={() => setCoverFailed(true)}
           />
           {coverImageAlt && <figcaption>{coverImageAlt}</figcaption>}
         </figure>
