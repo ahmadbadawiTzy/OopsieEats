@@ -1,0 +1,43 @@
+
+ RUN  v2.1.9 /home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/web-cms
+
+ ✓ src/__tests__/firebase_supabase_integration.test.tsx (9 tests) 190ms
+ ✓ src/__tests__/ui_redesign_and_account_features.test.tsx (11 tests) 583ms
+ ✓ src/__tests__/rbac_and_cms.test.tsx (15 tests) 1186ms
+   ✓ OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite > 6. UI/UX Rendering, Route Protection & Zero Emoji Policy > renders Login page, rejects consumer login with clear alert, and allows staff navigation 741ms
+ ✓ src/__tests__/cms3_hardening.test.tsx (7 tests) 566ms
+ ✓ src/__tests__/security_and_cms2_core.test.ts (9 tests) 36ms
+ ✓ src/__tests__/editorial_studio.test.tsx (5 tests) 572ms
+   ✓ OopsieEats Editorial Studio 2.0 — WYSIWYG, Citations, Preview & RBAC > supports reference creation/deletion, live desktop/mobile preview modal, and RBAC publish restriction in ContentPage 437ms
+ ✓ src/__tests__/cms_contract.test.ts (19 tests) 14ms
+ ✓ src/__tests__/env_guard.test.ts (16 tests) 9ms
+ ✓ src/__tests__/neo_primitives_accessibility.test.tsx (5 tests) 236ms
+ ✓ src/__tests__/editorial_media_users_staff.test.tsx (4 tests) 763ms
+   ✓ OopsieEats CMS 2.0 — Editorial, Media, Users & Staff Pages > ContentPage shows 3 tabs, TipTap WYSIWYG editor, Reference Manager, and announcement active toggle 525ms
+ ✓ src/__tests__/foods_operations.test.tsx (3 tests) 687ms
+
+ Test Files  11 passed (11)
+      Tests  103 passed (103)
+   Start at  07:59:44
+   Duration  5.70s (transform 956ms, setup 541ms, collect 3.69s, tests 4.84s, environment 4.56s, prepare 808ms)
+
+vite v5.4.21 building for production...
+transforming...
+✓ 1776 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                            0.91 kB │ gzip:   0.43 kB
+dist/assets/index-Dmc-Jm41.css            32.80 kB │ gzip:   6.02 kB
+dist/assets/MediaPage-DFPZJlDW.js         10.15 kB │ gzip:   3.18 kB
+dist/assets/UsersPage-YqPfMUR4.js         11.88 kB │ gzip:   3.55 kB
+dist/assets/DashboardPage-BHDUoBFi.js     13.98 kB │ gzip:   4.04 kB
+dist/assets/StaffAccessPage-D_gSeyx9.js   16.09 kB │ gzip:   4.59 kB
+dist/assets/FoodsPage-DgGDRrE7.js         22.16 kB │ gzip:   6.38 kB
+dist/assets/vendor-icons-D1HuDREg.js      29.39 kB │ gzip:   5.30 kB
+dist/assets/ContentPage-cmNkbJsw.js       89.61 kB │ gzip:  28.09 kB
+dist/assets/index-BhIBXzmR.js             99.36 kB │ gzip:  28.35 kB
+dist/assets/vendor-react-BG2PaGfe.js     141.85 kB │ gzip:  45.45 kB
+dist/assets/vendor-supabase-BNEL2BWv.js  229.90 kB │ gzip:  59.86 kB
+dist/assets/vendor-firebase-iXVC5anG.js  405.39 kB │ gzip:  96.53 kB
+dist/assets/TipTapEditor-3eEP6uzm.js     436.55 kB │ gzip: 139.10 kB
+✓ built in 3.81s

@@ -1,16 +1,25 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Layout } from './components/Layout';
+import { SkeletonBlock } from './components/NeoPrimitives';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { canAccessCms } from './core/rbac';
-import { ContentPage } from './pages/ContentPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { FoodsPage } from './pages/FoodsPage';
 import { LoginPage } from './pages/LoginPage';
-import { MediaPage } from './pages/MediaPage';
-import { StaffAccessPage } from './pages/StaffAccessPage';
-import { UsersPage } from './pages/UsersPage';
 import { CmsDataService } from './services/cmsRepository';
 import { CmsUserRecord } from './types/models';
+
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })));
+const FoodsPage = lazy(() => import('./pages/FoodsPage').then((m) => ({ default: m.FoodsPage })));
+const ContentPage = lazy(() => import('./pages/ContentPage').then((m) => ({ default: m.ContentPage })));
+const MediaPage = lazy(() => import('./pages/MediaPage').then((m) => ({ default: m.MediaPage })));
+const StaffAccessPage = lazy(() => import('./pages/StaffAccessPage').then((m) => ({ default: m.StaffAccessPage })));
+
+const ModuleLoadingFallback: React.FC = () => (
+  <div className="neo-stack" aria-busy="true" aria-label="Memuat modul">
+    <SkeletonBlock height={96} />
+    <SkeletonBlock height={220} />
+  </div>
+);
 
 const CmsRouter: React.FC = () => {
   const { actor, activeModule, checkPermission } = useAuth();
@@ -38,7 +47,11 @@ const CmsRouter: React.FC = () => {
     }
   };
 
-  return <Layout>{renderActivePage()}</Layout>;
+  return (
+    <Layout>
+      <Suspense fallback={<ModuleLoadingFallback />}>{renderActivePage()}</Suspense>
+    </Layout>
+  );
 };
 
 export const App: React.FC<{

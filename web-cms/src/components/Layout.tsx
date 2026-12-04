@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -7,6 +7,8 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   ShieldCheck,
   Users,
@@ -14,13 +16,15 @@ import {
   X,
 } from 'lucide-react';
 import { CmsModuleKey, useAuth } from '../context/AuthContext';
-import { AccountStatusBadge, RoleBadge } from './NeoComponents';
+import { AccountStatusBadge, RoleBadge, UserAvatar } from './NeoComponents';
 import { ConfirmDialog, ReauthModal, ToastBanner } from './NeoPrimitives';
 import { OopsieEatsLogo } from './OopsieEatsLogo';
 import { AccountSettingsModal } from './AccountSettingsModal';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
 import { HelpCenterModal } from './HelpCenterModal';
 import { getOnboardingStorageKey } from './OnboardingChecklist';
+
+const SIDEBAR_COLLAPSE_KEY = 'oopsieeats_sidebar_collapsed';
 
 const moduleLabels: Record<CmsModuleKey, string> = {
   dashboard: 'Ringkasan Operasional',
@@ -53,52 +57,105 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [showHelpCenter, setShowHelpCenter] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pendingNavTarget, setPendingNavTarget] = useState<CmsModuleKey | null>(null);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   if (!actor) {
     return null;
   }
 
-  const navItems: Array<{
-    key: CmsModuleKey;
-    label: string;
-    icon: React.ReactNode;
-    visible: boolean;
+  const toggleSidebarCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSE_KEY, next ? '1' : '0');
+      } catch {
+        // Abaikan jika localStorage tidak tersedia
+      }
+      return next;
+    });
+  };
+
+  const navGroups: Array<{
+    groupLabel: string;
+    items: Array<{
+      key: CmsModuleKey;
+      label: string;
+      icon: React.ReactNode;
+      visible: boolean;
+    }>;
   }> = [
     {
-      key: 'dashboard',
-      label: 'Ringkasan',
-      icon: <LayoutDashboard size={18} aria-hidden="true" />,
-      visible: checkPermission('dashboard:view'),
+      groupLabel: 'Operasional',
+      items: [
+        {
+          key: 'dashboard',
+          label: 'Ringkasan',
+          icon: <LayoutDashboard size={18} aria-hidden="true" />,
+          visible: checkPermission('dashboard:view'),
+        },
+        {
+          key: 'users',
+          label: 'Pengguna Aplikasi',
+          icon: <Users size={18} aria-hidden="true" />,
+          visible: checkPermission('users:read'),
+        },
+      ],
     },
     {
-      key: 'users',
-      label: 'Pengguna Aplikasi',
-      icon: <Users size={18} aria-hidden="true" />,
-      visible: checkPermission('users:read'),
+      groupLabel: 'Katalog & Editorial',
+      items: [
+        {
+          key: 'foods',
+          label: 'Katalog Makanan',
+          icon: <Utensils size={18} aria-hidden="true" />,
+          visible: checkPermission('foods:write'),
+        },
+        {
+          key: 'content',
+          label: 'Konten & Artikel',
+          icon: <BookOpen size={18} aria-hidden="true" />,
+          visible: checkPermission('articles:write_draft'),
+        },
+        {
+          key: 'media',
+          label: 'Pustaka Media',
+          icon: <Image size={18} aria-hidden="true" />,
+          visible: checkPermission('media:upload'),
+        },
+      ],
     },
     {
-      key: 'foods',
-      label: 'Katalog Makanan',
-      icon: <Utensils size={18} aria-hidden="true" />,
-      visible: checkPermission('foods:write'),
-    },
-    {
-      key: 'content',
-      label: 'Konten & Artikel',
-      icon: <BookOpen size={18} aria-hidden="true" />,
-      visible: checkPermission('articles:write_draft'),
-    },
-    {
-      key: 'media',
-      label: 'Pustaka Media',
-      icon: <Image size={18} aria-hidden="true" />,
-      visible: checkPermission('media:upload'),
-    },
-    {
-      key: 'staff',
-      label: 'Tim & Audit',
-      icon: <ShieldCheck size={18} aria-hidden="true" />,
-      visible: checkPermission('staff:manage') || checkPermission('audit_logs:read'),
+      groupLabel: 'Administrasi',
+      items: [
+        {
+          key: 'staff',
+          label: 'Tim & Audit',
+          icon: <ShieldCheck size={18} aria-hidden="true" />,
+          visible: checkPermission('staff:manage') || checkPermission('audit_logs:read'),
+        },
+      ],
     },
   ];
 
@@ -123,6 +180,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     showToast('info', 'Panduan mulai cepat ditampilkan kembali di Ringkasan.');
   };
 
+  const isCollapsedView = collapsed && !mobileMenuOpen;
+
   return (
     <div className="neo-shell">
       <a href="#cms-main-content" className="neo-skip-link">
@@ -138,16 +197,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Sidebar Navigasi */}
       <aside
-        className={`neo-sidebar ${mobileMenuOpen ? 'open' : ''}`}
+        data-testid="cms-sidebar"
+        className={`neo-sidebar ${isCollapsedView ? 'collapsed' : ''} ${mobileMenuOpen ? 'open' : ''}`}
         aria-label="Navigasi Utama CMS"
       >
-        <div>
+        <div className="neo-sidebar-top">
           <div className="neo-brand-box">
-            <OopsieEatsLogo size={36} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div className="neo-brand-title">OopsieEats CMS</div>
-              <p className="neo-brand-subtitle">Operasi Nutrisi & Editorial</p>
-            </div>
+            <OopsieEatsLogo size={34} />
+            {!isCollapsedView && (
+              <div className="neo-brand-text">
+                <div className="neo-brand-title">OopsieEats CMS</div>
+                <p className="neo-brand-subtitle">Operasi Nutrisi & Editorial</p>
+              </div>
+            )}
             <button
               type="button"
               className="neo-btn neo-btn-sm neo-mobile-menu-btn"
@@ -158,108 +220,133 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </button>
           </div>
 
-          <nav className="neo-nav-list" aria-label="Modul CMS">
-            {navItems
-              .filter((item) => item.visible)
-              .map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  data-testid={`nav-${item.key}`}
-                  className={`neo-nav-btn ${activeModule === item.key ? 'active' : ''}`}
-                  aria-current={activeModule === item.key ? 'page' : undefined}
-                  onClick={() => handleNavSelect(item.key)}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                </button>
-              ))}
+          <nav aria-label="Modul CMS">
+            {navGroups.map((group) => {
+              const visibleItems = group.items.filter((item) => item.visible);
+              if (visibleItems.length === 0) return null;
+              return (
+                <div key={group.groupLabel} className="neo-nav-group">
+                  {!isCollapsedView && (
+                    <div className="neo-nav-group-label">{group.groupLabel}</div>
+                  )}
+                  <div className="neo-nav-list">
+                    {visibleItems.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        data-testid={`nav-${item.key}`}
+                        data-tooltip={isCollapsedView ? item.label : undefined}
+                        title={isCollapsedView ? item.label : undefined}
+                        aria-label={item.label}
+                        className={`neo-nav-btn ${activeModule === item.key ? 'active' : ''}`}
+                        aria-current={activeModule === item.key ? 'page' : undefined}
+                        onClick={() => handleNavSelect(item.key)}
+                      >
+                        {item.icon}
+                        {!isCollapsedView && <span>{item.label}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </nav>
         </div>
 
         {/* Profil Staf & Aksi Akun */}
         <div className="neo-sidebar-footer">
-          <div className="neo-card-recess" style={{ padding: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <div
-                aria-hidden="true"
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: '50%',
-                  background: 'var(--neo-lime)',
-                  border: 'var(--neo-border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 700,
-                  fontSize: '0.95rem',
-                  flexShrink: 0,
-                }}
-              >
-                {actor.name.charAt(0).toUpperCase()}
-              </div>
-              <div style={{ overflow: 'hidden', minWidth: 0 }}>
-                <div
-                  style={{
-                    fontWeight: 700,
-                    fontSize: '0.88rem',
-                    whiteSpace: 'nowrap',
-                    textOverflow: 'ellipsis',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {actor.name}
-                </div>
-                <div
-                  style={{
-                    fontSize: '0.76rem',
-                    color: 'var(--neo-ink-secondary)',
-                    whiteSpace: 'nowrap',
-                    textOverflow: 'ellipsis',
-                    overflow: 'hidden',
-                  }}
-                >
-                  {actor.email}
-                </div>
-              </div>
-            </div>
+          <button
+            type="button"
+            data-testid="btn-toggle-sidebar"
+            className="neo-btn neo-btn-sm neo-sidebar-collapse-btn"
+            onClick={toggleSidebarCollapsed}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Perluas sidebar navigasi' : 'Ciutkan sidebar navigasi'}
+            title={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+          >
+            {isCollapsedView ? (
+              <PanelLeftOpen size={16} aria-hidden="true" />
+            ) : (
+              <>
+                <span>Ciutkan Sidebar</span>
+                <PanelLeftClose size={16} aria-hidden="true" />
+              </>
+            )}
+          </button>
 
-            <div className="neo-row" style={{ marginBottom: 10 }}>
-              <RoleBadge role={actor.role} />
-              <AccountStatusBadge status={actor.status} />
-            </div>
-
-            <div className="neo-stack-sm">
+          {isCollapsedView ? (
+            <div className="neo-sidebar-collapsed-actions">
               <button
                 type="button"
                 data-testid="btn-open-account-settings"
-                className="neo-btn neo-btn-sm"
-                style={{ width: '100%' }}
+                className="neo-btn neo-btn-sm neo-icon-btn-collapsed"
+                title={`Pengaturan Akun (${actor.name})`}
+                aria-label="Pengaturan Akun"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   setShowAccountSettings(true);
                 }}
               >
-                <Settings size={15} aria-hidden="true" />
-                <span>Pengaturan Akun</span>
+                <Settings size={16} aria-hidden="true" />
               </button>
-
               <button
                 type="button"
                 data-testid="btn-logout"
-                className="neo-btn neo-btn-sm neo-btn-alert"
-                style={{ width: '100%' }}
+                className="neo-btn neo-btn-sm neo-btn-alert neo-icon-btn-collapsed"
+                title="Keluar Sesi"
+                aria-label="Keluar Sesi"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   setShowLogoutConfirm(true);
                 }}
               >
-                <LogOut size={15} aria-hidden="true" />
-                <span>Keluar Sesi</span>
+                <LogOut size={16} aria-hidden="true" />
               </button>
             </div>
-          </div>
+          ) : (
+            <div className="neo-sidebar-profile">
+              <div className="neo-sidebar-profile-head">
+                <UserAvatar name={actor.name} size="md" />
+                <div className="neo-user-cell-meta">
+                  <div className="neo-user-cell-name neo-truncate">{actor.name}</div>
+                  <div className="neo-user-cell-email neo-truncate">{actor.email}</div>
+                </div>
+              </div>
+
+              <div className="neo-row">
+                <RoleBadge role={actor.role} />
+                <AccountStatusBadge status={actor.status} />
+              </div>
+
+              <div className="neo-stack-sm">
+                <button
+                  type="button"
+                  data-testid="btn-open-account-settings"
+                  className="neo-btn neo-btn-sm"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowAccountSettings(true);
+                  }}
+                >
+                  <Settings size={15} aria-hidden="true" />
+                  <span>Pengaturan Akun</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="btn-logout"
+                  className="neo-btn neo-btn-sm neo-btn-alert"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowLogoutConfirm(true);
+                  }}
+                >
+                  <LogOut size={15} aria-hidden="true" />
+                  <span>Keluar Sesi</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -275,12 +362,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             >
               <Menu size={18} aria-hidden="true" />
             </button>
-            <nav aria-label="Breadcrumb" className="neo-row" style={{ fontSize: '0.88rem' }}>
-              <span style={{ color: 'var(--neo-ink-secondary)', fontWeight: 600 }}>
-                OopsieEats CMS
+            <nav aria-label="Breadcrumb" className="neo-breadcrumb">
+              <span className="neo-breadcrumb-prefix">
+                <span>OopsieEats CMS</span>
+                <ChevronRight size={14} aria-hidden="true" />
               </span>
-              <ChevronRight size={14} aria-hidden="true" style={{ color: 'var(--neo-ink-muted)' }} />
-              <span style={{ fontWeight: 700, color: 'var(--neo-ink)' }}>
+              <span className="neo-breadcrumb-current">
                 {moduleLabels[activeModule] || activeModule}
               </span>
             </nav>

@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { formatWibDateTime } from '../core/security';
 import { CmsAuthError } from '../services/cmsRepository';
 import { CmsSessionInfo } from '../types/models';
-import { AccountStatusBadge, RoleBadge } from './NeoComponents';
+import { AccountStatusBadge, RoleBadge, UserAvatar } from './NeoComponents';
 import { InlineAlert, NeoModal } from './NeoPrimitives';
 
 interface AccountSettingsModalProps {
@@ -203,24 +203,7 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
         {activeTab === 'profile' && (
           <div className="neo-stack">
             <div className="neo-card-recess" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <div
-                aria-hidden="true"
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: '50%',
-                  background: 'var(--neo-lime)',
-                  border: 'var(--neo-border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 700,
-                  fontSize: '1.2rem',
-                  flexShrink: 0,
-                }}
-              >
-                {actor.name.charAt(0).toUpperCase()}
-              </div>
+              <UserAvatar name={actor.name} size="lg" />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: '1rem' }}>{actor.name}</div>
                 <div style={{ fontSize: '0.86rem', color: 'var(--neo-ink-secondary)' }}>

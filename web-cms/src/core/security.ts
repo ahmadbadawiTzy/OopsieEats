@@ -332,3 +332,49 @@ export function parseFoodImportPayload(
     invalidCount: rows.filter((r) => r.status === 'invalid').length,
   };
 }
+
+export const INPUT_LIMITS = {
+  emailMax: 120,
+  passwordMin: 6,
+  passwordMax: 128,
+  searchMax: 120,
+  articleTitleMin: 5,
+  articleTitleMax: 180,
+  articleSummaryMax: 500,
+  categoryNameMin: 2,
+  categoryNameMax: 80,
+} as const;
+
+export function sanitizeSearchQuery(raw: string): string {
+  return raw.replace(/[\u0000-\u001F\u007F]/g, '').slice(0, INPUT_LIMITS.searchMax);
+}
+
+export function validateTextLength(
+  value: string,
+  label: string,
+  min: number,
+  max: number,
+): string | null {
+  const trimmed = value.trim();
+  if (trimmed.length < min) {
+    return `${label} wajib diisi minimal ${min} karakter.`;
+  }
+  if (trimmed.length > max) {
+    return `${label} maksimal ${max} karakter.`;
+  }
+  return null;
+}
+
+export function validateLoginCredentials(email: string, password: string): string | null {
+  const trimmedEmail = email.trim();
+  if (!trimmedEmail || trimmedEmail.length > INPUT_LIMITS.emailMax) {
+    return 'Masukkan alamat email staf yang valid (maksimal 120 karakter).';
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    return 'Format alamat email tidak valid.';
+  }
+  if (password.length < INPUT_LIMITS.passwordMin || password.length > INPUT_LIMITS.passwordMax) {
+    return `Kata sandi harus terdiri dari ${INPUT_LIMITS.passwordMin} hingga ${INPUT_LIMITS.passwordMax} karakter.`;
+  }
+  return null;
+}

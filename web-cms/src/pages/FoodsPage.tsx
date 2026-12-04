@@ -27,6 +27,7 @@ import {
   PageHeader,
   SkeletonBlock,
 } from '../components/NeoPrimitives';
+import { useIsMobileViewport } from '../components/NeoComponents';
 import { UpsertFoodInput } from '../services/cmsRepository';
 import { CmsFoodRecord } from '../types/models';
 
@@ -75,6 +76,7 @@ export const FoodsPage: React.FC = () => {
     moduleFilter,
     clearModuleFilter,
   } = useAuth();
+  const isMobile = useIsMobileViewport();
 
   const [foods, setFoods] = useState<CmsFoodRecord[]>([]);
   const [maxDeviation, setMaxDeviation] = useState<number>(30);
@@ -773,6 +775,7 @@ export const FoodsPage: React.FC = () => {
           />
         ) : (
           <>
+            {!isMobile ? (
             <div className="neo-table-wrap">
               <table className="neo-table">
                 <thead>
@@ -873,6 +876,73 @@ export const FoodsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            ) : (
+            <div className="neo-mobile-cards" aria-label="Daftar Makanan Mobile">
+              {pagedFoods.map((food) => {
+                const check = validateAtwater(food, maxDeviation);
+                return (
+                  <article key={`m-${food.id}`} className="neo-mobile-card-item">
+                    <div className="neo-mobile-card-head">
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700 }}>{food.name}</div>
+                        <div className="neo-muted-sm">
+                          {food.category} · <strong className="tabular-nums">{food.calories_per_100g} kkal/100g</strong>
+                        </div>
+                      </div>
+                      <span className={`neo-badge ${food.is_active ? 'neo-badge-green' : 'neo-badge-recess'}`}>
+                        {food.is_active ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </div>
+                    <div className="neo-mobile-card-meta tabular-nums">
+                      <span>P {food.protein_per_100g}g · K {food.carbs_per_100g}g · L {food.fat_per_100g}g</span>
+                      {food.yolo_class ? (
+                        <span className="neo-badge neo-badge-recess neo-mono">{food.yolo_class}</span>
+                      ) : (
+                        <span className="neo-badge neo-badge-hazard">Belum peta YOLO</span>
+                      )}
+                      {!check.isValid && (
+                        <span className="neo-badge neo-badge-alert">
+                          Deviasi {check.deviationPercent.toFixed(0)}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="neo-mobile-card-actions">
+                      {canWrite && (
+                        <>
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm"
+                            onClick={() => startEdit(food)}
+                          >
+                            <PenLine size={14} aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm neo-btn-hazard"
+                            onClick={() => void handleToggleActive(food)}
+                          >
+                            <Archive size={14} aria-hidden="true" />
+                            <span>{food.is_active ? 'Nonaktifkan' : 'Aktifkan'}</span>
+                          </button>
+                        </>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          className="neo-btn neo-btn-sm neo-btn-alert"
+                          onClick={() => setDeleteTarget(food)}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          <span>Hapus</span>
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            )}
 
             {totalPages > 1 && (
               <div className="neo-row-between">

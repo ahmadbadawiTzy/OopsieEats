@@ -1,0 +1,236 @@
+{
+  "mode": "before",
+  "timestamp": "2026-12-04T00:45:59.511Z",
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "overflowChecks": [
+    {
+      "viewport": "desktop",
+      "page": "login",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "desktop",
+      "page": "dashboard",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "desktop",
+      "page": "users",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "desktop",
+      "page": "foods",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "desktop",
+      "page": "articles-list",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "desktop",
+      "page": "article-editor",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "desktop",
+      "page": "media",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "desktop",
+      "page": "staff",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "login",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "dashboard",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "users",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "foods",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "articles-list",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "article-editor",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "media",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "tablet",
+      "page": "staff",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "mobile",
+      "page": "login",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "mobile",
+      "page": "dashboard",
+      "scrollWidth": 613,
+      "innerWidth": 390,
+      "hasOverflow": true
+    },
+    {
+      "viewport": "mobile",
+      "page": "users",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "mobile",
+      "page": "foods",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "mobile",
+      "page": "articles-list",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "mobile",
+      "page": "article-editor",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "mobile",
+      "page": "media",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "mobile",
+      "page": "staff",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "login",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "dashboard",
+      "scrollWidth": 613,
+      "innerWidth": 360,
+      "hasOverflow": true
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "users",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "foods",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "articles-list",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "article-editor",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "media",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "hasOverflow": false
+    },
+    {
+      "viewport": "small-mobile",
+      "page": "staff",
+      "scrollWidth": 360,
+      "innerWidth": 360,
+      "hasOverflow": false
+    }
+  ],
+  "interactions": {
+    "mobileDrawerEscapeClosed": false
+  }
+}

@@ -7,9 +7,6 @@
 --      dengan Firebase Project ID: nutriview-943cd.
 --   2. Isi tabel `public.cms_staff` dengan UID staf aktif (content_editor/admin/super_admin).
 --   3. Jangan hapus policy lama sebelum langkah (1) aktif agar upload mobile tidak terputus.
---
--- Selaras 100% dengan harness lokal:
---   scripts/local-supabase/migrations/20261128120000_oopsieeats_storage_rls.sql
 -- ==============================================================================
 
 -- 1a. Bucket privat `food-history-images` (foto scan makanan, profil user, media internal CMS)
@@ -40,13 +37,27 @@ ON CONFLICT (id) DO UPDATE SET
   file_size_limit = 5242880,
   allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp'];
 
--- 2. Tabel allowlist staf CMS (dikelola via Admin SDK / SQL saat promosi/suspensi)
+-- 2. Tabel allowlist staf CMS (dikelola via Admin SDK / SQL saat promosi/suspensi/delegasi)
 CREATE TABLE IF NOT EXISTS public.cms_staff (
-  uid        text PRIMARY KEY,
-  role       text NOT NULL CHECK (role IN ('content_editor', 'admin', 'super_admin')),
-  created_at timestamptz NOT NULL DEFAULT now()
+  uid         text PRIMARY KEY,
+  role        text NOT NULL CHECK (role IN ('content_editor', 'admin', 'super_admin')),
+  permissions text[] NOT NULL DEFAULT '{}'::text[],
+  created_at  timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE public.cms_staff
+  ADD COLUMN IF NOT EXISTS permissions text[] NOT NULL DEFAULT '{}'::text[];
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'cms_staff_permissions_valid'
+  ) THEN
+    ALTER TABLE public.cms_staff
+      ADD CONSTRAINT cms_staff_permissions_valid
+      CHECK (permissions <@ ARRAY['articles:publish', 'users:profile_photo.read']::text[]);
+  END IF;
+END $$;
 ALTER TABLE public.cms_staff ENABLE ROW LEVEL SECURITY;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.cms_staff FROM PUBLIC, anon, authenticated;
 
 -- 3. Aktifkan Row Level Security pada storage.objects
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
@@ -98,6 +109,27 @@ AS $$
     AND EXISTS (
       SELECT 1 FROM public.cms_staff
       WHERE uid = public.oopsieeats_firebase_sub() AND role = 'super_admin'
+    );
+$$;
+
+-- Verifikasi akses baca foto profil pengguna:
+-- Hanya super_admin atau admin yang secara eksplisit didelegasikan 'users:profile_photo.read'.
+-- Staf biasa (content_editor/staff) tidak pernah memperoleh akses ini.
+CREATE OR REPLACE FUNCTION public.oopsieeats_can_read_profile_photos()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT public.oopsieeats_is_verified_cms_staff()
+    AND EXISTS (
+      SELECT 1 FROM public.cms_staff
+      WHERE uid = public.oopsieeats_firebase_sub()
+        AND (
+          role = 'super_admin'
+          OR (role = 'admin' AND 'users:profile_photo.read' = ANY(permissions))
+        )
     );
 $$;
 
@@ -173,6 +205,17 @@ USING (
   AND (
     public.oopsieeats_is_mobile_owner(name)
     OR public.oopsieeats_is_cms_staff_reader(name)
+    OR (
+      public.oopsieeats_can_read_profile_photos()
+      AND name NOT LIKE '%..%'
+      AND (
+        name LIKE 'users/%/profile/%'
+        OR (
+          (storage.foldername(name))[2] = 'profile'
+          AND (storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media')
+        )
+      )
+    )
   )
 );
 
@@ -255,6 +298,58 @@ USING (
     public.oopsieeats_is_cms_staff_owner(name)
     OR public.oopsieeats_is_super_admin()
   )
+);
+
+-- These restrictive policies also apply if another permissive policy survives.
+-- Keep consumer-owned folders and public cover reads on their existing paths.
+DROP POLICY IF EXISTS "CMS private namespace read guard" ON storage.objects;
+CREATE POLICY "CMS private namespace read guard"
+ON storage.objects AS RESTRICTIVE FOR SELECT TO anon, authenticated
+USING (
+  bucket_id <> 'food-history-images'
+  OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
+  OR public.oopsieeats_is_cms_staff_reader(name)
+);
+
+DROP POLICY IF EXISTS "CMS namespace insert guard" ON storage.objects;
+CREATE POLICY "CMS namespace insert guard"
+ON storage.objects AS RESTRICTIVE FOR INSERT TO anon, authenticated
+WITH CHECK (
+  (bucket_id <> 'cms-public-media' AND (
+    bucket_id <> 'food-history-images'
+    OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
+  ))
+  OR public.oopsieeats_is_cms_staff_owner(name)
+);
+
+DROP POLICY IF EXISTS "CMS namespace update guard" ON storage.objects;
+CREATE POLICY "CMS namespace update guard"
+ON storage.objects AS RESTRICTIVE FOR UPDATE TO anon, authenticated
+USING (
+  (bucket_id <> 'cms-public-media' AND (
+    bucket_id <> 'food-history-images'
+    OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
+  ))
+  OR public.oopsieeats_is_cms_staff_owner(name)
+)
+WITH CHECK (
+  (bucket_id <> 'cms-public-media' AND (
+    bucket_id <> 'food-history-images'
+    OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
+  ))
+  OR public.oopsieeats_is_cms_staff_owner(name)
+);
+
+DROP POLICY IF EXISTS "CMS namespace delete guard" ON storage.objects;
+CREATE POLICY "CMS namespace delete guard"
+ON storage.objects AS RESTRICTIVE FOR DELETE TO anon, authenticated
+USING (
+  (bucket_id <> 'cms-public-media' AND (
+    bucket_id <> 'food-history-images'
+    OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
+  ))
+  OR public.oopsieeats_is_cms_staff_owner(name)
+  OR public.oopsieeats_is_super_admin()
 );
 
 -- ==============================================================================

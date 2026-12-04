@@ -345,6 +345,8 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
 
       // Open Content Management and verify Publish button is disabled for default content_editor
       fireEvent.click(screen.getByTestId('nav-content'));
+      const createBtn = await screen.findByTestId('btn-create-article');
+      fireEvent.click(createBtn);
       await waitFor(() => {
         expect(screen.getByTestId('btn-publish-article')).toBeDisabled();
       });

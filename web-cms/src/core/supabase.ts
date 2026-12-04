@@ -162,6 +162,43 @@ export async function createSignedMediaUrl(
   return { signedUrl: data.signedUrl, expiresAt };
 }
 
+export const PROFILE_PHOTO_SIGNED_TTL_SECONDS = 120; // 2 menit
+
+export function isSafeUserProfilePhotoPath(storagePath: string, targetUserId: string): boolean {
+  if (!storagePath || !targetUserId || storagePath.includes('..') || storagePath.includes('\\')) {
+    return false;
+  }
+  const normalized = storagePath.replace(/^\/+/, '');
+  if (normalized.startsWith('cms-media/') || normalized.startsWith('cms-public-media/')) {
+    return false;
+  }
+  const isProfileScoped =
+    normalized.startsWith(`${targetUserId}/profile/`) ||
+    normalized.startsWith(`users/${targetUserId}/profile/`);
+  return isProfileScoped && /^[a-zA-Z0-9._/-]+$/.test(normalized);
+}
+
+export async function createSignedUserProfilePhotoUrl(
+  storagePath: string,
+  targetUserId: string,
+  expiresInSeconds = PROFILE_PHOTO_SIGNED_TTL_SECONDS,
+): Promise<{ signedUrl: string; expiresAt: string }> {
+  const normalized = storagePath.replace(/^\/+/, '');
+  if (!isSafeUserProfilePhotoPath(normalized, targetUserId)) {
+    throw new Error('Path foto profil tidak valid atau tidak sesuai kepemilikan akun.');
+  }
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.storage
+    .from(SUPABASE_MEDIA_BUCKET)
+    .createSignedUrl(normalized, expiresInSeconds);
+
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message ?? 'Gagal membuat signed URL foto profil.');
+  }
+  const expiresAt = new Date(Date.now() + expiresInSeconds * 1000).toISOString();
+  return { signedUrl: data.signedUrl, expiresAt };
+}
+
 export async function deletePrivateMediaFromStorage(
   storagePath: string,
   ownerUid?: string,
@@ -174,5 +211,32 @@ export async function deletePrivateMediaFromStorage(
   const { error } = await supabase.storage.from(bucket).remove([storagePath]);
   if (error) {
     throw new Error(`Gagal menghapus file dari Supabase Storage: ${error.message}`);
+  }
+}
+
+export async function syncCmsStaffPermissionsToSupabase(targetUid: string): Promise<void> {
+  if (!isSupabaseConfigured || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    return;
+  }
+  const user = getFirebaseAuth().currentUser;
+  if (!user) {
+    throw new Error('Sesi Firebase tidak tersedia untuk sinkronisasi izin Storage.');
+  }
+  const firebaseToken = await user.getIdToken();
+  const baseUrl = SUPABASE_URL.replace(/\/+$/, '');
+  const res = await fetch(`${baseUrl}/functions/v1/sync-cms-staff`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${firebaseToken}`,
+    },
+    body: JSON.stringify({ targetUid }),
+  });
+  if (!res.ok) {
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(
+      errBody.error || `Sinkronisasi izin Storage Supabase gagal (HTTP ${res.status}).`,
+    );
   }
 }

@@ -21,10 +21,12 @@ import {
   PageHeader,
   SkeletonBlock,
 } from '../components/NeoPrimitives';
+import { useIsMobileViewport } from '../components/NeoComponents';
 import { CmsArticleRecord, CmsMediaRecord } from '../types/models';
 
 export const MediaPage: React.FC = () => {
   const { actor, service, handleServiceError, checkPermission, showToast } = useAuth();
+  const isMobile = useIsMobileViewport();
 
   const [media, setMedia] = useState<CmsMediaRecord[]>([]);
   const [articles, setArticles] = useState<CmsArticleRecord[]>([]);
@@ -255,6 +257,8 @@ export const MediaPage: React.FC = () => {
             />
           </div>
         ) : (
+          <>
+          {!isMobile ? (
           <div className="neo-table-wrap">
             <table className="neo-table">
               <thead>
@@ -351,6 +355,87 @@ export const MediaPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          ) : (
+          <div className="neo-mobile-cards" aria-label="Daftar Media Mobile">
+            {media.map((item) => {
+              const isPublic =
+                item.bucket === SUPABASE_PUBLIC_MEDIA_BUCKET || Boolean(item.public_url);
+              const expired = !isPublic && isSignedUrlExpired(item.signed_url_expires_at);
+              const refs = usedUrls.get(item.public_url || item.signed_url) ?? [];
+              const canDeleteItem =
+                canDelete && (item.uploaded_by === actor.id || actor.role === 'super_admin');
+
+              return (
+                <article key={`m-${item.id}`} className="neo-mobile-card-item">
+                  <div className="neo-mobile-card-head">
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, wordBreak: 'break-word' }}>{item.file_name}</div>
+                      <div className="neo-muted-sm">
+                        {item.mime_type} · {Math.max(1, Math.round(item.size_bytes / 1024))} KB
+                      </div>
+                    </div>
+                    {isPublic ? (
+                      <span className="neo-badge neo-badge-green">Sampul Publik</span>
+                    ) : (
+                      <span className={`neo-badge ${expired ? 'neo-badge-hazard' : 'neo-badge-recess'}`}>
+                        {expired ? 'Privat (Kedaluwarsa)' : 'Privat (1 Jam)'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="neo-mobile-card-meta">
+                    <span>{item.uploaded_by_name}</span>
+                    <span>·</span>
+                    <span>{formatWibDateTime(item.created_at)}</span>
+                    {refs.length > 0 && (
+                      <span className="neo-badge neo-badge-cobalt">Dipakai {refs.length} artikel</span>
+                    )}
+                  </div>
+                  <div className="neo-mobile-card-actions">
+                    {(item.public_url || item.signed_url) && (
+                      <button
+                        type="button"
+                        className="neo-btn neo-btn-sm"
+                        onClick={() => setPreviewItem(item)}
+                      >
+                        <Eye size={14} aria-hidden="true" />
+                        <span>Lihat</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="neo-btn neo-btn-sm neo-btn-lime"
+                      onClick={() => void handleCopyUrl(item)}
+                    >
+                      <Copy size={14} aria-hidden="true" />
+                      <span>Salin URL</span>
+                    </button>
+                    {!isPublic && (
+                      <button
+                        type="button"
+                        className="neo-btn neo-btn-sm"
+                        onClick={() => void handleRefresh(item)}
+                      >
+                        <RefreshCw size={14} aria-hidden="true" />
+                        <span>Perbarui</span>
+                      </button>
+                    )}
+                    {canDeleteItem && (
+                      <button
+                        type="button"
+                        className="neo-btn neo-btn-sm neo-btn-alert"
+                        onClick={() => setDeleteTarget(item)}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                        <span>Hapus</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          )}
+          </>
         )}
       </section>
 

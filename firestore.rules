@@ -299,7 +299,9 @@ service cloud.firestore {
             (data.role != 'user' && data.status == 'active') ||
             (data.role == 'user' && data.status in ['active', 'pending_profile'])) &&
           data.permissions is list && data.permissions.size() <= 1 &&
-          (data.permissions == [] || (data.role == 'content_editor' && data.permissions == ['articles:publish'])) &&
+          (data.permissions == [] ||
+            (data.role == 'content_editor' && data.permissions == ['articles:publish']) ||
+            (data.role == 'admin' && data.permissions == ['users:profile_photo.read'])) &&
           data.is_profile_complete is bool &&
           log.new_role == data.role && log.new_permissions == data.permissions) ||
          ((isSuperAdmin() || resource.data.role == 'user') &&
@@ -566,7 +568,9 @@ service cloud.firestore {
           data.action == 'STAFF_ROLE_UPDATE' &&
           ('new_role' in data) && data.new_role in ['user', 'staff', 'content_editor', 'admin', 'super_admin'] &&
           ('new_permissions' in data) && data.new_permissions is list && data.new_permissions.size() <= 1 &&
-          (data.new_permissions == [] || data.new_permissions == ['articles:publish'])
+          (data.new_permissions == [] ||
+            (data.new_role == 'content_editor' && data.new_permissions == ['articles:publish']) ||
+            (data.new_role == 'admin' && data.new_permissions == ['users:profile_photo.read']))
         )) &&
         // Enforce server-generated timestamp (prevents client clock/backdating forgery)
         data.created_at == request.time;

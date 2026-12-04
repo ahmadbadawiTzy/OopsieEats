@@ -1,9 +1,41 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { OopsieEatsLogo } from '../components/OopsieEatsLogo';
 import { InlineAlert, NeoModal } from '../components/NeoPrimitives';
+import { validateLoginCredentials } from '../core/security';
 import { CmsAuthError } from '../services/cmsRepository';
+
+const THROTTLE_STORAGE_KEY = 'oopsieeats_login_throttle';
+
+interface ThrottleState {
+  attempts: number;
+  lockedUntilMs: number;
+  strikes: number;
+}
+
+function readThrottleState(): ThrottleState {
+  try {
+    const raw = sessionStorage.getItem(THROTTLE_STORAGE_KEY);
+    if (!raw) return { attempts: 0, lockedUntilMs: 0, strikes: 0 };
+    const parsed = JSON.parse(raw) as Partial<ThrottleState>;
+    return {
+      attempts: typeof parsed.attempts === 'number' ? parsed.attempts : 0,
+      lockedUntilMs: typeof parsed.lockedUntilMs === 'number' ? parsed.lockedUntilMs : 0,
+      strikes: typeof parsed.strikes === 'number' ? parsed.strikes : 0,
+    };
+  } catch {
+    return { attempts: 0, lockedUntilMs: 0, strikes: 0 };
+  }
+}
+
+function writeThrottleState(state: ThrottleState): void {
+  try {
+    sessionStorage.setItem(THROTTLE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Abaikan jika sessionStorage dibatasi
+  }
+}
 
 export const LoginPage: React.FC = () => {
   const { login, authError, service } = useAuth();
@@ -11,8 +43,13 @@ export const LoginPage: React.FC = () => {
   const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [failedAttempts, setFailedAttempts] = useState(0);
-  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [failedAttempts, setFailedAttempts] = useState(() => readThrottleState().attempts);
+  const [strikes, setStrikes] = useState(() => readThrottleState().strikes);
+  const [lockoutSeconds, setLockoutSeconds] = useState(() => {
+    const remaining = Math.ceil((readThrottleState().lockedUntilMs - Date.now()) / 1000);
+    return remaining > 0 ? remaining : 0;
+  });
 
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
@@ -26,30 +63,46 @@ export const LoginPage: React.FC = () => {
       setLockoutSeconds((prev) => {
         if (prev <= 1) {
           setFailedAttempts(0);
+          writeThrottleState({ attempts: 0, lockedUntilMs: 0, strikes });
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [lockoutSeconds]);
+  }, [lockoutSeconds, strikes]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (lockoutSeconds > 0) return;
+    setLocalError(null);
+
+    const validationErr = validateLoginCredentials(email, password);
+    if (validationErr) {
+      setLocalError(validationErr);
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const ok = await login(email, password);
+      const ok = await login(email.trim(), password);
       if (ok) {
         setFailedAttempts(0);
+        setStrikes(0);
+        writeThrottleState({ attempts: 0, lockedUntilMs: 0, strikes: 0 });
       } else {
-        setFailedAttempts((prev) => {
-          const next = prev + 1;
-          if (next >= 5) {
-            setLockoutSeconds(60);
-          }
-          return next;
-        });
+        const nextAttempts = failedAttempts + 1;
+        setFailedAttempts(nextAttempts);
+        if (nextAttempts >= 5) {
+          const nextStrikes = strikes + 1;
+          const cooldownSeconds = Math.min(30 * Math.pow(2, nextStrikes - 1), 120);
+          const lockedUntilMs = Date.now() + cooldownSeconds * 1000;
+          setStrikes(nextStrikes);
+          setLockoutSeconds(cooldownSeconds);
+          writeThrottleState({ attempts: nextAttempts, lockedUntilMs, strikes: nextStrikes });
+        } else {
+          writeThrottleState({ attempts: nextAttempts, lockedUntilMs: 0, strikes });
+        }
       }
     } finally {
       setSubmitting(false);
@@ -83,37 +136,15 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 20,
-        background: 'var(--neo-canvas)',
-      }}
-    >
-      <div className="neo-card" style={{ maxWidth: 460, width: '100%' }}>
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            textAlign: 'center',
-            marginBottom: 20,
-            gap: 12,
-          }}
-        >
-          <OopsieEatsLogo size={56} />
-          <div className="neo-brand-box" style={{ width: '100%', marginBottom: 0, justifyContent: 'center' }}>
-            <div>
-              <h1 className="neo-brand-title" style={{ fontSize: '1.35rem' }}>
-                OopsieEats Web CMS
-              </h1>
-              <p className="neo-brand-subtitle">
-                Portal internal pengelola katalog makanan, artikel, dan akun
-              </p>
-            </div>
+    <div className="neo-login-shell">
+      <div className="neo-card neo-login-card">
+        <div className="neo-login-header">
+          <OopsieEatsLogo size={52} />
+          <div className="neo-login-brand">
+            <h1 className="neo-login-brand-title">OopsieEats Web CMS</h1>
+            <p className="neo-brand-subtitle">
+              Portal internal pengelola katalog makanan, artikel, dan akun
+            </p>
           </div>
         </div>
 
@@ -124,12 +155,12 @@ export const LoginPage: React.FC = () => {
                 Terlalu banyak percobaan gagal (5/5). Coba lagi dalam {lockoutSeconds} detik.
               </InlineAlert>
             </div>
-          ) : authError ? (
+          ) : (localError || authError) ? (
             <div data-testid="auth-error-banner">
               <InlineAlert tone="error">
-                <div>{authError}</div>
-                {failedAttempts > 0 && (
-                  <div style={{ fontSize: '0.8rem', marginTop: 4 }}>
+                <div>{localError ?? authError}</div>
+                {failedAttempts > 0 && !localError && (
+                  <div className="neo-muted-sm" style={{ marginTop: 4 }}>
                     Percobaan gagal: {failedAttempts}/5 sebelum jeda keamanan otomatis.
                   </div>
                 )}
@@ -148,10 +179,14 @@ export const LoginPage: React.FC = () => {
                 type="email"
                 autoComplete="username"
                 required
+                maxLength={120}
                 className="neo-input"
                 placeholder="nama.staf@oopsieeats.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setLocalError(null);
+                }}
               />
             </div>
 
@@ -163,21 +198,12 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   data-testid="btn-open-forgot-modal"
+                  className="neo-link-btn"
                   onClick={() => {
                     setForgotEmail(email);
                     setForgotError(null);
                     setForgotSuccess(null);
                     setShowForgotModal(true);
-                  }}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    color: 'var(--neo-cobalt)',
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    textDecoration: 'underline',
-                    cursor: 'pointer',
-                    padding: 0,
                   }}
                 >
                   Lupa kata sandi?
@@ -190,9 +216,13 @@ export const LoginPage: React.FC = () => {
                   type={visible ? 'text' : 'password'}
                   autoComplete="current-password"
                   required
+                  maxLength={128}
                   className="neo-input"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setLocalError(null);
+                  }}
                 />
                 <button
                   type="button"
@@ -224,9 +254,12 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          <p className="neo-help" style={{ textAlign: 'center', margin: 0 }}>
-            Khusus akun staf internal OopsieEats. Pengguna aplikasi mobile tidak memiliki akses ke portal ini.
-          </p>
+          <div className="neo-login-note">
+            <ShieldCheck size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              Khusus akun staf internal terverifikasi. Sesi aktif otomatis berakhir setelah 8 jam atau saat keluar sesi.
+            </span>
+          </div>
         </div>
       </div>
 

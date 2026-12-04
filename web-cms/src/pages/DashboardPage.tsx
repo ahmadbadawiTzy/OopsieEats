@@ -17,7 +17,8 @@ import {
   OnboardingChecklist,
 } from '../components/OnboardingChecklist';
 import { formatWibDateTime } from '../core/security';
-import { CmsDashboardSummary } from '../types/models';
+import { isSupabaseConfigured } from '../core/supabase';
+import { CmsDashboardSummary, CmsSessionInfo } from '../types/models';
 
 interface AttentionItem {
   id: string;
@@ -31,6 +32,7 @@ interface AttentionItem {
 export const DashboardPage: React.FC = () => {
   const { actor, service, navigateWithFilter, checkPermission } = useAuth();
   const [summary, setSummary] = useState<CmsDashboardSummary | null>(null);
+  const [sessionInfo, setSessionInfo] = useState<CmsSessionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(() => {
@@ -54,8 +56,12 @@ export const DashboardPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await service.getDashboardSummary(actor);
+      const [data, sess] = await Promise.all([
+        service.getDashboardSummary(actor),
+        service.getSessionInfo ? service.getSessionInfo().catch(() => null) : Promise.resolve(null),
+      ]);
       setSummary(data);
+      setSessionInfo(sess);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Gagal memuat ringkasan operasional.');
     } finally {
@@ -387,8 +393,7 @@ export const DashboardPage: React.FC = () => {
                         <th>Waktu (WIB)</th>
                         <th>Aksi</th>
                         <th>Pelaku</th>
-                        <th>Target</th>
-                        <th>Rincian</th>
+                        <th>Target & Rincian</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -401,7 +406,7 @@ export const DashboardPage: React.FC = () => {
                             <span className="neo-badge neo-badge-recess">{log.action}</span>
                           </td>
                           <td>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                               <span className="neo-mono" style={{ fontSize: '0.78rem' }}>
                                 {log.performed_by}
                               </span>
@@ -409,10 +414,12 @@ export const DashboardPage: React.FC = () => {
                             </div>
                           </td>
                           <td style={{ fontSize: '0.82rem' }}>
-                            {log.user_email || log.entity_id}
-                          </td>
-                          <td style={{ fontSize: '0.82rem', color: 'var(--neo-ink-secondary)' }}>
-                            {log.details}
+                            <div style={{ fontWeight: 600 }}>
+                              {log.user_email || log.entity_id}
+                            </div>
+                            <div style={{ color: 'var(--neo-ink-secondary)', marginTop: 2 }}>
+                              {log.details}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -523,6 +530,34 @@ export const DashboardPage: React.FC = () => {
                   </span>
                   <ArrowRight size={15} aria-hidden="true" />
                 </button>
+              )}
+            </div>
+          </section>
+
+          <section className="neo-card neo-stack-sm" aria-label="Status Sistem dan Sesi">
+            <h2 className="neo-section-title" style={{ marginBottom: 4 }}>
+              Status Sistem & Sesi
+            </h2>
+            <div className="neo-stack-sm" style={{ fontSize: '0.84rem' }}>
+              <div className="neo-row-between">
+                <span style={{ color: 'var(--neo-ink-secondary)' }}>Autentikasi & Database</span>
+                <span className={`neo-badge ${sessionInfo?.mode === 'firebase' ? 'neo-badge-lime' : 'neo-badge-recess'}`}>
+                  {sessionInfo?.mode === 'firebase' ? 'Firebase Live' : 'Mode Uji / Memori'}
+                </span>
+              </div>
+              <div className="neo-row-between">
+                <span style={{ color: 'var(--neo-ink-secondary)' }}>Storage Media</span>
+                <span className={`neo-badge ${isSupabaseConfigured ? 'neo-badge-lime' : 'neo-badge-recess'}`}>
+                  {isSupabaseConfigured ? 'Supabase Terhubung' : 'Mode Lokal'}
+                </span>
+              </div>
+              {typeof sessionInfo?.remainingMinutes === 'number' && (
+                <div className="neo-row-between">
+                  <span style={{ color: 'var(--neo-ink-secondary)' }}>Sisa Masa Sesi</span>
+                  <span className="neo-mono" style={{ fontWeight: 700 }}>
+                    {sessionInfo.remainingMinutes} menit
+                  </span>
+                </div>
               )}
             </div>
           </section>

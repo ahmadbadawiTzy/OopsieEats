@@ -7,6 +7,7 @@ export type PermissionKey =
   | 'dashboard:view'
   | 'users:read'
   | 'users:suspend'
+  | 'users:profile_photo.read'
   | 'foods:read'
   | 'foods:write'
   | 'foods:delete'

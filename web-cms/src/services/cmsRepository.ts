@@ -2,7 +2,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  documentId,
   getDoc,
   getDocFromServer,
   writeBatch,
@@ -13,6 +12,8 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
+  where,
 } from 'firebase/firestore';
 import {
   EmailAuthProvider,
@@ -36,11 +37,15 @@ import {
 } from '../core/rbac';
 import {
   createSignedMediaUrl,
+  createSignedUserProfilePhotoUrl,
   deletePrivateMediaFromStorage,
+  isSafeUserProfilePhotoPath,
   isSignedUrlExpired,
+  PROFILE_PHOTO_SIGNED_TTL_SECONDS,
   SIGNED_URL_TTL_SECONDS,
   SUPABASE_MEDIA_BUCKET,
   SUPABASE_PUBLIC_MEDIA_BUCKET,
+  syncCmsStaffPermissionsToSupabase,
   uploadPrivateMediaToStorage,
   uploadPublicCoverToStorage,
   validateMediaUploadFile,
@@ -96,6 +101,7 @@ export interface UpsertArticleInput {
   category_id: string;
   summary: string;
   content_markdown: string;
+  structured_content?: string;
   cover_image_url?: string;
   status: ArticleStatus;
 }
@@ -147,6 +153,10 @@ export interface CmsDataService {
     newRole: UserRole,
     permissions: PermissionKey[],
   ): Promise<CmsUserRecord>;
+  getUserProfilePhotoUrl(
+    actor: CmsUserRecord,
+    targetUserId: string,
+  ): Promise<{ url: string; expiresAt: string; source: 'signed_storage' | 'verified_url' } | null>;
 
   listFoods(actor: CmsUserRecord): Promise<CmsFoodRecord[]>;
   upsertFood(actor: CmsUserRecord, input: UpsertFoodInput): Promise<CmsFoodRecord>;
@@ -246,6 +256,8 @@ function mapFirestoreUser(id: string, data: Record<string, unknown>): CmsUserRec
     is_active: status === 'active' || status === 'pending_profile',
     is_profile_complete: isProfileCompleteFromDoc(data as Parameters<typeof isProfileCompleteFromDoc>[0]),
     permissions: Array.isArray(data.permissions) ? (data.permissions as PermissionKey[]) : [],
+    photo_url: typeof data.photo_url === 'string' && isSafeHttpsUrl(data.photo_url) ? data.photo_url : undefined,
+    photo_path: typeof data.photo_path === 'string' && data.photo_path.trim() ? data.photo_path.trim() : undefined,
     mfa_enforced: data.mfa_enforced === true,
     deactivation_reason: typeof data.deactivation_reason === 'string' ? data.deactivation_reason : undefined,
     created_at: typeof data.created_at === 'string' ? data.created_at : new Date().toISOString(),
@@ -261,8 +273,8 @@ function mapFirestoreUser(id: string, data: Record<string, unknown>): CmsUserRec
  * - 12 dokumen legacy menulis `created_at` sebagai STRING (kadang bukan ISO ketat).
  * - `writeAuditLog()` baru menulis `created_at: serverTimestamp()` (Firestore Timestamp).
  *
- * Firestore menolak `orderBy('created_at')` yang konsisten pada tipe campuran,
- * sehingga normalisasi dilakukan di klien sebelum sorting. Nilai yang tidak bisa
+ * Firestore mengurutkan nilai berdasarkan tipe sebelum nilainya, sehingga
+ * hasil query Timestamp dan string digabungkan di klien. Nilai yang tidak bisa
  * diparse tetap dikembalikan apa adanya agar tidak menghilangkan jejak audit.
  */
 export function normalizeAuditLogCreatedAt(value: unknown): string {
@@ -812,7 +824,12 @@ export class InMemoryCmsDataService implements CmsDataService {
       );
     }
 
-    const sanitizedPermissions = newRole === 'content_editor' ? permissions.filter((p) => p === 'articles:publish') : [];
+    const sanitizedPermissions =
+      newRole === 'content_editor'
+        ? permissions.filter((p) => p === 'articles:publish')
+        : newRole === 'admin'
+          ? permissions.filter((p) => p === 'users:profile_photo.read')
+          : [];
     const updated: CmsUserRecord = {
       ...target,
       role: newRole,
@@ -831,6 +848,55 @@ export class InMemoryCmsDataService implements CmsDataService {
       `Role ${target.role} -> ${newRole}; permissions=[${sanitizedPermissions.join(', ')}]`,
     );
     return updated;
+  }
+
+  public async getUserProfilePhotoUrl(
+    actor: CmsUserRecord,
+    targetUserId: string,
+  ): Promise<{ url: string; expiresAt: string; source: 'signed_storage' | 'verified_url' } | null> {
+    this.verifyActiveSession(actor);
+    assertPermission(
+      actor,
+      'users:profile_photo.read',
+      'Otorisasi ditolak: Anda tidak memiliki izin membaca foto profil pengguna.',
+    );
+    const target = this.users.find((u) => u.id === targetUserId);
+    if (!target) {
+      throw new CmsAuthError('NOT_FOUND', 'Pengguna target tidak ditemukan.');
+    }
+    const expiresAt = new Date(Date.now() + PROFILE_PHOTO_SIGNED_TTL_SECONDS * 1000).toISOString();
+    if (target.photo_path) {
+      if (!isSafeUserProfilePhotoPath(target.photo_path, target.id)) {
+        throw new CmsAuthError('VALIDATION_ERROR', 'Path foto profil pengguna tidak valid.');
+      }
+      this.recordAudit(
+        actor,
+        'USER_PROFILE_PHOTO_VIEW',
+        'user',
+        target.id,
+        `Membuka foto profil terproteksi (${target.email}) via signed URL`,
+      );
+      return {
+        url: `https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/sign/food-history-images/${target.photo_path}?token=sim-profile-token`,
+        expiresAt,
+        source: 'signed_storage',
+      };
+    }
+    if (target.photo_url && isSafeHttpsUrl(target.photo_url)) {
+      this.recordAudit(
+        actor,
+        'USER_PROFILE_PHOTO_VIEW',
+        'user',
+        target.id,
+        `Membuka URL foto profil terverifikasi (${target.email})`,
+      );
+      return {
+        url: target.photo_url,
+        expiresAt,
+        source: 'verified_url',
+      };
+    }
+    return null;
   }
 
   public async listFoods(actor: CmsUserRecord): Promise<CmsFoodRecord[]> {
@@ -1032,6 +1098,7 @@ export class InMemoryCmsDataService implements CmsDataService {
       category_name: category?.name ?? existing?.category_name ?? 'Umum',
       summary: input.summary.trim(),
       content_markdown: input.content_markdown,
+      structured_content: input.structured_content ?? existing?.structured_content,
       cover_image_url: input.cover_image_url?.trim() || undefined,
       status: input.status,
       author_id: existing?.author_id ?? actor.id,
@@ -1535,7 +1602,7 @@ export class FirebaseCmsDataService implements CmsDataService {
           ? getDocs(query(collection(db, 'users'), limit(200)))
           : Promise.resolve(null),
         hasPermission(actor, 'audit_logs:read')
-          ? getDocs(query(collection(db, 'cms_audit_logs'), orderBy(documentId(), 'desc'), limit(20)))
+          ? this.readRecentAuditLogs(5)
           : Promise.resolve(null),
         getDoc(doc(db, 'cms_config', 'global')).catch(() => null),
       ]);
@@ -1584,11 +1651,7 @@ export class FirebaseCmsDataService implements CmsDataService {
         announcements_active: announcements.filter((a) => a.is_active === true).length,
         media_total: mediaSnap?.size ?? 0,
       },
-      recent_logs: logsSnap
-        ? sortAuditLogsByCreatedAtDesc(
-            logsSnap.docs.map((d) => mapAuditLogDoc(d.id, d.data() as Record<string, unknown>)),
-          ).slice(0, 5)
-        : [],
+      recent_logs: logsSnap ?? [],
     };
   }
 
@@ -1652,6 +1715,13 @@ export class FirebaseCmsDataService implements CmsDataService {
 } },
     );
 
+    if (
+      actor.role === 'super_admin' &&
+      (target.role === 'super_admin' || target.role === 'admin' || target.role === 'content_editor')
+    ) {
+      await syncCmsStaffPermissionsToSupabase(target.id);
+    }
+
     return {
       ...target,
       status: nextStatus,
@@ -1687,7 +1757,12 @@ export class FirebaseCmsDataService implements CmsDataService {
       );
     }
 
-    const sanitizedPermissions = newRole === 'content_editor' ? permissions.filter((p) => p === 'articles:publish') : [];
+    const sanitizedPermissions =
+      newRole === 'content_editor'
+        ? permissions.filter((p) => p === 'articles:publish')
+        : newRole === 'admin'
+          ? permissions.filter((p) => p === 'users:profile_photo.read')
+          : [];
     const nowIso = new Date().toISOString();
     const nextIsProfileComplete = newRole !== 'user' ? true : target.is_profile_complete;
     const nextStatus =
@@ -1714,6 +1789,8 @@ export class FirebaseCmsDataService implements CmsDataService {
       { ref, fields: updateFields },
     );
 
+    await syncCmsStaffPermissionsToSupabase(target.id);
+
     return {
       ...target,
       role: newRole,
@@ -1723,6 +1800,58 @@ export class FirebaseCmsDataService implements CmsDataService {
       updated_at: nowIso,
       updated_by: actor.id,
     };
+  }
+
+  public async getUserProfilePhotoUrl(
+    actor: CmsUserRecord,
+    targetUserId: string,
+  ): Promise<{ url: string; expiresAt: string; source: 'signed_storage' | 'verified_url' } | null> {
+    await this.ensureLiveSession(actor);
+    assertPermission(
+      actor,
+      'users:profile_photo.read',
+      'Otorisasi ditolak: Anda tidak memiliki izin membaca foto profil pengguna.',
+    );
+    const db = getFirebaseDb();
+    const snap = await getDoc(doc(db, 'users', targetUserId));
+    if (!snap.exists()) {
+      throw new CmsAuthError('NOT_FOUND', 'Pengguna target tidak ditemukan di Firestore.');
+    }
+    const target = mapFirestoreUser(snap.id, snap.data() as Record<string, unknown>);
+    if (target.photo_path) {
+      const signed = await createSignedUserProfilePhotoUrl(target.photo_path, target.id);
+      await this.writeAuditLog(
+        actor,
+        'USER_PROFILE_PHOTO_VIEW',
+        'user',
+        target.id,
+        `Membuka foto profil terproteksi (${target.email}) via signed URL 120d`,
+        target.id,
+        target.email,
+      );
+      return {
+        url: signed.signedUrl,
+        expiresAt: signed.expiresAt,
+        source: 'signed_storage',
+      };
+    }
+    if (target.photo_url && isSafeHttpsUrl(target.photo_url)) {
+      await this.writeAuditLog(
+        actor,
+        'USER_PROFILE_PHOTO_VIEW',
+        'user',
+        target.id,
+        `Membuka URL foto profil terverifikasi (${target.email})`,
+        target.id,
+        target.email,
+      );
+      return {
+        url: target.photo_url,
+        expiresAt: new Date(Date.now() + PROFILE_PHOTO_SIGNED_TTL_SECONDS * 1000).toISOString(),
+        source: 'verified_url',
+      };
+    }
+    return null;
   }
 
   public async listFoods(actor: CmsUserRecord): Promise<CmsFoodRecord[]> {
@@ -2020,6 +2149,8 @@ export class FirebaseCmsDataService implements CmsDataService {
     const snap = await getDocs(query(collection(db, 'cms_articles'), orderBy('updated_at', 'desc'), limit(200)));
     return snap.docs.map((d) => {
       const data = d.data() as Record<string, unknown>;
+      const rawContent = typeof data.content === 'string' ? data.content : '';
+      const isStructuredV2 = rawContent.trim().startsWith('{"version":2');
       return {
         id: d.id,
         title: String(data.title ?? ''),
@@ -2027,7 +2158,8 @@ export class FirebaseCmsDataService implements CmsDataService {
         category_id: data.category_id != null ? String(data.category_id) : '',
         category_name: String(data.category_name ?? 'Umum'),
         summary: String(data.summary ?? data.excerpt ?? ''),
-        content_markdown: String(data.content_markdown ?? data.content ?? ''),
+        content_markdown: String(data.content_markdown ?? (isStructuredV2 ? '' : rawContent)),
+        structured_content: isStructuredV2 ? rawContent : undefined,
         cover_image_url: typeof data.cover_image_url === 'string' ? data.cover_image_url : undefined,
         status: (data.status as ArticleStatus) ?? 'draft',
         author_id: String(data.author_id ?? ''),
@@ -2097,6 +2229,12 @@ export class FirebaseCmsDataService implements CmsDataService {
         ? (typeof existingData?.published_at === 'string' ? existingData.published_at : nowIso)
         : (typeof existingData?.published_at === 'string' ? existingData.published_at : undefined);
 
+    const structuredContent =
+      input.structured_content ??
+      (typeof existingData?.content === 'string' && existingData.content.trim().startsWith('{"version":2')
+        ? existingData.content
+        : undefined);
+
     const record: CmsArticleRecord = {
       id,
       title: input.title.trim(),
@@ -2105,6 +2243,7 @@ export class FirebaseCmsDataService implements CmsDataService {
       category_name: categoryName,
       summary: input.summary.trim(),
       content_markdown: input.content_markdown,
+      structured_content: structuredContent,
       cover_image_url: cleanCover,
       status: input.status,
       author_id: String(existingData?.author_id ?? actor.id),
@@ -2113,12 +2252,13 @@ export class FirebaseCmsDataService implements CmsDataService {
       published_at: publishedAt,
     };
 
+    const { structured_content: _omitStructured, ...firestoreRecord } = record;
     const payload = stripUndefined({
-      ...record,
+      ...firestoreRecord,
       id: numericId,
       category_id: numericCategoryId,
       excerpt: record.summary,
-      content: record.content_markdown,
+      content: structuredContent ?? record.content_markdown,
       cover_image_url: cleanCover ?? null,
       created_at: existingData?.created_at ?? nowIso,
     });
@@ -2571,14 +2711,22 @@ export class FirebaseCmsDataService implements CmsDataService {
   public async listAuditLogs(actor: CmsUserRecord): Promise<CmsAuditLogRecord[]> {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'audit_logs:read');
-    const db = getFirebaseDb();
-    // Jangan orderBy('created_at') di Firestore: 12 dokumen legacy menyimpan string,
-    // sedangkan writeAuditLog() menyimpan serverTimestamp (Timestamp). Tipe campuran
-    // membuat urutan tidak deterministik. Ambil halaman terbatas, normalisasi, lalu
-    // urutkan menurun di klien dan potong ke batas respons sebelumnya (200).
-    const snap = await getDocs(query(collection(db, 'cms_audit_logs'), orderBy(documentId(), 'desc'), limit(500)));
-    const normalized = snap.docs.map((d) => mapAuditLogDoc(d.id, d.data() as Record<string, unknown>));
-    return sortAuditLogsByCreatedAtDesc(normalized).slice(0, 200);
+    return this.readRecentAuditLogs(200);
+  }
+
+  private async readRecentAuditLogs(count: number): Promise<CmsAuditLogRecord[]> {
+    const logs = collection(getFirebaseDb(), 'cms_audit_logs');
+    // Firestore range filters compare values of the same type. Read both
+    // Timestamp and legacy string dates so neither type crowds out the other.
+    const [current, legacy] = await Promise.all([
+      getDocs(query(logs, where('created_at', '>=', Timestamp.fromMillis(-62135596800000)),
+        orderBy('created_at', 'desc'), limit(count))),
+      getDocs(query(logs, where('created_at', '>=', ''),
+        orderBy('created_at', 'desc'), limit(500))),
+    ]);
+    const normalized = [...current.docs, ...legacy.docs]
+      .map((entry) => mapAuditLogDoc(entry.id, entry.data() as Record<string, unknown>));
+    return sortAuditLogsByCreatedAtDesc(normalized).slice(0, count);
   }
 
   public async changePassword(

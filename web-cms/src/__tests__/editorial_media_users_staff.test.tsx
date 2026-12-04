@@ -21,7 +21,7 @@ const superAdmin: CmsUserRecord = {
 };
 
 describe('OopsieEats CMS 2.0 — Editorial, Media, Users & Staff Pages', () => {
-  it('ContentPage shows 3 tabs, raw Markdown mobile warning, article edit, and announcement active toggle', async () => {
+  it('ContentPage shows 3 tabs, TipTap WYSIWYG editor, Reference Manager, and announcement active toggle', async () => {
     const service = new InMemoryCmsDataService();
     render(
       <AuthProvider service={service} initialActor={superAdmin}>
@@ -35,11 +35,16 @@ describe('OopsieEats CMS 2.0 — Editorial, Media, Users & Staff Pages', () => {
     expect(screen.getByRole('tab', { name: /Kategori/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Pengumuman Aplikasi/i })).toBeInTheDocument();
 
-    // Typing raw Markdown triggers mobile SelectableText warning
-    fireEvent.change(screen.getByTestId('input-article-markdown'), {
-      target: { value: '## Judul Besar\n**Teks Tebal** untuk uji' },
+    // List view renders first without eagerly mounting TipTapEditor
+    expect(screen.queryByTestId('tiptap-editor-content')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('btn-create-article'));
+
+    // TipTap rich-text editor & Reference Manager present after opening editor (lazy-loaded)
+    await waitFor(() => {
+      expect(screen.getByTestId('tiptap-editor-content')).toBeInTheDocument();
     });
-    expect(screen.getByText(/Simbol Markdown terdeteksi/i)).toBeInTheDocument();
+    expect(screen.getByTestId('reference-manager')).toBeInTheDocument();
+    expect(screen.getByTestId('btn-preview-article')).toBeInTheDocument();
 
     // Switch to Pengumuman Aplikasi tab & check single-active mobile note
     fireEvent.click(screen.getByRole('tab', { name: /Pengumuman Aplikasi/i }));

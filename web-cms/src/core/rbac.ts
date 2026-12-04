@@ -36,6 +36,7 @@ const ROLE_BASE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'dashboard:view',
     'users:read',
     'users:suspend',
+    'users:profile_photo.read',
     'foods:read',
     'foods:write',
     'foods:delete',
@@ -54,6 +55,10 @@ const ROLE_BASE_PERMISSIONS: Record<UserRole, PermissionKey[]> = {
     'audit_logs:read',
   ],
 };
+
+export function getRoleBasePermissions(role: UserRole): PermissionKey[] {
+  return [...(ROLE_BASE_PERMISSIONS[role] ?? [])];
+}
 
 export const ALL_STAFF_ROLES: UserRole[] = ['super_admin', 'admin', 'content_editor', 'staff'];
 
@@ -156,6 +161,11 @@ export function getEffectivePermissions(subject: RbacSubject | null | undefined)
   if (subject.role === 'content_editor' && Array.isArray(subject.permissions)) {
     if (subject.permissions.includes('articles:publish')) {
       base.add('articles:publish');
+    }
+  }
+  if (subject.role === 'admin' && Array.isArray(subject.permissions)) {
+    if (subject.permissions.includes('users:profile_photo.read')) {
+      base.add('users:profile_photo.read');
     }
   }
   if (subject.role === 'super_admin') {

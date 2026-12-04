@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, History, KeyRound, Settings2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { canChangeRoleOrPermissions } from '../core/rbac';
+import { ALL_STAFF_ROLES, canChangeRoleOrPermissions, getRoleBasePermissions } from '../core/rbac';
 import { buildSafeCsv, formatWibDateTime } from '../core/security';
-import { AccountStatusBadge, RoleBadge } from '../components/NeoComponents';
+import { AccountStatusBadge, RoleBadge, UserAvatar, useIsMobileViewport } from '../components/NeoComponents';
 import {
   ConfirmDialog,
   EmptyState,
@@ -27,6 +27,7 @@ export const StaffAccessPage: React.FC = () => {
     moduleFilter,
     clearModuleFilter,
   } = useAuth();
+  const isMobile = useIsMobileViewport();
 
   const [activeTab, setActiveTab] = useState<StaffTab>('team');
   const [users, setUsers] = useState<CmsUserRecord[]>([]);
@@ -127,7 +128,11 @@ export const StaffAccessPage: React.FC = () => {
 
   const requestRoleChange = (target: CmsUserRecord, newRole: UserRole) => {
     const nextPerms: PermissionKey[] =
-      newRole === 'content_editor' ? target.permissions.filter((p) => p === 'articles:publish') : [];
+      newRole === 'content_editor'
+        ? target.permissions.filter((p) => p === 'articles:publish')
+        : newRole === 'admin'
+          ? target.permissions.filter((p) => p === 'users:profile_photo.read')
+          : [];
     setConfirmAction({
       title: 'Ubah Peran Akun',
       message: `Ubah peran ${target.email} dari "${target.role}" menjadi "${newRole}"? Perubahan ini langsung berlaku pada sesi berikutnya dan tercatat di jejak audit.`,
@@ -145,6 +150,20 @@ export const StaffAccessPage: React.FC = () => {
       message: hasPub
         ? `Cabut izin terbit artikel langsung dari ${target.email}?`
         : `Izinkan ${target.email} menerbitkan artikel langsung ke aplikasi mobile?`,
+      confirmLabel: 'Konfirmasi',
+      tone: 'primary',
+      run: () => executeRoleMutation(target, target.role, nextPerms),
+    });
+  };
+
+  const handleTogglePhotoPermission = (target: CmsUserRecord) => {
+    const hasPhotoRead = target.permissions.includes('users:profile_photo.read');
+    const nextPerms: PermissionKey[] = hasPhotoRead ? [] : ['users:profile_photo.read'];
+    setConfirmAction({
+      title: hasPhotoRead ? 'Cabut Izin Foto Profil' : 'Berikan Izin Foto Profil',
+      message: hasPhotoRead
+        ? `Cabut izin melihat foto profil pengguna terproteksi dari ${target.email}?`
+        : `Izinkan ${target.email} melihat foto profil pengguna secara teraudit?`,
       confirmLabel: 'Konfirmasi',
       tone: 'primary',
       run: () => executeRoleMutation(target, target.role, nextPerms),
@@ -271,6 +290,8 @@ export const StaffAccessPage: React.FC = () => {
           {loading ? (
             <SkeletonBlock height={140} />
           ) : (
+            <>
+            {!isMobile ? (
             <div className="neo-table-wrap">
               <table className="neo-table">
                 <thead>
@@ -286,12 +307,16 @@ export const StaffAccessPage: React.FC = () => {
                   {users.map((u) => {
                     const editable = canManageStaff && canChangeRoleOrPermissions(actor, u);
                     const hasPublish = u.permissions.includes('articles:publish');
+                    const hasPhotoRead = u.permissions.includes('users:profile_photo.read');
                     return (
                       <tr key={u.id} data-testid={`staff-row-${u.id}`}>
                         <td>
-                          <div style={{ fontWeight: 700 }}>{u.name}</div>
-                          <div style={{ fontSize: '0.8rem', color: 'var(--neo-ink-secondary)' }}>
-                            {u.email}
+                          <div className="neo-user-cell">
+                            <UserAvatar name={u.name} size="sm" />
+                            <div className="neo-user-cell-meta">
+                              <div className="neo-user-cell-name">{u.name}</div>
+                              <div className="neo-user-cell-email">{u.email}</div>
+                            </div>
                           </div>
                         </td>
                         <td>
@@ -303,6 +328,8 @@ export const StaffAccessPage: React.FC = () => {
                         <td style={{ fontSize: '0.82rem' }}>
                           {hasPublish ? (
                             <span className="neo-badge neo-badge-lime">Izin Terbit Artikel</span>
+                          ) : hasPhotoRead ? (
+                            <span className="neo-badge neo-badge-lime">Akses Foto Profil</span>
                           ) : (
                             <span style={{ color: 'var(--neo-ink-muted)' }}>Standar peran</span>
                           )}
@@ -336,6 +363,16 @@ export const StaffAccessPage: React.FC = () => {
                                   {hasPublish ? 'Cabut Izin Terbit' : 'Beri Izin Terbit'}
                                 </button>
                               )}
+                              {u.role === 'admin' && (
+                                <button
+                                  type="button"
+                                  data-testid={`btn-toggle-photo-${u.id}`}
+                                  className="neo-btn neo-btn-sm neo-btn-hazard"
+                                  onClick={() => handleTogglePhotoPermission(u)}
+                                >
+                                  {hasPhotoRead ? 'Cabut Izin Foto' : 'Beri Izin Foto'}
+                                </button>
+                              )}
                             </div>
                           ) : (
                             <span className="neo-badge neo-badge-recess">Hanya Baca</span>
@@ -347,7 +384,104 @@ export const StaffAccessPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            ) : (
+            <div className="neo-mobile-cards" aria-label="Daftar Staf Mobile">
+              {users.map((u) => {
+                const editable = canManageStaff && canChangeRoleOrPermissions(actor, u);
+                const hasPublish = u.permissions.includes('articles:publish');
+                const hasPhotoRead = u.permissions.includes('users:profile_photo.read');
+                return (
+                  <article key={`m-staff-${u.id}`} className="neo-mobile-card-item">
+                    <div className="neo-mobile-card-head">
+                      <div className="neo-user-cell">
+                        <UserAvatar name={u.name} size="sm" />
+                        <div className="neo-user-cell-meta">
+                          <div className="neo-user-cell-name">{u.name}</div>
+                          <div className="neo-user-cell-email">{u.email}</div>
+                        </div>
+                      </div>
+                      <AccountStatusBadge status={u.status} />
+                    </div>
+                    <div className="neo-mobile-card-meta">
+                      <RoleBadge role={u.role} />
+                      {hasPublish && <span className="neo-badge neo-badge-lime">Izin Terbit</span>}
+                      {hasPhotoRead && <span className="neo-badge neo-badge-lime">Akses Foto Profil</span>}
+                    </div>
+                    {u.id !== actor.id && editable && (
+                      <div className="neo-mobile-card-actions">
+                        <select
+                          aria-label={`Ubah peran mobile ${u.email}`}
+                          className="neo-select"
+                          value={u.role}
+                          onChange={(e) => requestRoleChange(u, e.target.value as UserRole)}
+                        >
+                          <option value="user">Pengguna Aplikasi</option>
+                          <option value="staff">Staf Makanan</option>
+                          <option value="content_editor">Editor Konten</option>
+                          <option value="admin">Admin</option>
+                          <option value="super_admin">Super Admin</option>
+                        </select>
+                        {u.role === 'content_editor' && (
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm neo-btn-hazard"
+                            onClick={() => handleTogglePublishPermission(u)}
+                          >
+                            {hasPublish ? 'Cabut Izin Terbit' : 'Beri Izin Terbit'}
+                          </button>
+                        )}
+                        {u.role === 'admin' && (
+                          <button
+                            type="button"
+                            className="neo-btn neo-btn-sm neo-btn-hazard"
+                            onClick={() => handleTogglePhotoPermission(u)}
+                          >
+                            {hasPhotoRead ? 'Cabut Izin Foto' : 'Beri Izin Foto'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            )}
+            </>
           )}
+
+          <div className="neo-section-divider neo-stack-sm" data-testid="rbac-permission-matrix">
+            <h3 style={{ margin: 0, fontSize: '0.94rem' }}>Matriks Izin Standar Peran (Least Privilege)</h3>
+            <div className="neo-table-wrap">
+              <table className="neo-table">
+                <thead>
+                  <tr>
+                    <th>Peran</th>
+                    <th>Izin Bawaan</th>
+                    <th>Delegasi Opsional</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ALL_STAFF_ROLES.map((roleKey) => (
+                    <tr key={roleKey}>
+                      <td>
+                        <RoleBadge role={roleKey} />
+                      </td>
+                      <td style={{ fontSize: '0.78rem' }}>
+                        <span className="neo-mono">{getRoleBasePermissions(roleKey).join(', ')}</span>
+                      </td>
+                      <td style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>
+                        {roleKey === 'content_editor'
+                          ? 'articles:publish'
+                          : roleKey === 'admin'
+                            ? 'users:profile_photo.read'
+                            : '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </section>
       )}
 
@@ -401,6 +535,8 @@ export const StaffAccessPage: React.FC = () => {
               description="Ubah kata kunci pencarian atau filter jenis aksi."
             />
           ) : (
+            <>
+            {!isMobile ? (
             <div className="neo-table-wrap">
               <table className="neo-table">
                 <thead>
@@ -438,6 +574,27 @@ export const StaffAccessPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
+            ) : (
+            <div className="neo-mobile-cards" aria-label="Jejak Audit Mobile">
+              {filteredLogs.map((log) => (
+                <article key={`m-log-${log.id}`} className="neo-mobile-card-item">
+                  <div className="neo-mobile-card-head">
+                    <span className="neo-badge neo-badge-recess">{log.action}</span>
+                    <span className="neo-muted-sm">{formatWibDateTime(log.created_at)}</span>
+                  </div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                    Target: {log.user_email || log.entity_id}
+                  </div>
+                  <div className="neo-muted-sm">{log.details}</div>
+                  <div className="neo-mobile-card-meta">
+                    <RoleBadge role={log.actor_role ?? 'admin'} />
+                    <span className="neo-mono">{log.performed_by}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+            )}
+            </>
           )}
         </section>
       )}

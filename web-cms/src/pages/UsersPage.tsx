@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Ban, CheckCircle2, Eye } from 'lucide-react';
+import { Ban, Camera, CheckCircle2, Eye, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canManageTargetUser } from '../core/rbac';
-import { formatWibDateTime } from '../core/security';
-import { AccountStatusBadge, RoleBadge } from '../components/NeoComponents';
+import { formatWibDateTime, sanitizeSearchQuery } from '../core/security';
+import { AccountStatusBadge, PaginationBar, RoleBadge, UserAvatar, useIsMobileViewport } from '../components/NeoComponents';
 import {
   ConfirmDialog,
   EmptyState,
@@ -13,6 +13,8 @@ import {
   SkeletonBlock,
 } from '../components/NeoPrimitives';
 import { CmsUserRecord } from '../types/models';
+
+const USERS_PAGE_SIZE = 15;
 
 export const UsersPage: React.FC = () => {
   const {
@@ -24,14 +26,24 @@ export const UsersPage: React.FC = () => {
     moduleFilter,
     clearModuleFilter,
   } = useAuth();
+  const isMobile = useIsMobileViewport();
 
   const [users, setUsers] = useState<CmsUserRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
 
   const [inspectTarget, setInspectTarget] = useState<CmsUserRecord | null>(null);
+  const [photoState, setPhotoState] = useState<{
+    loading: boolean;
+    url: string | null;
+    expiresAt: string | null;
+    source: 'signed_storage' | 'verified_url' | null;
+    error: string | null;
+    empty: boolean;
+  }>({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
   const [suspendTarget, setSuspendTarget] = useState<CmsUserRecord | null>(null);
   const [suspendReason, setSuspendReason] = useState('');
   const [suspendError, setSuspendError] = useState<string | null>(null);
@@ -46,6 +58,7 @@ export const UsersPage: React.FC = () => {
       moduleFilter === 'deleted'
     ) {
       setStatusFilter(moduleFilter);
+      setPage(1);
       clearModuleFilter();
     }
   }, [moduleFilter, clearModuleFilter]);
@@ -80,6 +93,13 @@ export const UsersPage: React.FC = () => {
       );
     });
   }, [users, search, roleFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / USERS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedUsers = useMemo(
+    () => filteredUsers.slice((safePage - 1) * USERS_PAGE_SIZE, safePage * USERS_PAGE_SIZE),
+    [filteredUsers, safePage],
+  );
 
   if (!actor) return null;
 
@@ -137,7 +157,11 @@ export const UsersPage: React.FC = () => {
             style={{ flex: '1 1 220px' }}
             placeholder="Cari nama, email, atau ID akun..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            maxLength={120}
+            onChange={(e) => {
+              setSearch(sanitizeSearchQuery(e.target.value));
+              setPage(1);
+            }}
           />
 
           <select
@@ -146,7 +170,10 @@ export const UsersPage: React.FC = () => {
             className="neo-select"
             style={{ width: 'auto', minWidth: 160 }}
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="all">Semua Peran</option>
             <option value="user">Pengguna Aplikasi</option>
@@ -162,7 +189,10 @@ export const UsersPage: React.FC = () => {
             className="neo-select"
             style={{ width: 'auto', minWidth: 180 }}
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="all">Semua Status ({users.length})</option>
             <option value="active">Aktif</option>
@@ -187,9 +217,12 @@ export const UsersPage: React.FC = () => {
               setSearch('');
               setRoleFilter('all');
               setStatusFilter('all');
+              setPage(1);
             }}
           />
         ) : (
+          <>
+          {!isMobile ? (
           <div className="neo-table-wrap">
             <table className="neo-table">
               <thead>
@@ -202,14 +235,17 @@ export const UsersPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredUsers.map((u) => {
+                {pagedUsers.map((u) => {
                   const manageable = canSuspend && canManageTargetUser(actor, u);
                   return (
                     <tr key={u.id} data-testid={`user-row-${u.id}`}>
                       <td>
-                        <div style={{ fontWeight: 700 }}>{u.name}</div>
-                        <div style={{ fontSize: '0.8rem', color: 'var(--neo-ink-secondary)' }}>
-                          {u.email}
+                        <div className="neo-user-cell">
+                          <UserAvatar name={u.name} size="sm" />
+                          <div className="neo-user-cell-meta">
+                            <div className="neo-user-cell-name">{u.name}</div>
+                            <div className="neo-user-cell-email">{u.email}</div>
+                          </div>
                         </div>
                       </td>
                       <td>
@@ -272,6 +308,78 @@ export const UsersPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          ) : (
+          <div className="neo-mobile-cards" aria-label="Daftar Pengguna Mobile">
+            {pagedUsers.map((u) => {
+              const manageable = canSuspend && canManageTargetUser(actor, u);
+              return (
+                <article key={`m-${u.id}`} className="neo-mobile-card-item">
+                  <div className="neo-mobile-card-head">
+                    <div className="neo-user-cell">
+                      <UserAvatar name={u.name} size="sm" />
+                      <div className="neo-user-cell-meta">
+                        <div className="neo-user-cell-name">{u.name}</div>
+                        <div className="neo-user-cell-email">{u.email}</div>
+                      </div>
+                    </div>
+                    <AccountStatusBadge status={u.status} />
+                  </div>
+                  <div className="neo-mobile-card-meta">
+                    <RoleBadge role={u.role} />
+                    <span>Terdaftar {formatWibDateTime(u.created_at)}</span>
+                  </div>
+                  <div className="neo-mobile-card-actions">
+                    <button
+                      type="button"
+                      className="neo-btn neo-btn-sm"
+                      onClick={() => setInspectTarget(u)}
+                    >
+                      <Eye size={14} aria-hidden="true" />
+                      <span>Detail</span>
+                    </button>
+                    {manageable ? (
+                      u.status === 'suspended' ? (
+                        <button
+                          type="button"
+                          className="neo-btn neo-btn-sm neo-btn-green"
+                          onClick={() => setReactivateTarget(u)}
+                        >
+                          <CheckCircle2 size={14} aria-hidden="true" />
+                          <span>Aktifkan</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="neo-btn neo-btn-sm neo-btn-alert"
+                          onClick={() => {
+                            setSuspendTarget(u);
+                            setSuspendReason('');
+                            setSuspendError(null);
+                          }}
+                        >
+                          <Ban size={14} aria-hidden="true" />
+                          <span>Tangguhkan</span>
+                        </button>
+                      )
+                    ) : (
+                      <span className="neo-badge neo-badge-recess">Dilindungi</span>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          )}
+
+          <PaginationBar
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={filteredUsers.length}
+            pageSize={USERS_PAGE_SIZE}
+            onPageChange={setPage}
+            itemLabel="pengguna"
+          />
+          </>
         )}
       </section>
 
@@ -279,7 +387,10 @@ export const UsersPage: React.FC = () => {
       <NeoModal
         open={inspectTarget !== null}
         title="Detail Akun Pengguna"
-        onClose={() => setInspectTarget(null)}
+        onClose={() => {
+          setInspectTarget(null);
+          setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
+        }}
       >
         {inspectTarget && (
           <div className="neo-stack">
@@ -307,12 +418,100 @@ export const UsersPage: React.FC = () => {
                 </InlineAlert>
               )}
             </div>
+
+            <div className="neo-card-recess neo-stack-sm" data-testid="user-profile-photo-section">
+              <div className="neo-row-between">
+                <strong style={{ fontSize: '0.86rem' }}>Foto Profil Pengguna</strong>
+                {checkPermission('users:profile_photo.read') ? (
+                  <span className="neo-badge neo-badge-lime">Akses Teraudit</span>
+                ) : (
+                  <span className="neo-badge neo-badge-recess">Terbatas</span>
+                )}
+              </div>
+
+              {!checkPermission('users:profile_photo.read') ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: 'var(--neo-ink-secondary)' }}>
+                  <Lock size={14} aria-hidden="true" />
+                  <span>Izin `users:profile_photo.read` diperlukan untuk melihat foto profil privat pengguna.</span>
+                </div>
+              ) : photoState.url ? (
+                <div className="neo-stack-sm">
+                  <img
+                    src={photoState.url}
+                    alt={`Foto profil ${inspectTarget.name}`}
+                    data-testid="user-profile-photo-img"
+                    style={{
+                      width: 96,
+                      height: 96,
+                      objectFit: 'cover',
+                      borderRadius: 'var(--neo-radius)',
+                      border: 'var(--neo-border)',
+                    }}
+                  />
+                  <div style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>
+                    {photoState.source === 'signed_storage'
+                      ? `Signed URL sementara berlaku hingga ${formatWibDateTime(photoState.expiresAt)}`
+                      : 'URL foto profil terverifikasi'}
+                  </div>
+                </div>
+              ) : photoState.empty ? (
+                <div style={{ fontSize: '0.82rem', color: 'var(--neo-ink-secondary)' }}>
+                  Pengguna belum mengunggah foto profil khusus.
+                </div>
+              ) : (
+                <div className="neo-stack-sm">
+                  {photoState.error && <InlineAlert tone="error">{photoState.error}</InlineAlert>}
+                  <div>
+                    <button
+                      type="button"
+                      data-testid="btn-load-user-photo"
+                      className="neo-btn neo-btn-sm"
+                      disabled={photoState.loading}
+                      onClick={async () => {
+                        setPhotoState({ loading: true, url: null, expiresAt: null, source: null, error: null, empty: false });
+                        try {
+                          const res = await service.getUserProfilePhotoUrl(actor, inspectTarget.id);
+                          if (!res) {
+                            setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: true });
+                          } else {
+                            setPhotoState({
+                              loading: false,
+                              url: res.url,
+                              expiresAt: res.expiresAt,
+                              source: res.source,
+                              error: null,
+                              empty: false,
+                            });
+                          }
+                        } catch (err) {
+                          setPhotoState({
+                            loading: false,
+                            url: null,
+                            expiresAt: null,
+                            source: null,
+                            error: err instanceof Error ? err.message : 'Gagal memuat foto profil terproteksi.',
+                            empty: false,
+                          });
+                        }
+                      }}
+                    >
+                      <Camera size={14} aria-hidden="true" />
+                      <span>{photoState.loading ? 'Memuat Signed URL...' : 'Muat Foto Profil (Teraudit)'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <div style={{ textAlign: 'right' }}>
               <button
                 type="button"
                 data-testid="btn-close-user-modal"
                 className="neo-btn"
-                onClick={() => setInspectTarget(null)}
+                onClick={() => {
+                  setInspectTarget(null);
+                  setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
+                }}
               >
                 Tutup
               </button>

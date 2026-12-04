@@ -1,5 +1,27 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AccountStatus, ArticleStatus, UserRole } from '../types/rbac';
+
+export function useIsMobileViewport(breakpointPx = 768): boolean {
+  const getMatches = () =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(`(max-width: ${breakpointPx}px)`).matches
+      : false;
+
+  const [isMobile, setIsMobile] = useState<boolean>(getMatches);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mq = window.matchMedia(`(max-width: ${breakpointPx}px)`);
+    const onChange = () => setIsMobile(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [breakpointPx]);
+
+  return isMobile;
+}
 
 export const RoleBadge: React.FC<{ role: UserRole }> = ({ role }) => {
   switch (role) {
@@ -42,6 +64,60 @@ export const ArticleStatusBadge: React.FC<{ status: ArticleStatus }> = ({ status
   }
 };
 
+export const UserAvatar: React.FC<{
+  name: string;
+  size?: 'sm' | 'md' | 'lg';
+}> = ({ name, size = 'md' }) => {
+  const initial = (name || '?').trim().charAt(0).toUpperCase() || '?';
+  return (
+    <span aria-hidden="true" className={`neo-avatar neo-avatar-${size}`}>
+      {initial}
+    </span>
+  );
+};
+
+export const PaginationBar: React.FC<{
+  page: number;
+  totalPages: number;
+  totalItems: number;
+  pageSize: number;
+  onPageChange: (nextPage: number) => void;
+  itemLabel?: string;
+}> = ({ page, totalPages, totalItems, pageSize, onPageChange, itemLabel = 'data' }) => {
+  if (totalItems <= pageSize) return null;
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(page * pageSize, totalItems);
+  return (
+    <div className="neo-pagination" role="navigation" aria-label={`Paginasi ${itemLabel}`}>
+      <span>
+        Menampilkan <strong className="tabular-nums">{start}–{end}</strong> dari{' '}
+        <strong className="tabular-nums">{totalItems}</strong> {itemLabel}
+      </span>
+      <div className="neo-row">
+        <button
+          type="button"
+          className="neo-btn neo-btn-sm"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          Sebelumnya
+        </button>
+        <span className="tabular-nums">
+          Hal. {page} / {totalPages}
+        </span>
+        <button
+          type="button"
+          className="neo-btn neo-btn-sm"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+        >
+          Berikutnya
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const StatCard: React.FC<{
   label: string;
   value: number | string;
@@ -49,12 +125,7 @@ export const StatCard: React.FC<{
   accent?: 'lime' | 'hazard' | 'lilac' | 'paper';
   onClick?: () => void;
 }> = ({ label, value, subtitle, accent = 'paper', onClick }) => {
-  const bgMap = {
-    lime: 'var(--neo-lime)',
-    hazard: 'var(--neo-hazard)',
-    lilac: 'var(--neo-lilac)',
-    paper: 'var(--neo-paper)',
-  };
+  const accentClass = `neo-stat-${accent}`;
 
   const inner = (
     <>
@@ -68,8 +139,7 @@ export const StatCard: React.FC<{
     return (
       <button
         type="button"
-        className="neo-card neo-card-interactive"
-        style={{ background: bgMap[accent] }}
+        className={`neo-card neo-card-interactive ${accentClass}`}
         onClick={onClick}
       >
         {inner}
@@ -78,7 +148,7 @@ export const StatCard: React.FC<{
   }
 
   return (
-    <div className="neo-card" style={{ background: bgMap[accent] }}>
+    <div className={`neo-card ${accentClass}`}>
       {inner}
     </div>
   );

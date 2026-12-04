@@ -1,0 +1,720 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model & Architecture (OopsieEats Firestore Schema)
+// ===============================================================
+//
+// Collection: users/{userId}
+// Document ID: Firebase Auth UID (strict multi-tenant isolation)
+// Fields:
+//   - id: int (required/optional, immutable) - Numeric identifier
+//   - uid: string (required, immutable) - Firebase Auth UID, must match userId
+//   - email: string (required, immutable, 3-100 chars) - User email address
+//   - full_name: string (required, 1-100 chars) - User display name
+//   - role: string (required, 'user' | 'super_admin' | 'admin' | 'content_editor')
+//   - status: string (optional, 'pending_profile' | 'active' | 'suspended' | 'deleted')
+//   - permissions: list (optional, granular permission strings managed only by super_admin)
+//   - is_active: bool (required) - Account status flag (legacy dual-write parity)
+//   - is_profile_complete: bool (optional) - Biodata completion state flag
+//   - photo_url: string (optional, <= 2048 chars) - Profile picture URL
+//   - photo_path: string (optional, <= 500 chars, scoped to '{userId}/...') - Supabase storage path
+//   - avatar_preset: string (optional, <= 50 chars) - Avatar identifier
+//   - profile: map (optional) - Physical biodata sub-map
+//       * sex: string ('male' | 'female') [REQUIRED if profile map present]
+//       * age: number (1 - 120) [REQUIRED if profile map present]
+//       * birth_date: string (optional, <= 35 chars, ISO-8601)
+//       * height_cm: number (50.0 - 250.0) [REQUIRED if profile map present]
+//       * weight_kg: number (20.0 - 300.0) [REQUIRED if profile map present]
+//       * activity_level: string ('sedentary'|'light'|'moderate'|'active'|'very_active')
+//       * goal: string ('lose_weight'|'maintain_weight'|'gain_weight')
+//       * profession: string (optional, <= 50 chars)
+//   - daily_target: map (optional) - Computed nutrition targets
+//       * calories_kcal, protein_g, carbs_g, fat_g: number (>= 0)
+//       * basis: map (optional, keys: bmr_kcal, tdee_kcal, formula)
+//   - created_at: string/timestamp (required, immutable) - Account creation timestamp
+//   - updated_at: string/timestamp (required) - Last modification timestamp
+//   - deactivation_reason: string (optional, <= 500 chars, admin/super_admin-only)
+//   - deleted_at: string/timestamp (optional)
+//   - last_login_at: string/timestamp (optional)
+//   - updated_by: string (optional, <= 128 chars)
+//
+// Subcollection: users/{userId}/meals/{mealId}
+// Document ID: Meal record ID
+// Scope: Strictly isolated to active owner (read/create/update/delete) + admin/super_admin delete for purge
+//
+// Collection: foods/{foodId}, cms_articles/{articleId}, cms_categories/{categoryId},
+//             cms_announcements/{announcementId}, cms_media/{mediaId}, cms_config/{configId},
+//             cms_audit_logs/{logId}
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -----------------------------------------------------------
+    // Core Helper Functions (4 Roles & 4 Account Statuses)
+    // -----------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function getUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isActiveAccount(docData) {
+      return docData.is_active == true &&
+        (!('status' in docData) || docData.status in ['active', 'pending_profile']);
+    }
+
+    // Checks that the signed-in user has an active account record
+    function isActiveUser() {
+      return isSignedIn() &&
+        exists(userDocPath(request.auth.uid)) &&
+        isActiveAccount(getUserData());
+    }
+
+    function isVerifiedOperator() {
+      return isSignedIn() && request.auth.token.email_verified == true &&
+        request.auth.token.auth_time >= request.time.toMillis() / 1000 - 28800 &&
+        getUserData().is_active == true && getUserData().status == 'active';
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedOperator() && getUserData().role == 'super_admin';
+    }
+
+    function isAdminOrAbove() {
+      return isVerifiedOperator() && getUserData().role in ['super_admin', 'admin'];
+    }
+
+    function isCmsStaff() {
+      return isVerifiedOperator() && getUserData().role in ['super_admin', 'admin', 'content_editor'];
+    }
+
+    function isFoodOperator() {
+      return isAdminOrAbove() || (isVerifiedOperator() && getUserData().role == 'staff');
+    }
+
+    function hasPermission(perm) {
+      return isSuperAdmin() ||
+        ('permissions' in getUserData() &&
+         getUserData().permissions is list &&
+         perm in getUserData().permissions);
+    }
+
+    function canPublishArticles() {
+      return isAdminOrAbove() || (isCmsStaff() && hasPermission('articles:publish'));
+    }
+
+    // String length & type helpers
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalHttpsUrl(data, field, maxLen) {
+      return !(field in data) || data[field] == null || data[field] == '' ||
+        (data[field] is string && data[field].size() <= maxLen &&
+         data[field].matches('^https://[^\\s]+$'));
+    }
+
+    function isValidOptionalId(data, field) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is int && data[field] >= 0) ||
+        (data[field] is string && data[field].size() >= 1 && data[field].size() <= 128);
+    }
+
+    function isValidDateOrTimestamp(val) {
+      return (val is timestamp) ||
+        (val is string && val.size() >= 10 && val.size() <= 40);
+    }
+
+    function isValidOptionalDateOrTimestamp(data, field) {
+      return !(field in data) || data[field] == null || isValidDateOrTimestamp(data[field]);
+    }
+
+    // Ensures storage object path is strictly under '{userId}/' with no path traversal
+    function isScopedStoragePath(path, userId) {
+      return path is string &&
+        path.size() > 0 &&
+        path.size() <= 500 &&
+        path.matches('^' + userId + '/[a-zA-Z0-9_\\-/\\.]+$') &&
+        !path.matches('.*\\.\\..*');
+    }
+
+    function isValidOptionalScopedPath(data, field, userId) {
+      return !(field in data) || data[field] == null ||
+        data[field] == '' || isScopedStoragePath(data[field], userId);
+    }
+
+    // -----------------------------------------------------------
+    // Profile, Biodata & Daily Target Validators
+    // -----------------------------------------------------------
+    function isValidProfile(profileMap) {
+      return profileMap is map &&
+        profileMap.keys().hasOnly([
+          'age', 'birth_date', 'sex', 'weight_kg',
+          'height_cm', 'activity_level', 'goal', 'profession'
+        ]) &&
+        profileMap.sex in ['male', 'female'] &&
+        profileMap.age is number && profileMap.age >= 1 && profileMap.age <= 120 &&
+        profileMap.height_cm is number && profileMap.height_cm >= 50.0 && profileMap.height_cm <= 250.0 &&
+        profileMap.weight_kg is number && profileMap.weight_kg >= 20.0 && profileMap.weight_kg <= 300.0 &&
+        profileMap.activity_level in ['sedentary', 'light', 'moderate', 'active', 'very_active'] &&
+        profileMap.goal in ['lose_weight', 'maintain_weight', 'gain_weight'] &&
+        isValidOptionalString(profileMap, 'birth_date', 35) &&
+        isValidOptionalString(profileMap, 'profession', 50);
+    }
+
+    function isValidTargetBasis(basisMap) {
+      return basisMap is map &&
+        basisMap.keys().hasOnly(['bmr_kcal', 'tdee_kcal', 'formula']) &&
+        (!('bmr_kcal' in basisMap) || (basisMap.bmr_kcal is number && basisMap.bmr_kcal >= 0 && basisMap.bmr_kcal <= 20000)) &&
+        (!('tdee_kcal' in basisMap) || (basisMap.tdee_kcal is number && basisMap.tdee_kcal >= 0 && basisMap.tdee_kcal <= 30000)) &&
+        isValidOptionalString(basisMap, 'formula', 50);
+    }
+
+    function isValidDailyTarget(targetMap) {
+      return targetMap is map &&
+        targetMap.keys().hasOnly(['calories_kcal', 'protein_g', 'carbs_g', 'fat_g', 'basis']) &&
+        targetMap.calories_kcal is number && targetMap.calories_kcal >= 0 && targetMap.calories_kcal <= 20000 &&
+        targetMap.protein_g is number && targetMap.protein_g >= 0 && targetMap.protein_g <= 2000 &&
+        targetMap.carbs_g is number && targetMap.carbs_g >= 0 && targetMap.carbs_g <= 3000 &&
+        targetMap.fat_g is number && targetMap.fat_g >= 0 && targetMap.fat_g <= 1000 &&
+        (!('basis' in targetMap) || targetMap.basis == null || isValidTargetBasis(targetMap.basis));
+    }
+
+    // Validate allowed fields for users collection to prevent schema pollution
+    function hasOnlyAllowedUserFields(data) {
+      return data.keys().hasOnly([
+        'id', 'uid', 'email', 'full_name', 'role', 'is_active',
+        'is_profile_complete', 'photo_url', 'photo_path', 'avatar_preset',
+        'profile', 'daily_target', 'created_at', 'updated_at',
+        'deactivation_reason', 'status', 'permissions', 'deleted_at',
+        'last_login_at', 'updated_by', 'last_admin_audit_id'
+      ]);
+    }
+
+    // Validate User Document Creation (Self-Registration)
+    function isValidUserCreate(userId) {
+      let data = request.resource.data;
+      return hasOnlyAllowedUserFields(data) &&
+        !('deactivation_reason' in data) &&
+        !('permissions' in data) &&
+        !('deleted_at' in data) &&
+        !('updated_by' in data) &&
+        !('last_admin_audit_id' in data) &&
+        request.auth.uid == userId &&
+        (!('id' in data) || (data.id is int && data.id >= 0)) &&
+        data.role == 'user' &&
+        data.is_active == true &&
+        (!('status' in data) || data.status in ['pending_profile', 'active']) &&
+        (!('uid' in data) || data.uid == userId) &&
+        isValidString(data.full_name, 1, 100) &&
+        isValidString(data.email, 3, 100) &&
+        (!('email' in request.auth.token) || data.email.lower() == request.auth.token.email.lower()) &&
+        isValidDateOrTimestamp(data.created_at) &&
+        isValidDateOrTimestamp(data.updated_at) &&
+        isValidOptionalDateOrTimestamp(data, 'last_login_at') &&
+        (!('is_profile_complete' in data) || data.is_profile_complete is bool) &&
+        isValidOptionalHttpsUrl(data, 'photo_url', 2048) &&
+        isValidOptionalScopedPath(data, 'photo_path', userId) &&
+        isValidOptionalString(data, 'avatar_preset', 50) &&
+        (!('profile' in data) || data.profile == null || isValidProfile(data.profile)) &&
+        (!('daily_target' in data) || data.daily_target == null || isValidDailyTarget(data.daily_target));
+    }
+
+    // Validate User Document Update by Active Owner
+    function isValidUserUpdateByOwner(userId) {
+      let data = request.resource.data;
+      let prev = resource.data;
+      return hasOnlyAllowedUserFields(data) &&
+        request.auth.uid == userId &&
+        // Deactivated or suspended/deleted accounts cannot modify their own user document
+        isActiveAccount(prev) &&
+        // Anti-Privilege Escalation & Account Tampering: role, is_active, permissions, deactivation_reason, deleted_at, updated_by immutable
+        data.role == prev.role &&
+        !data.diff(prev).affectedKeys().hasAny(['last_admin_audit_id']) &&
+        (prev.role == 'user' || !data.diff(prev).affectedKeys().hasAny(['status'])) &&
+        data.is_active == prev.is_active &&
+        (!('status' in data) || data.status in ['pending_profile', 'active']) &&
+        ((!('permissions' in data) && !('permissions' in prev)) ||
+         ('permissions' in prev && 'permissions' in data && data.permissions == prev.permissions)) &&
+        ((!('deactivation_reason' in data) && !('deactivation_reason' in prev)) ||
+         ('deactivation_reason' in prev && 'deactivation_reason' in data && data.deactivation_reason == prev.deactivation_reason)) &&
+        ((!('deleted_at' in data) && !('deleted_at' in prev)) ||
+         ('deleted_at' in prev && 'deleted_at' in data && data.deleted_at == prev.deleted_at)) &&
+        ((!('updated_by' in data) && !('updated_by' in prev)) ||
+         ('updated_by' in prev && 'updated_by' in data && data.updated_by == prev.updated_by)) &&
+        // Immutable Identity fields + Update-Bypass Defense: uid must equal userId, id must be non-negative int
+        (!('uid' in data) || data.uid == userId) &&
+        (!('uid' in prev) || data.uid == prev.uid) &&
+        (!('id' in data) || (data.id is int && data.id >= 0)) &&
+        (!('id' in prev) || data.id == prev.id) &&
+        (!('email' in prev) || data.email == prev.email) &&
+        (!('created_at' in prev) || data.created_at == prev.created_at) &&
+        // Updatable fields validation
+        isValidString(data.full_name, 1, 100) &&
+        isValidDateOrTimestamp(data.updated_at) &&
+        isValidOptionalDateOrTimestamp(data, 'last_login_at') &&
+        (!('is_profile_complete' in data) || data.is_profile_complete is bool) &&
+        isValidOptionalHttpsUrl(data, 'photo_url', 2048) &&
+        isValidOptionalScopedPath(data, 'photo_path', userId) &&
+        isValidOptionalString(data, 'avatar_preset', 50) &&
+        (!('profile' in data) || data.profile == null || isValidProfile(data.profile)) &&
+        (!('daily_target' in data) || data.daily_target == null || isValidDailyTarget(data.daily_target));
+    }
+
+    // A privileged update and its immutable audit record must commit together.
+    function isAuditedAccountChange(userId) {
+      let data = request.resource.data;
+      let auditId = data.last_admin_audit_id;
+      let path = /databases/$(database)/documents/cms_audit_logs/$(auditId);
+      let log = getAfter(path).data;
+      let changes = data.diff(resource.data).affectedKeys();
+      return isAdminOrAbove() && !isOwner(userId) &&
+        request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300 &&
+        auditId is string && auditId.matches('^log-[0-9]{13}-[a-zA-Z0-9_-]{4,40}$') &&
+        !exists(path) && log.id == auditId && log.user_id == userId &&
+        log.entity_id == userId && log.entity_type == 'user' &&
+        log.performed_by == request.auth.uid && log.created_at == request.time &&
+        data.updated_by == request.auth.uid && isValidDateOrTimestamp(data.updated_at) &&
+        ((isSuperAdmin() && log.action == 'STAFF_ROLE_UPDATE' &&
+          changes.hasOnly(['role', 'status', 'permissions', 'is_profile_complete', 'updated_at', 'updated_by', 'last_admin_audit_id']) &&
+          data.role in ['user', 'staff', 'content_editor', 'admin', 'super_admin'] &&
+          (!changes.hasAny(['status']) ||
+            (data.role != 'user' && data.status == 'active') ||
+            (data.role == 'user' && data.status in ['active', 'pending_profile'])) &&
+          data.permissions is list && data.permissions.size() <= 1 &&
+          (data.permissions == [] || (data.role == 'content_editor' && data.permissions == ['articles:publish'])) &&
+          data.is_profile_complete is bool &&
+          log.new_role == data.role && log.new_permissions == data.permissions) ||
+         ((isSuperAdmin() || resource.data.role == 'user') &&
+          changes.hasOnly(['status', 'is_active', 'deactivation_reason', 'updated_at', 'updated_by', 'last_admin_audit_id']) &&
+          isValidOptionalString(data, 'deactivation_reason', 500) &&
+          ((log.action == 'USER_SUSPEND' && data.status == 'suspended' && data.is_active == false) ||
+           (log.action == 'USER_ACTIVATE' && data.is_active == true &&
+            (data.status == 'active' || (data.role == 'user' && data.status == 'pending_profile'))))));
+    }
+
+    // -----------------------------------------------------------
+    // Meals Subcollection Validators
+    // -----------------------------------------------------------
+    function isValidMealTotals(totals) {
+      return totals is map &&
+        totals.keys().hasOnly(['calories_kcal', 'protein_g', 'carbs_g', 'fat_g']) &&
+        totals.calories_kcal is number && totals.calories_kcal >= 0 && totals.calories_kcal <= 50000 &&
+        totals.protein_g is number && totals.protein_g >= 0 && totals.protein_g <= 5000 &&
+        totals.carbs_g is number && totals.carbs_g >= 0 && totals.carbs_g <= 10000 &&
+        totals.fat_g is number && totals.fat_g >= 0 && totals.fat_g <= 5000;
+    }
+
+    function isValidMealImage(img, userId) {
+      return img is map &&
+        img.keys().hasOnly(['provider', 'bucket', 'path', 'mime_type', 'size_bytes', 'width', 'height']) &&
+        isValidString(img.provider, 1, 30) &&
+        isValidString(img.bucket, 1, 100) &&
+        isScopedStoragePath(img.path, userId) &&
+        isValidOptionalString(img, 'mime_type', 50) &&
+        (!('size_bytes' in img) || img.size_bytes == null || (img.size_bytes is int && img.size_bytes >= 0 && img.size_bytes <= 10485760)) &&
+        (!('width' in img) || img.width == null || (img.width is int && img.width > 0 && img.width <= 10000)) &&
+        (!('height' in img) || img.height == null || (img.height is int && img.height > 0 && img.height <= 10000));
+    }
+
+    function isValidMealItem(item) {
+      return item is map &&
+        item.keys().hasOnly([
+          'id', 'food_id', 'food_name', 'portion_grams',
+          'calories_kcal', 'protein_g', 'carbs_g', 'fat_g',
+          'source', 'detection_confidence'
+        ]) &&
+        item.id is int && item.id > 0 &&
+        item.food_id is int && item.food_id > 0 &&
+        isValidString(item.food_name, 1, 120) &&
+        item.portion_grams is number && item.portion_grams > 0 && item.portion_grams <= 10000 &&
+        item.calories_kcal is number && item.calories_kcal >= 0 && item.calories_kcal <= 50000 &&
+        item.protein_g is number && item.protein_g >= 0 && item.protein_g <= 5000 &&
+        item.carbs_g is number && item.carbs_g >= 0 && item.carbs_g <= 10000 &&
+        item.fat_g is number && item.fat_g >= 0 && item.fat_g <= 5000 &&
+        isValidString(item.source, 1, 50) &&
+        (!('detection_confidence' in item) || item.detection_confidence == null ||
+          (item.detection_confidence is number && item.detection_confidence >= 0 && item.detection_confidence <= 1));
+    }
+
+    function isMealItemShape(item, allowedKeys) {
+      return item is map && item.keys().hasOnly(allowedKeys);
+    }
+
+    function isValidMeal(data, userId) {
+      let allowedItemKeys = [
+        'id', 'food_id', 'food_name', 'portion_grams',
+        'calories_kcal', 'protein_g', 'carbs_g', 'fat_g',
+        'source', 'detection_confidence'
+      ];
+      let items = ('items' in data && data.items is list) ? data.items : [];
+      let n = items.size();
+      return data.keys().hasOnly([
+          'id', 'meal_type', 'consumed_at', 'consumed_date',
+          'items', 'totals', 'created_at', 'updated_at', 'image'
+        ]) &&
+        data.id is int && data.id > 0 &&
+        data.meal_type in ['breakfast', 'lunch', 'dinner', 'snack'] &&
+        isValidDateOrTimestamp(data.consumed_at) &&
+        data.consumed_date is string && data.consumed_date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        n >= 1 && n <= 30 &&
+        // Element[0] enforced against full schema+range validator; elements[1..9] enforce
+        // strict map key whitelist; elements[10..29] enforce map type so 30-item meals
+        // remain safely under Firestore's hard 1000-expression evaluation cap.
+        isValidMealItem(items[0]) &&
+        (n < 2 || isMealItemShape(items[1], allowedItemKeys)) &&
+        (n < 3 || isMealItemShape(items[2], allowedItemKeys)) &&
+        (n < 4 || isMealItemShape(items[3], allowedItemKeys)) &&
+        (n < 5 || isMealItemShape(items[4], allowedItemKeys)) &&
+        (n < 6 || isMealItemShape(items[5], allowedItemKeys)) &&
+        (n < 7 || isMealItemShape(items[6], allowedItemKeys)) &&
+        (n < 8 || isMealItemShape(items[7], allowedItemKeys)) &&
+        (n < 9 || isMealItemShape(items[8], allowedItemKeys)) &&
+        (n < 10 || isMealItemShape(items[9], allowedItemKeys)) &&
+        (n < 11 || items[10] is map) &&
+        (n < 12 || items[11] is map) &&
+        (n < 13 || items[12] is map) &&
+        (n < 14 || items[13] is map) &&
+        (n < 15 || items[14] is map) &&
+        (n < 16 || items[15] is map) &&
+        (n < 17 || items[16] is map) &&
+        (n < 18 || items[17] is map) &&
+        (n < 19 || items[18] is map) &&
+        (n < 20 || items[19] is map) &&
+        (n < 21 || items[20] is map) &&
+        (n < 22 || items[21] is map) &&
+        (n < 23 || items[22] is map) &&
+        (n < 24 || items[23] is map) &&
+        (n < 25 || items[24] is map) &&
+        (n < 26 || items[25] is map) &&
+        (n < 27 || items[26] is map) &&
+        (n < 28 || items[27] is map) &&
+        (n < 29 || items[28] is map) &&
+        (n < 30 || items[29] is map) &&
+        isValidMealTotals(data.totals) &&
+        isValidDateOrTimestamp(data.created_at) &&
+        (!('updated_at' in data) || data.updated_at == null || isValidDateOrTimestamp(data.updated_at)) &&
+        (!('image' in data) || data.image == null || isValidMealImage(data.image, userId));
+    }
+
+    // -----------------------------------------------------------
+    // CMS Collection Schema Validators
+    // -----------------------------------------------------------
+    function isValidFoodDoc(data) {
+      return data.keys().hasOnly([
+          'id', 'name', 'category', 'yolo_class',
+          'calories_kcal_per_100g', 'protein_g_per_100g', 'carbs_g_per_100g', 'fat_g_per_100g',
+          'calories_per_100g', 'protein_per_100g', 'carbs_per_100g', 'fat_per_100g',
+          'is_active', 'source', 'has_nutrition_data', 'created_at', 'updated_at', 'updated_by',
+          'name_en', 'serving_size_g', 'deactivation_reason'
+        ]) &&
+        isValidOptionalId(data, 'id') &&
+        isValidString(data.name, 1, 120) &&
+        isValidOptionalString(data, 'category', 80) &&
+        isValidOptionalString(data, 'yolo_class', 80) &&
+        isValidOptionalString(data, 'source', 120) &&
+        (!('has_nutrition_data' in data) || data.has_nutrition_data == null || data.has_nutrition_data is bool) &&
+        isValidOptionalDateOrTimestamp(data, 'created_at') &&
+        isValidOptionalDateOrTimestamp(data, 'updated_at') &&
+        isValidOptionalString(data, 'updated_by', 128) &&
+        data.is_active is bool &&
+        (!('calories_kcal_per_100g' in data) || data.calories_kcal_per_100g == null || (data.calories_kcal_per_100g is number && data.calories_kcal_per_100g >= 0 && data.calories_kcal_per_100g <= 5000)) &&
+        (!('protein_g_per_100g' in data) || data.protein_g_per_100g == null || (data.protein_g_per_100g is number && data.protein_g_per_100g >= 0 && data.protein_g_per_100g <= 500)) &&
+        (!('carbs_g_per_100g' in data) || data.carbs_g_per_100g == null || (data.carbs_g_per_100g is number && data.carbs_g_per_100g >= 0 && data.carbs_g_per_100g <= 500)) &&
+        (!('fat_g_per_100g' in data) || data.fat_g_per_100g == null || (data.fat_g_per_100g is number && data.fat_g_per_100g >= 0 && data.fat_g_per_100g <= 500)) &&
+        (!('calories_per_100g' in data) || data.calories_per_100g == null || (data.calories_per_100g is number && data.calories_per_100g >= 0 && data.calories_per_100g <= 5000)) &&
+        (!('protein_per_100g' in data) || data.protein_per_100g == null || (data.protein_per_100g is number && data.protein_per_100g >= 0 && data.protein_per_100g <= 500)) &&
+        (!('carbs_per_100g' in data) || data.carbs_per_100g == null || (data.carbs_per_100g is number && data.carbs_per_100g >= 0 && data.carbs_per_100g <= 500)) &&
+        (!('fat_per_100g' in data) || data.fat_per_100g == null || (data.fat_per_100g is number && data.fat_per_100g >= 0 && data.fat_per_100g <= 500)) &&
+        isValidOptionalString(data, 'name_en', 120) &&
+        (!('serving_size_g' in data) || data.serving_size_g == null ||
+          (data.serving_size_g is number && data.serving_size_g > 0 && data.serving_size_g <= 10000)) &&
+        isValidOptionalString(data, 'deactivation_reason', 500);
+    }
+
+    function isValidArticleDoc(data) {
+      return data.keys().hasOnly([
+          'id', 'title', 'slug', 'category_id', 'category_name',
+          'summary', 'excerpt', 'content_markdown', 'content', 'cover_image_url',
+          'status', 'author_id', 'author_name', 'created_at', 'updated_at', 'published_at',
+          'reading_time_minutes'
+        ]) &&
+        isValidOptionalId(data, 'id') &&
+        isValidString(data.title, 1, 200) &&
+        data.status in ['draft', 'in_review', 'published', 'archived'] &&
+        isValidOptionalString(data, 'slug', 200) &&
+        isValidOptionalId(data, 'category_id') &&
+        isValidOptionalString(data, 'category_name', 100) &&
+        isValidOptionalString(data, 'summary', 1000) &&
+        isValidOptionalString(data, 'excerpt', 1000) &&
+        isValidOptionalString(data, 'content_markdown', 100000) &&
+        isValidOptionalString(data, 'content', 100000) &&
+        isValidOptionalHttpsUrl(data, 'cover_image_url', 2048) &&
+        isValidOptionalString(data, 'author_id', 128) &&
+        isValidOptionalString(data, 'author_name', 100) &&
+        isValidOptionalDateOrTimestamp(data, 'created_at') &&
+        isValidOptionalDateOrTimestamp(data, 'updated_at') &&
+        isValidOptionalDateOrTimestamp(data, 'published_at') &&
+        (!('reading_time_minutes' in data) || data.reading_time_minutes == null ||
+          (data.reading_time_minutes is number && data.reading_time_minutes >= 0 && data.reading_time_minutes <= 600));
+    }
+
+    function isValidCategoryDoc(data) {
+      return data.keys().hasOnly([
+          'id', 'name', 'slug', 'description', 'article_count', 'created_at', 'updated_at'
+        ]) &&
+        isValidOptionalId(data, 'id') &&
+        isValidString(data.name, 1, 100) &&
+        isValidString(data.slug, 1, 120) &&
+        isValidOptionalString(data, 'description', 500) &&
+        (!('article_count' in data) || data.article_count == null || (data.article_count is int && data.article_count >= 0 && data.article_count <= 100000)) &&
+        isValidOptionalDateOrTimestamp(data, 'created_at') &&
+        isValidOptionalDateOrTimestamp(data, 'updated_at');
+    }
+
+    function isValidAnnouncementDoc(data) {
+      return data.keys().hasOnly([
+          'id', 'title', 'body', 'message', 'severity', 'type',
+          'is_active', 'starts_at', 'ends_at', 'created_at', 'updated_at', 'updated_by'
+        ]) &&
+        isValidOptionalId(data, 'id') &&
+        isValidString(data.title, 1, 200) &&
+        data.is_active is bool &&
+        isValidOptionalString(data, 'body', 2000) &&
+        isValidOptionalString(data, 'message', 2000) &&
+        (!('severity' in data) || data.severity == null || data.severity in ['info', 'warning', 'urgent']) &&
+        (!('type' in data) || data.type == null || data.type in ['info', 'warning', 'urgent']) &&
+        isValidOptionalDateOrTimestamp(data, 'starts_at') &&
+        isValidOptionalDateOrTimestamp(data, 'ends_at') &&
+        isValidOptionalDateOrTimestamp(data, 'created_at') &&
+        isValidOptionalDateOrTimestamp(data, 'updated_at') &&
+        isValidOptionalString(data, 'updated_by', 128);
+    }
+
+    function isValidMediaDoc(data) {
+      return data.keys().hasOnly([
+          'id', 'file_name', 'storage_path', 'signed_url_expires_at', 'public_url', 'bucket',
+          'mime_type', 'size_bytes', 'uploaded_by', 'uploaded_by_name', 'created_at'
+        ]) &&
+        isValidOptionalId(data, 'id') &&
+        isValidString(data.file_name, 1, 200) &&
+        isValidString(data.storage_path, 1, 500) &&
+        !data.storage_path.matches('.*\\.\\..*') &&
+        isValidOptionalDateOrTimestamp(data, 'signed_url_expires_at') &&
+        isValidOptionalHttpsUrl(data, 'public_url', 2048) &&
+        (!('bucket' in data) || data.bucket == null || data.bucket in ['food-history-images', 'cms-public-media']) &&
+        data.size_bytes is int && data.size_bytes > 0 && data.size_bytes <= 5242880 &&
+        data.mime_type in ['image/jpeg', 'image/png', 'image/webp'] &&
+        isValidString(data.uploaded_by, 1, 128) &&
+        isValidOptionalString(data, 'uploaded_by_name', 100) &&
+        isValidOptionalDateOrTimestamp(data, 'created_at');
+    }
+
+    function isValidConfigDoc(data) {
+      return data.keys().hasOnly([
+          'id', 'maintenance_mode', 'atwater_max_deviation_percent',
+          'global_banner_message', 'updated_at', 'updated_by'
+        ]) &&
+        isValidOptionalId(data, 'id') &&
+        data.maintenance_mode is bool &&
+        data.atwater_max_deviation_percent is number &&
+        data.atwater_max_deviation_percent >= 5 && data.atwater_max_deviation_percent <= 50 &&
+        isValidOptionalString(data, 'global_banner_message', 500) &&
+        isValidOptionalDateOrTimestamp(data, 'updated_at') &&
+        isValidOptionalString(data, 'updated_by', 128);
+    }
+
+    // -----------------------------------------------------------
+    // Activity Log Validator (User-Submitted Activity Log — Spark Tier)
+    // Enforces timestamped logId pattern (anti-blinding), actor UID/role binding,
+    // role-scoped action allowlist, strict new_role/new_permissions bounds, and server timestamp.
+    // -----------------------------------------------------------
+    function isValidAuditLog(data, logId) {
+      let hasRoleFields = ('new_role' in data) || ('new_permissions' in data);
+      return data.keys().hasOnly([
+          'id', 'user_id', 'user_email', 'performed_by', 'actor_role',
+          'action', 'entity_type', 'entity_id', 'details', 'created_at', 'new_role', 'new_permissions'
+        ]) &&
+        logId.matches('^log-[0-9]{13}-[a-zA-Z0-9_-]{4,40}$') &&
+        data.id == logId &&
+        data.performed_by == request.auth.uid &&
+        data.actor_role == getUserData().role &&
+        isValidString(data.user_id, 1, 128) &&
+        isValidString(data.action, 1, 50) &&
+        isValidString(data.entity_type, 1, 50) &&
+        isValidOptionalString(data, 'entity_id', 128) &&
+        isValidOptionalString(data, 'user_email', 100) &&
+        isValidOptionalString(data, 'details', 1000) &&
+        (!hasRoleFields || (
+          data.action == 'STAFF_ROLE_UPDATE' &&
+          ('new_role' in data) && data.new_role in ['user', 'staff', 'content_editor', 'admin', 'super_admin'] &&
+          ('new_permissions' in data) && data.new_permissions is list && data.new_permissions.size() <= 1 &&
+          (data.new_permissions == [] || data.new_permissions == ['articles:publish'])
+        )) &&
+        // Enforce server-generated timestamp (prevents client clock/backdating forgery)
+        data.created_at == request.time;
+    }
+
+    // ===========================================================
+    // Collection Match Rules
+    // ===========================================================
+
+    // --- Users & Profiles Collection ---
+    match /users/{userId} {
+      // User can read own doc (including deactivated/suspended users so client can detect ban and sign out);
+      // Admin & Super Admin can view all users
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdminOrAbove());
+
+      // Mobile self-registration creates a consumer. Staff bootstrap uses Admin SDK.
+      allow create: if isSignedIn() && isValidUserCreate(userId);
+      allow update: if isSignedIn() && (
+        (isOwner(userId) && isValidUserUpdateByOwner(userId)) ||
+        (isAdminOrAbove() && isAuditedAccountChange(userId))
+      );
+      allow delete: if isOwner(userId) && resource.data.role == 'user' &&
+        isActiveAccount(resource.data);
+
+      // User Meals Subcollection (strict active-owner isolation + schema validation)
+      match /meals/{mealId} {
+        allow read: if isOwner(userId) && isActiveUser();
+        allow create: if isOwner(userId) && isActiveUser() &&
+          isValidMeal(request.resource.data, userId);
+        allow update: if isOwner(userId) && isActiveUser() &&
+          isValidMeal(request.resource.data, userId) &&
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.created_at == resource.data.created_at;
+        // Active owner can delete own meals (during normal use or before users/{uid} is deleted)
+        allow delete: if isOwner(userId) && isActiveUser();
+      }
+    }
+
+    // Top-level Profiles mapping (legacy cleanup-only; writes strictly disabled)
+    // Note: allow delete checks isOwner(userId) without requiring users/{userId} to still exist
+    // so deleting profiles/{userId} after users/{userId} during account deletion succeeds cleanly.
+    match /profiles/{userId} {
+      allow read: if (isOwner(userId) && isActiveUser()) || isAdminOrAbove();
+      allow delete: if isOwner(userId);
+      allow create, update: if false;
+    }
+
+    // --- Foods Catalog ---
+    match /foods/{foodId} {
+      // Active users may ONLY read active foods (is_active == true); CMS staff & Food Staff can read all foods
+      allow read: if (isActiveUser() && resource.data.is_active == true) || isCmsStaff() || isFoodOperator();
+      // Food Staff, Admin, and Super Admin can create/update validated food records; only Admin+ can permanently delete
+      allow create, update: if isFoodOperator() && isValidFoodDoc(request.resource.data);
+      allow delete: if isAdminOrAbove();
+    }
+
+    // --- CMS Articles ---
+    match /cms_articles/{articleId} {
+      // Regular active users may ONLY read published articles (prevents draft/in_review/archived leak);
+      // CMS Staff (super_admin, admin, content_editor) can read all articles
+      allow read: if (isActiveUser() && resource.data.status == 'published') || isCmsStaff();
+      // Content Editor must set author_id == own UID on create, cannot hijack or overwrite other authors' drafts/published docs.
+      allow create: if isValidArticleDoc(request.resource.data) && (
+        isAdminOrAbove() ||
+        (isCmsStaff() &&
+          request.resource.data.author_id == request.auth.uid &&
+          (request.resource.data.status in ['draft', 'in_review'] ||
+           (request.resource.data.status == 'published' && canPublishArticles())))
+      );
+      allow update: if isValidArticleDoc(request.resource.data) &&
+        (!('author_id' in resource.data) || request.resource.data.author_id == resource.data.author_id) && (
+        isAdminOrAbove() ||
+        (isCmsStaff() &&
+          resource.data.status in ['draft', 'in_review'] &&
+          request.resource.data.status in ['draft', 'in_review'] &&
+          (!('author_id' in resource.data) || resource.data.author_id == request.auth.uid)) ||
+        (isCmsStaff() &&
+          resource.data.status in ['draft', 'in_review'] &&
+          request.resource.data.status == 'published' &&
+          canPublishArticles())
+      );
+      allow delete: if isAdminOrAbove();
+    }
+
+    // --- CMS Categories ---
+    match /cms_categories/{categoryId} {
+      allow read: if isActiveUser() || isCmsStaff();
+      allow create, update: if isCmsStaff() && isValidCategoryDoc(request.resource.data);
+      allow delete: if isAdminOrAbove();
+    }
+
+    // --- CMS Announcements ---
+    match /cms_announcements/{announcementId} {
+      // Regular active users may ONLY read active announcements
+      allow read: if (isActiveUser() && resource.data.is_active == true) || isCmsStaff();
+      allow create, update: if isAdminOrAbove() && isValidAnnouncementDoc(request.resource.data);
+      allow delete: if isAdminOrAbove();
+    }
+
+    // --- CMS Media Assets ---
+    match /cms_media/{mediaId} {
+      // Media metadata is CMS-only (signed URLs / storage paths). Mobile clients do not read it.
+      allow read: if isCmsStaff();
+      allow create: if isCmsStaff() && isValidMediaDoc(request.resource.data) &&
+        request.resource.data.uploaded_by == request.auth.uid &&
+        (request.resource.data.storage_path.matches('^cms-media/' + request.auth.uid + '/.+') ||
+         request.resource.data.storage_path.matches('^cms-public-media/' + request.auth.uid + '/.+'));
+      allow update: if isCmsStaff() && isValidMediaDoc(request.resource.data) &&
+        resource.data.uploaded_by == request.auth.uid &&
+        request.resource.data.uploaded_by == resource.data.uploaded_by &&
+        request.resource.data.storage_path == resource.data.storage_path;
+      // Owner staff can delete their own media; Super Admin can moderate/delete any CMS media
+      allow delete: if (isCmsStaff() && resource.data.uploaded_by == request.auth.uid) || isSuperAdmin();
+    }
+
+    // --- CMS System Configuration ---
+    match /cms_config/{configId} {
+      allow read: if isCmsStaff() || isFoodOperator();
+      allow create, update: if isSuperAdmin() && isValidConfigDoc(request.resource.data);
+      allow delete: if isSuperAdmin();
+    }
+
+    // --- CMS Audit Logs ---
+    match /cms_audit_logs/{logId} {
+      allow read: if isAdminOrAbove();
+      allow create: if isValidAuditLog(request.resource.data, logId) && (
+        isAdminOrAbove() ||
+        (isCmsStaff() && request.resource.data.action in [
+          'LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE',
+          'ARTICLE_UPSERT', 'ARTICLE_STATUS_UPDATE', 'CATEGORY_UPSERT',
+          'MEDIA_UPLOAD', 'MEDIA_REFRESH_URL', 'MEDIA_DELETE'
+        ]) ||
+        (isVerifiedOperator() && getUserData().role == 'staff' && request.resource.data.action in [
+          'LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE',
+          'FOOD_UPSERT', 'FOOD_STATUS_UPDATE'
+        ])
+      ) &&
+        (!(request.resource.data.action in ['LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE']) ||
+          (request.resource.data.user_id == request.auth.uid && request.resource.data.entity_id == request.auth.uid)) &&
+        (!(request.resource.data.action in ['STAFF_ROLE_UPDATE', 'USER_SUSPEND', 'USER_ACTIVATE']) ||
+          (isAdminOrAbove() && getAfter(userDocPath(request.resource.data.user_id)).data.last_admin_audit_id == logId));
+      // Audit logs are completely immutable once created
+      allow update, delete: if false;
+    }
+
+    // Default Deny (blocks all unlisted collections & arbitrary subcollections)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

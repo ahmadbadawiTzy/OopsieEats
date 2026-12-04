@@ -9,6 +9,8 @@ export interface CmsUserRecord {
   is_active: boolean;
   is_profile_complete: boolean;
   permissions: PermissionKey[];
+  photo_url?: string;
+  photo_path?: string;
   mfa_enforced?: boolean;
   deactivation_reason?: string;
   created_at: string;
@@ -44,6 +46,7 @@ export interface CmsArticleRecord {
   category_name: string;
   summary: string;
   content_markdown: string;
+  structured_content?: string;
   cover_image_url?: string;
   status: ArticleStatus;
   author_id: string;

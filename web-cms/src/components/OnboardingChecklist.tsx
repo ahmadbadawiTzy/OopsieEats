@@ -102,24 +102,24 @@ export const OnboardingChecklist: React.FC<{
 
   return (
     <section className="neo-card" aria-label="Panduan Mulai Cepat">
-      <div className="neo-row-between" style={{ marginBottom: 12 }}>
-        <div>
-          <h2 className="neo-section-title" style={{ marginBottom: 2 }}>
+      <div style={{ marginBottom: 12 }}>
+        <div className="neo-row-between" style={{ marginBottom: 4 }}>
+          <h2 className="neo-section-title" style={{ margin: 0 }}>
             Panduan Mulai Cepat
           </h2>
-          <p className="neo-help" style={{ margin: 0 }}>
-            Langkah utama yang paling sering dilakukan untuk peran Anda hari ini.
-          </p>
+          <button
+            type="button"
+            className="neo-btn neo-btn-sm"
+            onClick={onDismiss}
+            aria-label="Sembunyikan panduan mulai cepat"
+          >
+            <X size={14} aria-hidden="true" />
+            <span>Sembunyikan</span>
+          </button>
         </div>
-        <button
-          type="button"
-          className="neo-btn neo-btn-sm"
-          onClick={onDismiss}
-          aria-label="Sembunyikan panduan mulai cepat"
-        >
-          <X size={14} aria-hidden="true" />
-          <span>Sembunyikan</span>
-        </button>
+        <p className="neo-help" style={{ margin: 0 }}>
+          Langkah utama yang paling sering dilakukan untuk peran Anda hari ini.
+        </p>
       </div>
 
       <div className="neo-stack-sm">
