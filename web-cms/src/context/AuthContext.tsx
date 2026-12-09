@@ -45,12 +45,16 @@ export interface MfaModalState {
 
 interface AuthContextValue {
   actor: CmsUserRecord | null;
+  authInitializing: boolean;
   authError: string | null;
   authErrorCode: string | null;
+  getLastAuthErrorCode: () => string | null;
   emailVerificationNeeded: boolean;
   mfaState: MfaModalState;
   activeModule: CmsModuleKey;
   moduleFilter: string | null;
+  pendingHashModule: CmsModuleKey | null;
+  clearPendingHashModule: () => void;
   toast: CmsToast | null;
   isDirty: boolean;
   reauthState: ReauthModalState;
@@ -93,8 +97,17 @@ export const AuthProvider: React.FC<{
     }
     return service.getCurrentActor();
   });
+  const [authInitializing, setAuthInitializing] = useState<boolean>(() =>
+    Boolean(!initialActor && !service.getCurrentActor() && service.restoreSession),
+  );
   const [authError, setAuthError] = useState<string | null>(null);
   const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
+  const lastAuthErrorCodeRef = useRef<string | null>(null);
+  const getLastAuthErrorCode = useCallback(() => lastAuthErrorCodeRef.current, []);
+  const setAuthErrorCodeTracked = useCallback((code: string | null) => {
+    lastAuthErrorCodeRef.current = code;
+    setAuthErrorCode(code);
+  }, []);
   const [emailVerificationNeeded, setEmailVerificationNeeded] = useState(false);
   const [mfaState, setMfaState] = useState<MfaModalState>({
     isOpen: false,
@@ -103,6 +116,8 @@ export const AuthProvider: React.FC<{
     submitting: false,
   });
   const [activeModule, setActiveModuleState] = useState<CmsModuleKey>(() => parseModuleFromHash() ?? 'dashboard');
+  const [pendingHashModule, setPendingHashModule] = useState<CmsModuleKey | null>(null);
+  const clearPendingHashModule = useCallback(() => setPendingHashModule(null), []);
   const [moduleFilter, setModuleFilter] = useState<string | null>(null);
   const [toast, setToast] = useState<CmsToast | null>(null);
   const [isDirty, setIsDirty] = useState(false);
@@ -143,13 +158,57 @@ export const AuthProvider: React.FC<{
     };
   }, []);
 
+  // Pulihkan sesi autentikasi Firebase (browserSessionPersistence) saat halaman dimuat / di-refresh
+  useEffect(() => {
+    if (initialActor || service.getCurrentActor() || !service.restoreSession) {
+      setAuthInitializing(false);
+      return;
+    }
+    let cancelled = false;
+    setAuthInitializing(true);
+    service
+      .restoreSession()
+      .then((restored) => {
+        if (cancelled) return;
+        if (restored) {
+          setActor(restored);
+          setAuthError(null);
+          setAuthErrorCodeTracked(null);
+          setEmailVerificationNeeded(false);
+          setIsDirty(false);
+        } else {
+          setActor(null);
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setActor(null);
+        if (err instanceof CmsAuthError) {
+          setAuthError(err.message);
+          setAuthErrorCodeTracked(err.code);
+          if (err.code === 'EMAIL_NOT_VERIFIED') {
+            setEmailVerificationNeeded(true);
+          }
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAuthInitializing(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialActor, service, setAuthErrorCodeTracked]);
+
   useEffect(() => service.onSessionExpired?.(() => {
     setActor(null);
     setIsDirty(false);
     setAuthError('Sesi telah berakhir. Silakan masuk kembali.');
-    setAuthErrorCode('SESSION_EXPIRED');
+    setAuthErrorCodeTracked('SESSION_EXPIRED');
     showToast('warning', 'Sesi telah berakhir. Silakan masuk kembali.');
-  }), [service, showToast]);
+  }), [service, showToast, setAuthErrorCodeTracked]);
 
   // Pantau aktivitas pengguna (idle timeout) & revalidasi sesi saat tab kembali aktif
   useEffect(() => {
@@ -179,13 +238,18 @@ export const AuthProvider: React.FC<{
     if (typeof window === 'undefined') return;
     const onHashChange = () => {
       const next = parseModuleFromHash();
-      if (next) {
-        setActiveModuleState(next);
+      if (!next || next === activeModule) return;
+      if (actor && isDirty) {
+        window.history.replaceState(null, '', `#${activeModule}`);
+        setPendingHashModule(next);
+        return;
       }
+      setModuleFilter(null);
+      setActiveModuleState(next);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+  }, [activeModule, actor, isDirty]);
 
   // Peringatkan pengguna sebelum menutup tab jika ada perubahan belum disimpan
   useEffect(() => {
@@ -199,6 +263,7 @@ export const AuthProvider: React.FC<{
   }, [isDirty]);
 
   const setActiveModule = useCallback((mod: CmsModuleKey) => {
+    setPendingHashModule(null);
     setActiveModuleState(mod);
     setModuleFilter(null);
     if (typeof window !== 'undefined' && window.location.hash !== `#${mod}`) {
@@ -228,7 +293,7 @@ export const AuthProvider: React.FC<{
 
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
-    setAuthErrorCode(null);
+    setAuthErrorCodeTracked(null);
     setEmailVerificationNeeded(false);
     setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
     clearToast();
@@ -241,7 +306,7 @@ export const AuthProvider: React.FC<{
     } catch (err: unknown) {
       setActor(null);
       if (err instanceof CmsAuthError && err.code === 'MFA_CHALLENGE_REQUIRED' && err.mfaChallenge) {
-        setAuthErrorCode('MFA_CHALLENGE_REQUIRED');
+        setAuthErrorCodeTracked('MFA_CHALLENGE_REQUIRED');
         setMfaState({
           isOpen: true,
           challenge: err.mfaChallenge,
@@ -252,29 +317,29 @@ export const AuthProvider: React.FC<{
       }
       if (err instanceof CmsAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
         setAuthError(err.message);
-        setAuthErrorCode('EMAIL_NOT_VERIFIED');
+        setAuthErrorCodeTracked('EMAIL_NOT_VERIFIED');
         setEmailVerificationNeeded(true);
         return false;
       }
       if (err instanceof CmsAuthError && err.code === 'TOO_MANY_REQUESTS') {
         setAuthError(err.message);
-        setAuthErrorCode('TOO_MANY_REQUESTS');
+        setAuthErrorCodeTracked('TOO_MANY_REQUESTS');
       } else {
         setAuthError('Email atau kata sandi salah, atau akses tidak tersedia.');
-        setAuthErrorCode('INVALID_CREDENTIALS');
+        setAuthErrorCodeTracked('INVALID_CREDENTIALS');
       }
       return false;
     }
-  }, [service, clearToast, setActiveModule]);
+  }, [service, clearToast, setActiveModule, setAuthErrorCodeTracked]);
 
   const loginWithGoogle = useCallback(async (): Promise<boolean> => {
     if (!service.loginWithGoogle) {
       setAuthError('Masuk dengan Google tidak tersedia pada mode layanan ini.');
-      setAuthErrorCode('GOOGLE_UNAVAILABLE');
+      setAuthErrorCodeTracked('GOOGLE_UNAVAILABLE');
       return false;
     }
     setAuthError(null);
-    setAuthErrorCode(null);
+    setAuthErrorCodeTracked(null);
     setEmailVerificationNeeded(false);
     setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
     clearToast();
@@ -287,7 +352,7 @@ export const AuthProvider: React.FC<{
     } catch (err: unknown) {
       setActor(null);
       if (err instanceof CmsAuthError && err.code === 'MFA_CHALLENGE_REQUIRED' && err.mfaChallenge) {
-        setAuthErrorCode('MFA_CHALLENGE_REQUIRED');
+        setAuthErrorCodeTracked('MFA_CHALLENGE_REQUIRED');
         setMfaState({
           isOpen: true,
           challenge: err.mfaChallenge,
@@ -297,25 +362,25 @@ export const AuthProvider: React.FC<{
         return false;
       }
       if (err instanceof CmsAuthError && err.code === 'GOOGLE_POPUP_CANCELLED') {
-        setAuthErrorCode('GOOGLE_POPUP_CANCELLED');
+        setAuthErrorCodeTracked('GOOGLE_POPUP_CANCELLED');
         return false;
       }
       if (err instanceof CmsAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
         setAuthError(err.message);
-        setAuthErrorCode('EMAIL_NOT_VERIFIED');
+        setAuthErrorCodeTracked('EMAIL_NOT_VERIFIED');
         setEmailVerificationNeeded(true);
         return false;
       }
       if (err instanceof CmsAuthError) {
         setAuthError(err.message);
-        setAuthErrorCode(err.code);
+        setAuthErrorCodeTracked(err.code);
       } else {
         setAuthError('Gagal masuk dengan Google atau akun tidak memiliki akses CMS.');
-        setAuthErrorCode('GOOGLE_SIGN_IN_FAILED');
+        setAuthErrorCodeTracked('GOOGLE_SIGN_IN_FAILED');
       }
       return false;
     }
-  }, [service, clearToast, setActiveModule]);
+  }, [service, clearToast, setActiveModule, setAuthErrorCodeTracked]);
 
   const submitMfaCode = useCallback(async (otpCode: string, factorUid?: string): Promise<boolean> => {
     if (!service.resolveMfaSignIn) {
@@ -328,7 +393,7 @@ export const AuthProvider: React.FC<{
       setActor(user);
       setIsDirty(false);
       setAuthError(null);
-      setAuthErrorCode(null);
+      setAuthErrorCodeTracked(null);
       setEmailVerificationNeeded(false);
       setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
       setActiveModule('dashboard');
@@ -341,29 +406,29 @@ export const AuthProvider: React.FC<{
       if (err instanceof CmsAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
         setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
         setAuthError(err.message);
-        setAuthErrorCode('EMAIL_NOT_VERIFIED');
+        setAuthErrorCodeTracked('EMAIL_NOT_VERIFIED');
         setEmailVerificationNeeded(true);
         return false;
       }
       const msg = err instanceof Error ? err.message : 'Verifikasi MFA gagal.';
       setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
       setAuthError(msg);
-      setAuthErrorCode(err instanceof CmsAuthError ? err.code : 'MFA_FAILED');
+      setAuthErrorCodeTracked(err instanceof CmsAuthError ? err.code : 'MFA_FAILED');
       return false;
     }
-  }, [service, setActiveModule]);
+  }, [service, setActiveModule, setAuthErrorCodeTracked]);
 
   const cancelMfaChallenge = useCallback(() => {
     service.cancelMfaSignIn?.();
     setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
-    setAuthErrorCode(null);
-  }, [service]);
+    setAuthErrorCodeTracked(null);
+  }, [service, setAuthErrorCodeTracked]);
 
   const logout = useCallback(async (): Promise<void> => {
     await service.logoutStaff();
     setActor(null);
     setAuthError(null);
-    setAuthErrorCode(null);
+    setAuthErrorCodeTracked(null);
     setEmailVerificationNeeded(false);
     setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
     setIsDirty(false);
@@ -372,7 +437,7 @@ export const AuthProvider: React.FC<{
     setReauthState({ isOpen: false, reason: '', error: null, submitting: false });
     clearToast();
     setActiveModuleState('dashboard');
-  }, [service, clearToast]);
+  }, [service, clearToast, setAuthErrorCodeTracked]);
 
   const handleServiceError = useCallback((err: unknown, retryAction?: () => Promise<void>) => {
     if (err instanceof CmsAuthError) {
@@ -387,7 +452,7 @@ export const AuthProvider: React.FC<{
         return;
       }
       setAuthError(err.message);
-      setAuthErrorCode(err.code);
+      setAuthErrorCodeTracked(err.code);
       showToast('error', err.message);
       if (err.code === 'SESSION_EXPIRED' || err.code === 'ACCOUNT_SUSPENDED' || err.code === 'CONSUMER_FORBIDDEN') {
         setActor(null);
@@ -399,7 +464,7 @@ export const AuthProvider: React.FC<{
     } else {
       showToast('error', 'Terjadi kesalahan sistem yang tidak terduga. Silakan coba lagi.');
     }
-  }, [showToast]);
+  }, [showToast, setAuthErrorCodeTracked]);
 
   const cancelReauth = useCallback(() => {
     pendingReauthActionRef.current = null;
@@ -459,12 +524,16 @@ export const AuthProvider: React.FC<{
     <AuthContext.Provider
       value={{
         actor,
+        authInitializing,
         authError,
         authErrorCode,
+        getLastAuthErrorCode,
         emailVerificationNeeded,
         mfaState,
         activeModule,
         moduleFilter,
+        pendingHashModule,
+        clearPendingHashModule,
         toast,
         isDirty,
         reauthState,

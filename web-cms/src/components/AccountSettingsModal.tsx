@@ -485,7 +485,11 @@ export const AccountSettingsModal: React.FC<AccountSettingsModalProps> = ({ isOp
                 </div>
                 <div>
                   <div className="neo-help" style={{ marginTop: 0 }}>Penyimpanan Sesi</div>
-                  <div style={{ fontWeight: 600 }}>Memori browser (otomatis bersih saat tab ditutup)</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {sessionInfo?.persistenceMode === 'session'
+                      ? 'Sesi tab browser (bertahan saat refresh, otomatis bersih saat tab ditutup)'
+                      : 'Memori browser (otomatis bersih saat tab ditutup)'}
+                  </div>
                 </div>
                 <div>
                   <div className="neo-help" style={{ marginTop: 0 }}>Autentikasi 2 Faktor (MFA)</div>

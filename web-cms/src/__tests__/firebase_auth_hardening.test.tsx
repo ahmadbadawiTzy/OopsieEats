@@ -35,6 +35,7 @@ let mockUser: {
   uid: string;
   email: string;
   emailVerified: boolean;
+  providerData?: Array<{ providerId?: string }>;
   getIdToken: ReturnType<typeof vi.fn>;
   getIdTokenResult: ReturnType<typeof vi.fn>;
 } | null = null;
@@ -63,20 +64,33 @@ const mockGoogleSetCustomParameters = vi.fn();
 const mockResolveSignIn = vi.fn();
 const mockGenerateSecret = vi.fn();
 
-const { mockBrowserPopupRedirectResolver } = vi.hoisted(() => ({
+const { mockBrowserPopupRedirectResolver, mockBrowserSessionPersistence } = vi.hoisted(() => ({
   mockBrowserPopupRedirectResolver: { type: 'popupRedirectResolver' },
+  mockBrowserSessionPersistence: { type: 'SESSION' },
 }));
+let authStateReadyImpl: () => Promise<void> = async () => undefined;
+const mockAuthStateReady = vi.fn(() => authStateReadyImpl());
 const mockInitializeAuth = vi.fn((..._args: unknown[]) => ({
   languageCode: 'id',
+  authStateReady: mockAuthStateReady,
   get currentUser() {
     return mockUser;
   },
 }));
+const mockGetDocFromServer = vi.fn(async (ref: { __path: string; id: string }) => {
+  const data = mockStore.get(ref.__path);
+  return { id: ref.id, exists: () => Boolean(data), data: () => data };
+});
 
 vi.mock('firebase/auth', () => ({
-  inMemoryPersistence: {},
+  inMemoryPersistence: { type: 'NONE' },
+  browserSessionPersistence: mockBrowserSessionPersistence,
   browserPopupRedirectResolver: mockBrowserPopupRedirectResolver,
   initializeAuth: (...args: unknown[]) => mockInitializeAuth(...args),
+  onAuthStateChanged: vi.fn((_auth: unknown, cb: (u: unknown) => void) => {
+    queueMicrotask(() => cb(mockUser));
+    return () => undefined;
+  }),
   onIdTokenChanged: vi.fn((_auth: unknown, cb: (u: unknown) => void) => {
     idTokenListener = cb;
     return () => {
@@ -156,10 +170,7 @@ vi.mock('firebase/firestore', () => ({
     const data = mockStore.get(ref.__path);
     return { id: ref.id, exists: () => Boolean(data), data: () => data };
   }),
-  getDocFromServer: vi.fn(async (ref: { __path: string; id: string }) => {
-    const data = mockStore.get(ref.__path);
-    return { id: ref.id, exists: () => Boolean(data), data: () => data };
-  }),
+  getDocFromServer: (ref: { __path: string; id: string }) => mockGetDocFromServer(ref),
   getDocs: vi.fn(async (colRef: { __col: string }) => {
     const docs: Array<{ id: string; data: () => Record<string, unknown> }> = [];
     for (const [k, v] of mockStore.entries()) {
@@ -199,6 +210,16 @@ function resetFixtures() {
   mockTriggerMfaChallenge = false;
   mockAuthErrorCode = null;
   idTokenListener = null;
+  authStateReadyImpl = async () => undefined;
+  mockAuthStateReady.mockClear();
+  mockGetDocFromServer.mockReset();
+  mockGetDocFromServer.mockImplementation(async (ref: { __path: string; id: string }) => {
+    const data = mockStore.get(ref.__path);
+    return { id: ref.id, exists: () => Boolean(data), data: () => data };
+  });
+  if (typeof window !== 'undefined') {
+    window.location.hash = '';
+  }
   mockSendEmailVerification.mockClear();
   mockSendPasswordResetEmail.mockClear();
   mockUpdatePassword.mockClear();
@@ -433,7 +454,8 @@ describe('Firebase Authentication Security Hardening Verification Suite', () => 
       const svc = new FirebaseCmsDataService();
       render(<App service={svc} initialActor={null} />);
 
-      fireEvent.change(screen.getByTestId('input-email'), { target: { value: 'super@oopsieeats.com' } });
+      const emailInput = await screen.findByTestId('input-email');
+      fireEvent.change(emailInput, { target: { value: 'super@oopsieeats.com' } });
       fireEvent.change(screen.getByTestId('input-password'), { target: { value: 'StrongPass99!' } });
       fireEvent.click(screen.getByTestId('btn-login-submit'));
 
@@ -851,7 +873,10 @@ describe('Firebase Authentication Security Hardening Verification Suite', () => 
         user: makeMockGoogleUser('adm-01', 'admin@oopsieeats.com', { secondFactor: null }),
       }));
       mockGetAdditionalUserInfo.mockReturnValueOnce({ isNewUser: false });
-      await expect(service.loginWithGoogle()).rejects.toMatchObject({ code: 'GOOGLE_ACCESS_DENIED' });
+      await expect(service.loginWithGoogle()).rejects.toMatchObject({
+        code: 'GOOGLE_ACCESS_DENIED',
+        message: expect.stringMatching(/MFA/i),
+      });
       expect(mockDeleteUser).not.toHaveBeenCalled();
 
       // 2) Tantangan MFA dari popup Google diarahkan ke MFA_CHALLENGE_REQUIRED & dapat diselesaikan dengan TOTP
@@ -871,7 +896,7 @@ describe('Firebase Authentication Security Hardening Verification Suite', () => 
       const service = new FirebaseCmsDataService();
       render(<App service={service} />);
 
-      const googleBtn = screen.getByTestId('btn-google-login');
+      const googleBtn = await screen.findByTestId('btn-google-login');
       expect(googleBtn).toBeInTheDocument();
 
       // 1) Non-CMS Google account ditolak & menampilkan banner error
@@ -914,7 +939,7 @@ describe('Firebase Authentication Security Hardening Verification Suite', () => 
       await expect(service.reauthenticateWithGoogle()).rejects.toMatchObject({ code: 'USER_MISMATCH' });
     });
 
-    it('wires browserPopupRedirectResolver into initializeAuth and signInWithPopup and surfaces actionable config errors', async () => {
+    it('wires browserSessionPersistence and browserPopupRedirectResolver into initializeAuth and signInWithPopup and surfaces actionable config errors', async () => {
       const service = new FirebaseCmsDataService();
       mockSignInWithPopup.mockImplementationOnce(async () => ({
         user: makeMockGoogleUser('sa-01', 'super@oopsieeats.com'),
@@ -926,6 +951,7 @@ describe('Firebase Authentication Security Hardening Verification Suite', () => 
       expect(mockInitializeAuth).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
+          persistence: mockBrowserSessionPersistence,
           popupRedirectResolver: mockBrowserPopupRedirectResolver,
         }),
       );
@@ -948,6 +974,201 @@ describe('Firebase Authentication Security Hardening Verification Suite', () => 
       await expect(service.loginWithGoogle()).rejects.toMatchObject({
         code: 'GOOGLE_PROVIDER_DISABLED',
       });
+    });
+  });
+
+  describe('7. Session Persistence Across Refresh, Restoration Guards & Auth Audit Fixes', () => {
+    function seedPersistedFirebaseUser(
+      uid: string,
+      email: string,
+      opts?: {
+        emailVerified?: boolean;
+        secondFactor?: string | null;
+        providerData?: Array<{ providerId?: string }>;
+      },
+    ) {
+      mockUser = {
+        uid,
+        email,
+        emailVerified: opts?.emailVerified ?? true,
+        providerData: opts?.providerData,
+        getIdToken: vi.fn(async () => `jwt-restored-${uid}`),
+        getIdTokenResult: vi.fn(async () => ({
+          authTime: mockAuthTimeIso,
+          expirationTime: mockTokenExpIso,
+          signInSecondFactor: opts?.secondFactor ?? null,
+        })),
+      };
+      return mockUser;
+    }
+
+    it('shows auth-restoring-screen without LoginPage flash on refresh, restores valid staff session on #content, and avoids duplicate LOGIN_SUCCESS audit logs', async () => {
+      let releaseAuthReady!: () => void;
+      authStateReadyImpl = () =>
+        new Promise<void>((resolve) => {
+          releaseAuthReady = resolve;
+        });
+
+      seedPersistedFirebaseUser('adm-01', 'admin@oopsieeats.com');
+      window.location.hash = '#content';
+      sessionStorage.setItem('oopsieeats_cms_last_activity_ms', String(Date.now() - 10_000));
+
+      const freshServiceAfterReload = new FirebaseCmsDataService();
+      render(<App service={freshServiceAfterReload} />);
+
+      // While Firebase Auth is hydrating: loading guard is shown and LoginPage must NOT flash
+      expect(screen.getByTestId('auth-restoring-screen')).toBeInTheDocument();
+      expect(screen.queryByTestId('btn-login-submit')).not.toBeInTheDocument();
+
+      releaseAuthReady();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('cms-sidebar')).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('auth-restoring-screen')).not.toBeInTheDocument();
+      expect(freshServiceAfterReload.getCurrentActor()?.id).toBe('adm-01');
+      expect(freshServiceAfterReload.getCurrentActor()?.role).toBe('admin');
+      expect(window.location.hash).toBe('#content');
+
+      // Session info reports browserSessionPersistence ('session')
+      const sessionInfo = await freshServiceAfterReload.getSessionInfo();
+      expect(sessionInfo.persistenceMode).toBe('session');
+
+      // Refresh restoration must NOT write duplicate LOGIN_SUCCESS audit logs
+      const auditEntries = Array.from(mockStore.entries())
+        .filter(([k]) => k.startsWith('cms_audit_logs/'))
+        .map(([, v]) => v);
+      expect(auditEntries.some((entry) => entry.action === 'LOGIN_SUCCESS')).toBe(false);
+    });
+
+    it('rejects restored session on refresh if staff is suspended, demoted to user, idle >30m, session >8h, or admin MFA unenforced', async () => {
+      // A. Suspended in Firestore
+      mockStore.set('users/adm-01', {
+        ...mockStore.get('users/adm-01'),
+        status: 'suspended',
+        is_active: false,
+      });
+      seedPersistedFirebaseUser('adm-01', 'admin@oopsieeats.com');
+      let svc = new FirebaseCmsDataService();
+      await expect(svc.restoreSession()).rejects.toMatchObject({ code: 'ACCOUNT_SUSPENDED' });
+      expect(svc.getCurrentActor()).toBeNull();
+      expect(mockSignOut).toHaveBeenCalled();
+
+      // B. Role downgraded to consumer ('user')
+      resetFixtures();
+      seedPersistedFirebaseUser('usr-01', 'consumer@gmail.com');
+      svc = new FirebaseCmsDataService();
+      await expect(svc.restoreSession()).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+      expect(svc.getCurrentActor()).toBeNull();
+      expect(mockSignOut).toHaveBeenCalled();
+
+      // C. Idle > 30 minutes persisted in sessionStorage
+      resetFixtures();
+      seedPersistedFirebaseUser('adm-01', 'admin@oopsieeats.com');
+      sessionStorage.setItem('oopsieeats_cms_last_activity_ms', String(Date.now() - 31 * 60 * 1000));
+      svc = new FirebaseCmsDataService();
+      await expect(svc.restoreSession()).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+      expect(svc.getCurrentActor()).toBeNull();
+      expect(mockSignOut).toHaveBeenCalled();
+      expect(sessionStorage.getItem('oopsieeats_cms_last_activity_ms')).toBeNull();
+
+      // D. Session age > 8 hours
+      resetFixtures();
+      mockAuthTimeIso = new Date(Date.now() - 9 * 60 * 60 * 1000).toISOString();
+      seedPersistedFirebaseUser('adm-01', 'admin@oopsieeats.com');
+      svc = new FirebaseCmsDataService();
+      await expect(svc.restoreSession()).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+      expect(svc.getCurrentActor()).toBeNull();
+      expect(mockSignOut).toHaveBeenCalled();
+
+      // E. Admin mfa_enforced=true without signInSecondFactor
+      resetFixtures();
+      mockStore.set('users/adm-01', {
+        ...mockStore.get('users/adm-01'),
+        mfa_enforced: true,
+      });
+      seedPersistedFirebaseUser('adm-01', 'admin@oopsieeats.com', { secondFactor: null });
+      svc = new FirebaseCmsDataService();
+      await expect(svc.restoreSession()).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
+      expect(svc.getCurrentActor()).toBeNull();
+      expect(mockSignOut).toHaveBeenCalled();
+    });
+
+    it('clears persisted activity state and signs out cleanly on manual logoutStaff so reload returns to LoginPage', async () => {
+      const svc = new FirebaseCmsDataService();
+      await svc.loginStaff('admin@oopsieeats.com', 'StrongPass99!');
+      expect(sessionStorage.getItem('oopsieeats_cms_last_activity_ms')).not.toBeNull();
+
+      await svc.logoutStaff();
+      expect(sessionStorage.getItem('oopsieeats_cms_last_activity_ms')).toBeNull();
+      expect(mockSignOut).toHaveBeenCalled();
+      expect(mockUser).toBeNull();
+
+      const afterReload = new FirebaseCmsDataService();
+      render(<App service={afterReload} />);
+      expect(await screen.findByTestId('btn-login-submit')).toBeInTheDocument();
+    });
+
+    it('does not falsely log out active staff on transient Firestore network unavailable error during validateActiveSession', async () => {
+      const svc = new FirebaseCmsDataService();
+      const onExpired = vi.fn();
+      svc.onSessionExpired(onExpired);
+      await svc.loginStaff('admin@oopsieeats.com', 'StrongPass99!');
+
+      mockGetDocFromServer.mockRejectedValueOnce(
+        Object.assign(new Error('Client is offline'), { code: 'unavailable' }),
+      );
+      await expect(svc.validateActiveSession()).resolves.toBeUndefined();
+      expect(onExpired).not.toHaveBeenCalled();
+      expect(mockSignOut).not.toHaveBeenCalled();
+      expect(svc.getCurrentActor()?.id).toBe('adm-01');
+    });
+
+    it('does not count EMAIL_NOT_VERIFIED toward LoginPage client brute-force lockout counter', async () => {
+      mockEmailVerified = false;
+      const svc = new FirebaseCmsDataService();
+      render(<App service={svc} />);
+
+      const emailInput = await screen.findByTestId('input-email');
+      fireEvent.change(emailInput, { target: { value: 'admin@oopsieeats.com' } });
+      fireEvent.change(screen.getByTestId('input-password'), { target: { value: 'StrongPass99!' } });
+
+      for (let i = 0; i < 6; i += 1) {
+        fireEvent.click(screen.getByTestId('btn-login-submit'));
+        await waitFor(() => {
+          expect(screen.getByTestId('btn-resend-verification')).toBeInTheDocument();
+        });
+      }
+
+      // Login button must NOT be locked by brute-force cooldown for unverified email attempts
+      expect(screen.getByTestId('btn-login-submit')).not.toBeDisabled();
+      expect(screen.queryByTestId('auth-lockout-banner')).not.toBeInTheDocument();
+    });
+
+    it('gives clear guidance when a Google-only staff account attempts changePassword and maps expired MFA session codes', async () => {
+      const svc = new FirebaseCmsDataService();
+      const googleOnlyUser = seedPersistedFirebaseUser('sa-01', 'super@oopsieeats.com', {
+        providerData: [{ providerId: 'google.com' }],
+      });
+      mockSignInWithPopup.mockImplementationOnce(async () => ({ user: googleOnlyUser }));
+      mockGetAdditionalUserInfo.mockReturnValueOnce({ isNewUser: false });
+
+      const actor = await svc.loginWithGoogle();
+      await expect(
+        svc.changePassword(actor, 'OldPass123!', 'KudaTerbang!2026#Aman'),
+      ).rejects.toMatchObject({
+        code: 'PASSWORD_PROVIDER_UNAVAILABLE',
+      });
+
+      // Expired MFA challenge session maps cleanly to SESSION_EXPIRED
+      mockSignInWithPopup.mockRejectedValueOnce(
+        Object.assign(new Error('MFA required'), { code: 'auth/multi-factor-auth-required' }),
+      );
+      await expect(svc.loginWithGoogle()).rejects.toMatchObject({ code: 'MFA_CHALLENGE_REQUIRED' });
+      mockResolveSignIn.mockRejectedValueOnce(
+        Object.assign(new Error('Session expired'), { code: 'auth/session-expired' }),
+      );
+      await expect(svc.resolveMfaSignIn('123456')).rejects.toMatchObject({ code: 'SESSION_EXPIRED' });
     });
   });
 });

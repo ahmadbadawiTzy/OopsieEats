@@ -10,8 +10,8 @@ import {
   ActionCodeSettings,
   Auth,
   browserPopupRedirectResolver,
+  browserSessionPersistence,
   initializeAuth,
-  inMemoryPersistence,
 } from 'firebase/auth';
 import { Firestore, getFirestore } from 'firebase/firestore';
 
@@ -146,7 +146,7 @@ export function getFirebaseApp(): FirebaseApp {
 export function getFirebaseAuth(): Auth {
   if (!authInstance) {
     authInstance = initializeAuth(getFirebaseApp(), {
-      persistence: inMemoryPersistence,
+      persistence: browserSessionPersistence,
       popupRedirectResolver: browserPopupRedirectResolver,
     });
     try {

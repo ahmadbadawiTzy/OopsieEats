@@ -143,7 +143,7 @@ export interface CmsSessionInfo {
   mfaEnforced?: boolean;
   mfaEnrolledFactors?: MfaFactorHint[];
   appCheckEnabled?: boolean;
-  persistenceMode: 'memory';
+  persistenceMode: 'session' | 'memory';
 }
 
 export interface CmsDashboardSummary {

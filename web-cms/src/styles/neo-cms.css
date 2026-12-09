@@ -51,7 +51,8 @@
   --control-h: 38px;
   --control-h-sm: 32px;
   --nav-item-h: 40px;
-  --sidebar-w: 256px;
+  --sidebar-w: 240px;
+  --shell-bar-h: 60px;
   --sidebar-w-collapsed: 72px;
 
   /* Borders, elevation & radius */
@@ -142,7 +143,7 @@ textarea {
 }
 
 .neo-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -166,7 +167,7 @@ textarea {
   flex-shrink: 0;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
   overflow-x: visible;
 }
@@ -186,11 +187,8 @@ textarea {
 }
 
 .neo-brand-box {
-  background: var(--neo-lime);
-  border: var(--neo-border);
-  box-shadow: var(--neo-shadow-sm);
-  border-radius: var(--neo-radius);
-  padding: var(--space-3);
+  border-bottom: var(--neo-border-thin);
+  padding: 0 0 var(--space-3);
   margin-bottom: var(--space-4);
   display: flex;
   align-items: center;
@@ -306,10 +304,9 @@ textarea {
 }
 
 .neo-nav-btn.active {
-  background: var(--neo-hazard);
-  border: var(--neo-border);
+  background: var(--neo-lime);
+  border: var(--neo-border-thin);
   font-weight: var(--weight-bold);
-  box-shadow: var(--neo-shadow-sm);
 }
 
 .neo-sidebar-footer {
@@ -320,6 +317,17 @@ textarea {
   flex-direction: column;
   gap: var(--space-2);
   width: 100%;
+}
+
+.neo-sidebar .neo-btn-alert {
+  background: var(--neo-paper);
+  color: var(--neo-alert-ink);
+  border: var(--neo-border-subtle);
+  box-shadow: none;
+}
+
+.neo-sidebar .neo-btn-alert:hover:not(:disabled) {
+  background: var(--neo-alert-soft);
 }
 
 .neo-sidebar-collapse-btn {
@@ -372,6 +380,7 @@ textarea {
 }
 
 .neo-topbar {
+  min-height: var(--shell-bar-h);
   background: var(--neo-paper);
   border-bottom: var(--neo-border);
   padding: var(--space-3) var(--space-6);
@@ -438,8 +447,7 @@ textarea {
    ========================================================= */
 .neo-card {
   background: var(--neo-paper);
-  border: var(--neo-border);
-  box-shadow: var(--neo-shadow);
+  border: var(--neo-border-subtle);
   border-radius: var(--neo-radius);
   padding: var(--space-4) var(--space-5);
 }
@@ -455,29 +463,27 @@ textarea {
   cursor: pointer;
   text-align: left;
   width: 100%;
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition: background-color 0.1s ease;
 }
 
 .neo-card-interactive:hover {
-  transform: translate(-1px, -1px);
-  box-shadow: 3px 3px 0 #111111;
+  background: var(--neo-recess);
 }
 
 .neo-card-interactive:active {
-  transform: translate(1px, 1px);
-  box-shadow: 1px 1px 0 #111111;
+  border-color: var(--neo-ink);
 }
 
 .neo-stat-lime {
-  background: var(--neo-lime);
+  border-top: 3px solid var(--neo-lime-hover);
 }
 
 .neo-stat-hazard {
-  background: var(--neo-hazard);
+  border-top: 3px solid var(--neo-hazard);
 }
 
 .neo-stat-lilac {
-  background: var(--neo-lilac);
+  border-top: 3px solid var(--neo-lilac);
 }
 
 .neo-stat-paper {
@@ -633,100 +639,839 @@ textarea {
 }
 
 .neo-user-cell-email {
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   color: var(--neo-ink-secondary);
 }
 
-/* Login Shell */
+.neo-permission-summary {
+  cursor: pointer;
+  font-weight: var(--weight-bold);
+  padding-block: var(--space-2);
+}
+
+.neo-permission-table {
+  min-width: 580px;
+}
+
+.neo-permission-table tbody th[scope="row"] {
+  background: var(--neo-paper);
+  border-bottom: 1px solid var(--neo-line-subtle);
+  white-space: normal;
+  text-align: left;
+}
+
+.neo-settings-form {
+  max-width: 760px;
+}
+
+/* =========================================================
+   Login Shell — Premium Editorial SaaS x Neo-Brutalism 2.0 (V2)
+   ========================================================= */
 .neo-login-shell {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-5);
-  background: var(--neo-canvas);
-}
-
-.neo-login-card {
-  max-width: 440px;
+  min-height: 100dvh;
   width: 100%;
+  display: grid;
+  grid-template-columns: minmax(420px, 47%) minmax(0, 53%);
+  background: var(--neo-canvas);
+  overflow-x: clip;
 }
 
-.neo-login-header {
+/* --- Left Panel: Archival Paper Surface + Architectural Lime Accent --- */
+.neo-login-brand-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  margin-bottom: var(--space-5);
-  gap: var(--space-3);
-}
-
-.neo-login-brand {
-  width: 100%;
-  background: var(--neo-lime);
-  border: var(--neo-border);
-  border-radius: var(--neo-radius);
-  padding: var(--space-3) var(--space-4);
-}
-
-.neo-login-brand-title {
-  margin: 0;
-  font-size: 1.25rem;
-  font-weight: var(--weight-bold);
-  letter-spacing: -0.02em;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: clamp(28px, 3.8vw, 48px) clamp(28px, 4.2vw, 56px);
+  padding-left: calc(clamp(28px, 4.2vw, 56px) + 8px);
+  background-color: var(--neo-recess);
+  background-image:
+    linear-gradient(to right, rgba(17, 17, 17, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 17, 17, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+  border-right: var(--neo-border);
   color: var(--neo-ink);
 }
 
-.neo-login-note {
-  padding: 10px 12px;
+/* Signature OopsieEats Electric Lime Architectural Edge */
+.neo-login-brand-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 8px;
+  background: var(--neo-lime);
+  border-right: var(--neo-border-thin);
+}
+
+.neo-login-brand-top {
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.neo-login-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.neo-login-logo-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--neo-canvas);
+  border-radius: 9px;
+  border: var(--neo-border-thin);
+  overflow: hidden;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.neo-login-wordmark-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.neo-login-wordmark-name {
+  font-size: 1.0625rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  color: var(--neo-ink);
+}
+
+.neo-login-wordmark-sep {
+  width: 1.5px;
+  height: 14px;
+  background: var(--neo-line-medium);
+  align-self: center;
+}
+
+.neo-login-wordmark-cms {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--neo-ink-secondary);
+  letter-spacing: 0.01em;
+}
+
+.neo-login-hero {
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  animation: neo-login-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.neo-login-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.neo-login-headline {
+  margin: 0;
+  font-size: clamp(1.875rem, 2.7vw, 2.5rem);
+  font-weight: var(--weight-bold);
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  color: var(--neo-ink);
+  max-width: 17ch;
+}
+
+.neo-login-lead {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--neo-ink-secondary);
+  max-width: 42ch;
+}
+
+/* --- Editorial Workspace Specimen (Single Authentic Product Preview) --- */
+.neo-login-specimen {
+  background: var(--neo-paper);
+  border: var(--neo-border);
+  border-radius: 10px;
+  box-shadow: 5px 5px 0 #111111;
+  overflow: hidden;
+}
+
+.neo-login-specimen-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px 18px;
+  background: var(--neo-canvas);
+  border-bottom: 1.5px solid var(--neo-line-subtle);
+}
+
+.neo-login-specimen-context {
+  display: inline-flex;
+  align-items: center;
   gap: 8px;
   font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
   color: var(--neo-ink-secondary);
-  background: var(--neo-recess);
-  border: var(--neo-border-subtle);
+}
+
+.neo-login-specimen-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  background: var(--neo-lime);
+  color: var(--neo-ink);
+  border: var(--neo-border-thin);
+  border-radius: var(--neo-radius-sm);
+  font-size: 0.72rem;
+  font-weight: var(--weight-bold);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.neo-login-specimen-primary {
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.neo-login-food-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.neo-login-food-name {
+  font-size: 1rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.015em;
+  color: var(--neo-ink);
+}
+
+.neo-login-food-kcal {
+  font-family: var(--font-mono);
+  font-size: 1.0625rem;
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--neo-ink);
+  white-space: nowrap;
+}
+
+.neo-login-food-unit {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--neo-ink-muted);
+  margin-left: 3px;
+}
+
+.neo-login-macro-track {
+  display: grid;
+  grid-template-columns: 58fr 35fr 7fr;
+  height: 12px;
+  border: var(--neo-border-thin);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--neo-canvas);
+}
+
+.neo-login-macro-seg.is-carb {
+  background: var(--neo-lime);
+  border-right: 1.5px solid #111111;
+}
+
+.neo-login-macro-seg.is-protein {
+  background: var(--neo-green);
+  border-right: 1.5px solid #111111;
+}
+
+.neo-login-macro-seg.is-fat {
+  background: var(--neo-hazard);
+}
+
+.neo-login-macro-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding-top: 2px;
+}
+
+.neo-login-macro-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.neo-login-macro-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  color: var(--neo-ink-muted);
+  font-weight: var(--weight-medium);
+}
+
+.neo-login-macro-metric-val {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  color: var(--neo-ink);
+}
+
+.neo-login-swatch {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #111111;
+  border-radius: 2px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.neo-login-swatch.is-carb { background: var(--neo-lime); }
+.neo-login-swatch.is-protein { background: var(--neo-green); }
+.neo-login-swatch.is-fat { background: var(--neo-hazard); }
+
+/* Asymmetric Editorial & Access Strip */
+.neo-login-specimen-split {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  border-top: 1.5px solid var(--neo-line-subtle);
+  background: var(--neo-canvas);
+}
+
+.neo-login-specimen-cell {
+  padding: 13px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.neo-login-specimen-cell + .neo-login-specimen-cell {
+  border-left: 1.5px solid var(--neo-line-subtle);
+}
+
+.neo-login-cell-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--neo-ink-muted);
+}
+
+.neo-login-cell-value {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--neo-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.neo-login-cell-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--neo-ink-secondary);
+}
+
+.neo-login-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--neo-green);
+  flex-shrink: 0;
+}
+
+.neo-login-brand-footer {
+  width: 100%;
+  max-width: 520px;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1.5px solid var(--neo-line-subtle);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--neo-ink-muted);
+}
+
+/* --- Right Panel: Calm, Focused Authentication Experience --- */
+.neo-login-auth-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 48px);
+  background: var(--neo-canvas);
+}
+
+.neo-login-auth-container {
+  width: 100%;
+  max-width: 416px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  animation: neo-login-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) 45ms both;
+}
+
+.neo-login-card {
+  width: 100%;
+  padding: clamp(24px, 3vw, 32px);
+  background: var(--neo-paper);
+  border: var(--neo-border-thin);
+  border-radius: 10px;
+  box-shadow: 4px 4px 0 #111111;
+}
+
+.neo-login-form-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--space-6);
+}
+
+.neo-login-form-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+  color: var(--neo-ink);
+}
+
+.neo-login-form-subtitle {
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--neo-ink-secondary);
+  line-height: 1.5;
+}
+
+.neo-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.neo-login-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: 6px;
+}
+
+.neo-login-label {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--neo-ink);
+  margin-bottom: 6px;
+}
+
+.neo-login-label-row .neo-login-label {
+  margin-bottom: 0;
+}
+
+.neo-login-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 13px;
+  border: var(--neo-border-thin);
   border-radius: var(--neo-radius);
+  background: var(--neo-paper);
+  color: var(--neo-ink);
+  font-size: var(--text-base);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.neo-login-input:hover:not(:disabled):not(:focus) {
+  background: var(--neo-canvas);
+}
+
+.neo-login-input:focus {
+  outline: none;
+  border-color: var(--neo-ink);
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.22);
+}
+
+.neo-login-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.neo-login-password-wrap .neo-login-input {
+  padding-right: 46px;
+}
+
+.neo-login-eye-inline {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--neo-radius-sm);
+  background: transparent;
+  color: var(--neo-ink-secondary);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.neo-login-eye-inline:hover {
+  background: var(--neo-recess);
+  color: var(--neo-ink);
+}
+
+.neo-login-eye-inline:focus-visible {
+  outline: var(--neo-focus-ring);
+  outline-offset: 1px;
+}
+
+.neo-login-submit-btn {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  margin-top: 2px;
+  font-size: var(--text-base);
+  border-radius: var(--neo-radius);
+  transition:
+    background-color 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.neo-login-submit-btn:hover:not(:disabled) {
+  background: var(--neo-lime-hover);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 #111111;
+}
+
+.neo-login-submit-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 0 0 0 #111111;
+}
+
+.neo-login-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
 .neo-login-divider {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  margin: var(--space-4) 0;
   font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  color: var(--neo-ink-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: var(--weight-medium);
+  color: var(--neo-ink-muted);
 }
 
 .neo-login-divider::before,
 .neo-login-divider::after {
   content: '';
   flex: 1;
-  height: 2px;
-  background: var(--neo-border-color, #18181b);
-  opacity: 0.16;
+  height: 1px;
+  background: var(--neo-line-subtle);
 }
 
 .neo-btn-google {
-  background: var(--neo-surface, #ffffff);
+  min-height: 44px;
+  background: var(--neo-paper);
   color: var(--neo-ink);
+  border: var(--neo-border-thin);
+  border-radius: var(--neo-radius);
+  box-shadow: var(--neo-shadow-sm);
+  font-weight: var(--weight-semibold);
+  transition:
+    background-color 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.neo-login-google-btn {
+  width: 100%;
+  height: 44px;
+  font-size: var(--text-base);
 }
 
 .neo-btn-google:hover:not(:disabled) {
-  background: var(--neo-recess);
+  background: var(--neo-canvas);
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0 #111111;
+}
+
+.neo-btn-google:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 0 0 0 #111111;
+}
+
+.neo-btn-google:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.neo-login-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.neo-login-feedback {
+  margin-bottom: var(--space-4);
+}
+
+.neo-login-note {
+  padding: 0 4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--neo-ink-muted);
+}
+
+.neo-login-mfa-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--neo-canvas);
+  border: var(--neo-border-thin);
+  border-radius: var(--neo-radius);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--neo-ink);
+}
+
+.neo-otp-input {
+  height: 50px;
+  font-size: 1.3125rem;
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.34em;
+  text-align: center;
+  border: var(--neo-border-thin);
+  font-variant-numeric: tabular-nums;
+}
+
+.neo-spin {
+  animation: neo-spin 0.85s linear infinite;
+}
+
+@keyframes neo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes neo-login-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .neo-link-btn {
   background: none;
   border: none;
-  color: var(--neo-cobalt);
-  font-size: var(--text-sm);
+  color: var(--neo-ink-secondary);
+  font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
   text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--neo-line-medium);
   cursor: pointer;
-  padding: 0;
+  padding: 2px 0;
+  transition: color 140ms ease, text-decoration-color 140ms ease;
+}
+
+.neo-link-btn:hover {
+  color: var(--neo-cobalt);
+  text-decoration-color: var(--neo-cobalt);
+}
+
+/* Laptop / Compact Height Optimization (e.g. 1366x768) */
+@media (min-width: 900px) and (max-height: 820px) {
+  .neo-login-brand-panel {
+    padding-top: 24px;
+    padding-bottom: 24px;
+    gap: var(--space-4);
+  }
+
+  .neo-login-hero {
+    gap: var(--space-5);
+  }
+
+  .neo-login-headline {
+    font-size: clamp(1.625rem, 2.3vw, 2.125rem);
+  }
+
+  .neo-login-specimen-primary {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .neo-login-specimen-cell {
+    padding: 11px 16px;
+  }
+
+  .neo-login-auth-panel {
+    padding-top: 24px;
+    padding-bottom: 24px;
+  }
+
+  .neo-login-card {
+    padding: 26px;
+  }
+}
+
+/* Compact Desktop / Tablet Landscape Split (900px - 1099px) */
+@media (max-width: 1099px) and (min-width: 900px) {
+  .neo-login-shell {
+    grid-template-columns: minmax(360px, 44%) minmax(0, 56%);
+  }
+
+  .neo-login-brand-panel {
+    padding: 28px 28px 28px 36px;
+  }
+
+  .neo-login-headline {
+    font-size: 1.75rem;
+  }
+}
+
+/* Tablet Portrait & Mobile — Single-Column Editorial Band + Centered Form (<= 899px) */
+@media (max-width: 899px) {
+  .neo-login-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .neo-login-brand-panel {
+    padding: 34px 24px 26px;
+    gap: var(--space-4);
+    border-right: none;
+    border-bottom: var(--neo-border);
+    justify-content: flex-start;
+  }
+
+  .neo-login-brand-panel::before {
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: auto;
+    width: auto;
+    height: 6px;
+    border-right: none;
+    border-bottom: var(--neo-border-thin);
+  }
+
+  .neo-login-brand-top,
+  .neo-login-hero {
+    width: 100%;
+    max-width: 460px;
+    margin-inline: auto;
+  }
+
+  .neo-login-hero {
+    gap: var(--space-3);
+  }
+
+  .neo-login-headline {
+    font-size: 1.625rem;
+    max-width: none;
+  }
+
+  .neo-login-lead {
+    max-width: none;
+  }
+
+  .neo-login-specimen,
+  .neo-login-brand-footer {
+    display: none;
+  }
+
+  .neo-login-auth-panel {
+    align-items: center;
+    padding: 36px 24px 48px;
+  }
+
+  .neo-login-auth-container {
+    max-width: 460px;
+  }
+}
+
+/* Mobile Compact Hero + Form First (<= 540px, e.g. 390x844) */
+@media (max-width: 540px) {
+  .neo-login-brand-panel {
+    padding: 23px 16px 18px;
+    gap: 10px;
+  }
+
+  .neo-login-brand-panel::before {
+    height: 5px;
+  }
+
+  .neo-login-headline {
+    font-size: 1.25rem;
+    line-height: 1.22;
+  }
+
+  .neo-login-lead {
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
+
+  .neo-login-auth-panel {
+    align-items: flex-start;
+    padding: 20px 16px 28px;
+  }
+
+  .neo-login-card {
+    padding: 20px;
+    box-shadow: 3px 3px 0 #111111;
+  }
+
+  .neo-login-form-header {
+    margin-bottom: var(--space-5);
+  }
+
+  .neo-login-form-title {
+    font-size: 1.3125rem;
+  }
 }
 
 /* Pagination */
@@ -1286,7 +2031,8 @@ textarea {
 }
 
 .neo-mobile-cards {
-  display: none;
+  display: flex;
+  flex-direction: column;
 }
 
 .neo-mobile-card-item {
@@ -1363,12 +2109,14 @@ textarea {
     padding: var(--space-4) var(--space-3);
     align-items: stretch;
     z-index: 55;
+    visibility: hidden;
     transform: translateX(-105%);
     transition: transform 0.2s ease;
     box-shadow: var(--neo-shadow-lg);
   }
 
   .neo-sidebar.open {
+    visibility: visible;
     transform: translateX(0);
   }
 
@@ -1390,15 +2138,6 @@ textarea {
 }
 
 @media (max-width: 768px) {
-  .neo-desktop-only {
-    display: none;
-  }
-
-  .neo-mobile-cards {
-    display: flex;
-    flex-direction: column;
-  }
-
   /* Touch target compliance >= 44px on mobile */
   .neo-btn,
   .neo-btn-sm,
@@ -1418,23 +2157,19 @@ textarea {
     max-height: 94dvh;
   }
 
-  .neo-editorial-topbar {
-    position: sticky;
-    top: 61px;
-    z-index: 15;
-  }
 }
 
 @media (max-width: 600px) {
   .neo-grid-4 {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .neo-overview-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .neo-breadcrumb-prefix {
+  .neo-breadcrumb-prefix,
+  .neo-topbar-help-label {
     display: none;
   }
 
@@ -1472,6 +2207,10 @@ textarea {
   }
 
   .neo-btn:active:not(:disabled),
+  .neo-login-submit-btn:hover:not(:disabled),
+  .neo-login-submit-btn:active:not(:disabled),
+  .neo-btn-google:hover:not(:disabled),
+  .neo-btn-google:active:not(:disabled),
   .neo-nav-btn.active,
   .neo-card-interactive:hover,
   .neo-card-interactive:active {
@@ -1503,9 +2242,8 @@ textarea {
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   background: var(--neo-paper);
-  border: var(--neo-border);
+  border: var(--neo-border-subtle);
   border-radius: var(--neo-radius);
-  box-shadow: var(--neo-shadow-sm);
 }
 
 .neo-autosave-pill {
@@ -1543,7 +2281,6 @@ textarea {
 }
 
 .neo-title-input-editorial:focus {
-  outline: none;
   border-bottom-color: var(--neo-cobalt);
 }
 

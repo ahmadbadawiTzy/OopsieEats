@@ -13,9 +13,11 @@ let mockSimulateNetworkError = false;
 
 vi.mock('firebase/auth', () => ({
   inMemoryPersistence: {},
+  browserSessionPersistence: { type: 'SESSION' },
   browserPopupRedirectResolver: { type: 'popupRedirectResolver' },
   initializeAuth: vi.fn(() => ({
     languageCode: 'id',
+    authStateReady: vi.fn(async () => undefined),
     get currentUser() {
       return mockAuthCurrentUser;
     },
@@ -24,6 +26,10 @@ vi.mock('firebase/auth', () => ({
       return () => {};
     },
   })),
+  onAuthStateChanged: vi.fn((_auth: unknown, cb: (u: unknown) => void) => {
+    cb(mockAuthCurrentUser);
+    return () => {};
+  }),
   onIdTokenChanged: vi.fn((_auth: unknown, cb: (u: unknown) => void) => {
     cb(mockAuthCurrentUser);
     return () => {};

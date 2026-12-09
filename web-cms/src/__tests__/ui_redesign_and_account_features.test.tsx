@@ -345,5 +345,30 @@ describe('OopsieEats Web CMS — Professional UI/UX & Account Feature Suite', ()
       fireEvent.click(screen.getByTestId('btn-done-forgot'));
       expect(screen.queryByText(/Reset Kata Sandi Staf/i)).not.toBeInTheDocument();
     });
+
+    it('renders modern split-screen branding and authentication panels with accessible password toggle and official logo', () => {
+      const service = new InMemoryCmsDataService();
+      render(
+        <AuthProvider service={service} initialActor={null}>
+          <LoginPage />
+        </AuthProvider>,
+      );
+
+      expect(screen.getByTestId('login-split-shell')).toBeInTheDocument();
+      expect(screen.getByTestId('login-brand-panel')).toBeInTheDocument();
+      expect(screen.getByTestId('login-auth-panel')).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: /OopsieEats Official Logo/i })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/nutrisi dan editorial OopsieEats/i);
+      expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(/Masuk ke ruang kerja/i);
+
+      const passwordInput = screen.getByTestId('input-password') as HTMLInputElement;
+      const toggleBtn = screen.getByRole('button', { name: /Tampilkan kata sandi/i });
+      expect(passwordInput.type).toBe('password');
+      expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+
+      fireEvent.click(toggleBtn);
+      expect(passwordInput.type).toBe('text');
+      expect(screen.getByRole('button', { name: /Sembunyikan kata sandi/i })).toHaveAttribute('aria-pressed', 'true');
+    });
   });
 });

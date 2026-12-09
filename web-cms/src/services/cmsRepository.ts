@@ -23,6 +23,7 @@ import {
   getMultiFactorResolver,
   GoogleAuthProvider,
   multiFactor,
+  onAuthStateChanged,
   onIdTokenChanged,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
@@ -172,6 +173,7 @@ export interface UploadMediaInput {
 
 export interface CmsDataService {
   onSessionExpired?(callback: () => void): () => void;
+  restoreSession?(): Promise<CmsUserRecord | null>;
   loginStaff(email: string, password: string): Promise<CmsUserRecord>;
   loginWithGoogle?(): Promise<CmsUserRecord>;
   resolveMfaSignIn?(otpCode: string, factorUid?: string): Promise<CmsUserRecord>;
@@ -1460,6 +1462,21 @@ const SESSION_MAX_AGE_MS = 8 * 60 * 60 * 1000; // 8 jam absolut
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 menit idle
 const TOKEN_FORCE_REFRESH_INTERVAL_MS = 15 * 60 * 1000; // force-refresh setiap 15 menit
 const VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000; // 60 detik cooldown kirim ulang verifikasi
+const SESSION_ACTIVITY_STORAGE_KEY = 'oopsieeats_cms_last_activity_ms';
+
+function isTransientNetworkError(err: unknown): boolean {
+  const code = String((err as { code?: unknown })?.code ?? '').toLowerCase();
+  return (
+    code === 'unavailable' ||
+    code === 'deadline-exceeded' ||
+    code === 'resource-exhausted' ||
+    code === 'auth/network-request-failed'
+  );
+}
+
+type AuthWithReady = ReturnType<typeof getFirebaseAuth> & {
+  authStateReady?: () => Promise<void>;
+};
 
 export class FirebaseCmsDataService implements CmsDataService {
   private currentActor: CmsUserRecord | null = null;
@@ -1475,6 +1492,38 @@ export class FirebaseCmsDataService implements CmsDataService {
 
   private pendingMfaResolver: MultiFactorResolver | null = null;
   private pendingTotpSecret: TotpSecret | null = null;
+
+  private readPersistedActivityMs(): number | null {
+    try {
+      if (typeof sessionStorage === 'undefined') return null;
+      const raw = sessionStorage.getItem(SESSION_ACTIVITY_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writePersistedActivityMs(ms: number): void {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(SESSION_ACTIVITY_STORAGE_KEY, String(ms));
+      }
+    } catch {
+      // Abaikan jika sessionStorage dibatasi
+    }
+  }
+
+  private clearPersistedActivityMs(): void {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(SESSION_ACTIVITY_STORAGE_KEY);
+      }
+    } catch {
+      // Abaikan jika sessionStorage dibatasi
+    }
+  }
 
   public onSessionExpired(callback: () => void): () => void {
     this.expiryListener = callback;
@@ -1493,6 +1542,11 @@ export class FirebaseCmsDataService implements CmsDataService {
     this.sessionExpiredFlag = false;
     this.lastActivityMs = Date.now();
     this.lastForcedRefreshMs = Date.now();
+    if (actor) {
+      this.writePersistedActivityMs(this.lastActivityMs);
+    } else {
+      this.clearPersistedActivityMs();
+    }
   }
 
   private clearSessionWatchers(): void {
@@ -1513,6 +1567,7 @@ export class FirebaseCmsDataService implements CmsDataService {
 
   public expireSession(): void {
     this.clearSessionWatchers();
+    this.clearPersistedActivityMs();
     this.sessionExpiredFlag = true;
     this.currentActor = null;
     this.expiryListener?.();
@@ -1521,10 +1576,12 @@ export class FirebaseCmsDataService implements CmsDataService {
   private scheduleIdleTimer(): void {
     clearTimeout(this.idleTimer);
     if (!this.currentActor || this.sessionExpiredFlag) return;
+    const elapsed = Math.max(0, Date.now() - this.lastActivityMs);
+    const remaining = Math.max(1_000, IDLE_TIMEOUT_MS - elapsed);
     this.idleTimer = setTimeout(() => {
       this.expireSession();
       void signOut(getFirebaseAuth()).catch(() => undefined);
-    }, IDLE_TIMEOUT_MS);
+    }, remaining);
   }
 
   public recordUserActivity(): void {
@@ -1532,6 +1589,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     const now = Date.now();
     if (now - this.lastActivityMs < 5_000) return;
     this.lastActivityMs = now;
+    this.writePersistedActivityMs(now);
     this.scheduleIdleTimer();
   }
 
@@ -1540,7 +1598,8 @@ export class FirebaseCmsDataService implements CmsDataService {
     try {
       await this.ensureLiveSession(this.currentActor, { forceTokenRefresh: true });
     } catch {
-      // ensureLiveSession sudah memicu expireSession() dan signOut()
+      // ensureLiveSession sudah memicu expireSession() dan signOut() untuk error otorisasi/kedaluwarsa,
+      // sedangkan gangguan jaringan sementara dibiarkan tanpa paksa keluar.
     }
   }
 
@@ -1549,6 +1608,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     const auth = getFirebaseAuth();
     this.lastActivityMs = Date.now();
     this.lastForcedRefreshMs = Date.now();
+    this.writePersistedActivityMs(this.lastActivityMs);
 
     const remainingMs = Number.isNaN(authMs)
       ? SESSION_MAX_AGE_MS
@@ -1571,6 +1631,141 @@ export class FirebaseCmsDataService implements CmsDataService {
     }
   }
 
+  /**
+   * Memulihkan sesi staf yang tersimpan pada `browserSessionPersistence` saat browser di-refresh.
+   * Tetap menegakkan seluruh batas keamanan: idle timeout 30 menit, batas sesi 8 jam,
+   * verifikasi email, profil staf aktif dari server Firestore (`getDocFromServer`),
+   * dan kebijakan MFA administrator tanpa menulis log `LOGIN_SUCCESS` duplikat.
+   */
+  public async restoreSession(): Promise<CmsUserRecord | null> {
+    const auth = getFirebaseAuth();
+    const authWithReady = auth as AuthWithReady;
+    if (typeof authWithReady.authStateReady === 'function') {
+      await authWithReady.authStateReady();
+    } else if (typeof onAuthStateChanged === 'function') {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        let unsub: Unsubscribe | undefined;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          try {
+            unsub?.();
+          } catch {
+            // Abaikan error unsubscribe
+          }
+          resolve();
+        };
+        const timer = setTimeout(finish, 3000);
+        unsub = onAuthStateChanged(auth, () => {
+          clearTimeout(timer);
+          finish();
+        });
+      });
+    }
+
+    const user = auth.currentUser;
+    if (!user) {
+      this.clearPersistedActivityMs();
+      this.currentActor = null;
+      return null;
+    }
+
+    const storedActivity = this.readPersistedActivityMs();
+    if (storedActivity !== null && Date.now() - storedActivity >= IDLE_TIMEOUT_MS) {
+      this.expireSession();
+      await signOut(auth).catch(() => undefined);
+      throw new CmsAuthError('SESSION_EXPIRED', 'Sesi berakhir otomatis karena tidak aktif selama 30 menit.');
+    }
+
+    if (!user.emailVerified) {
+      this.expireSession();
+      await signOut(auth).catch(() => undefined);
+      throw new CmsAuthError(
+        'EMAIL_NOT_VERIFIED',
+        'Email akun staf Anda belum terverifikasi. Silakan verifikasi email lalu masuk kembali.',
+      );
+    }
+
+    let authMs = NaN;
+    let signInSecondFactor: string | null = null;
+    try {
+      await user.getIdToken(true);
+      const tokenResult = await user.getIdTokenResult();
+      authMs = Date.parse(tokenResult.authTime);
+      const tokenExpMs =
+        typeof tokenResult.expirationTime === 'string' ? Date.parse(tokenResult.expirationTime) : NaN;
+      if (!Number.isNaN(tokenExpMs) && tokenExpMs <= Date.now()) {
+        this.expireSession();
+        await signOut(auth).catch(() => undefined);
+        throw new CmsAuthError('SESSION_EXPIRED', 'Token autentikasi telah kedaluwarsa. Silakan masuk kembali.');
+      }
+      if (!Number.isNaN(authMs) && authMs + SESSION_MAX_AGE_MS <= Date.now()) {
+        this.expireSession();
+        await signOut(auth).catch(() => undefined);
+        throw new CmsAuthError('SESSION_EXPIRED', 'Sesi melebihi batas maksimal 8 jam. Silakan masuk kembali.');
+      }
+      signInSecondFactor = tokenResult.signInSecondFactor ?? null;
+    } catch (err) {
+      if (err instanceof CmsAuthError) throw err;
+      if (isTransientNetworkError(err)) {
+        throw new CmsAuthError(
+          'NETWORK_ERROR',
+          'Gagal menghubungi server autentikasi untuk memulihkan sesi. Periksa koneksi internet lalu muat ulang halaman.',
+        );
+      }
+      this.expireSession();
+      await signOut(auth).catch(() => undefined);
+      throw new CmsAuthError('SESSION_EXPIRED', 'Sesi autentikasi telah berakhir. Silakan masuk kembali.');
+    }
+
+    let profile;
+    try {
+      profile = await getDocFromServer(doc(getFirebaseDb(), 'users', user.uid));
+    } catch (err) {
+      if (isTransientNetworkError(err)) {
+        throw new CmsAuthError(
+          'NETWORK_ERROR',
+          'Gagal memverifikasi profil staf karena gangguan jaringan sementara. Muat ulang halaman untuk mencoba lagi.',
+        );
+      }
+      this.expireSession();
+      await signOut(auth).catch(() => undefined);
+      throw new CmsAuthError('SESSION_EXPIRED', 'Gagal memverifikasi akses staf. Silakan masuk kembali.');
+    }
+
+    const latest = profile.exists() ? mapFirestoreUser(user.uid, profile.data()) : null;
+    if (!latest || !canAccessCms(latest)) {
+      this.expireSession();
+      await signOut(auth).catch(() => undefined);
+      if (latest && (latest.status === 'suspended' || latest.status === 'deleted' || !latest.is_active)) {
+        throw new CmsAuthError(
+          'ACCOUNT_SUSPENDED',
+          'Akun staf Anda telah ditangguhkan atau dinonaktifkan. Hubungi Super Admin.',
+        );
+      }
+      throw new CmsAuthError('SESSION_EXPIRED', 'Akses staf CMS tidak lagi tersedia. Silakan masuk kembali.');
+    }
+
+    const requiresMfa =
+      (latest.role === 'super_admin' || latest.role === 'admin') && latest.mfa_enforced === true;
+    if (requiresMfa && !signInSecondFactor) {
+      this.expireSession();
+      await signOut(auth).catch(() => undefined);
+      throw new CmsAuthError(
+        'SESSION_EXPIRED',
+        'Kebijakan MFA wajib aktif untuk akun administrator ini. Silakan masuk kembali dengan autentikasi 2 faktor.',
+      );
+    }
+
+    const frozenActor = freezeActor(latest);
+    this.pendingMfaResolver = null;
+    this.sessionExpiredFlag = false;
+    this.currentActor = frozenActor;
+    this.startSessionWatchers(authMs);
+    return frozenActor;
+  }
+
   private async ensureLiveSession(
     actor: CmsUserRecord,
     options?: { forceTokenRefresh?: boolean },
@@ -1582,7 +1777,9 @@ export class FirebaseCmsDataService implements CmsDataService {
     }
 
     const now = Date.now();
-    if (now - this.lastActivityMs >= IDLE_TIMEOUT_MS) {
+    const persistedActivity = this.readPersistedActivityMs();
+    const effectiveLastActivity = persistedActivity ?? this.lastActivityMs;
+    if (now - effectiveLastActivity >= IDLE_TIMEOUT_MS) {
       this.expireSession();
       await signOut(getFirebaseAuth()).catch(() => undefined);
       throw new CmsAuthError('SESSION_EXPIRED', 'Sesi berakhir otomatis karena tidak aktif selama 30 menit.');
@@ -1615,12 +1812,29 @@ export class FirebaseCmsDataService implements CmsDataService {
       signInSecondFactor = tokenResult.signInSecondFactor ?? null;
     } catch (err) {
       if (err instanceof CmsAuthError) throw err;
+      if (isTransientNetworkError(err)) {
+        throw new CmsAuthError(
+          'NETWORK_ERROR',
+          'Koneksi ke server autentikasi terganggu sementara. Coba lagi sesaat lagi.',
+        );
+      }
       this.expireSession();
       await signOut(getFirebaseAuth()).catch(() => undefined);
       throw new CmsAuthError('SESSION_EXPIRED', 'Sesi telah berakhir.');
     }
 
-    const profile = await getDocFromServer(doc(getFirebaseDb(), 'users', user.uid));
+    let profile;
+    try {
+      profile = await getDocFromServer(doc(getFirebaseDb(), 'users', user.uid));
+    } catch (err) {
+      if (isTransientNetworkError(err)) {
+        throw new CmsAuthError(
+          'NETWORK_ERROR',
+          'Koneksi ke Firestore terganggu sementara. Coba lagi sesaat lagi.',
+        );
+      }
+      throw err;
+    }
     const latest = profile.exists() ? mapFirestoreUser(user.uid, profile.data()) : null;
     if (
       !latest ||
@@ -1645,6 +1859,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     }
 
     this.lastActivityMs = Date.now();
+    this.writePersistedActivityMs(this.lastActivityMs);
   }
 
   private async requireRecentLogin(): Promise<void> {
@@ -1652,7 +1867,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     if (!token || Date.parse(token.authTime) + 300_000 <= Date.now()) {
       throw new CmsAuthError(
         'REAUTH_REQUIRED',
-        'Demi keamanan, masukkan ulang kata sandi Anda karena konfirmasi login terakhir lebih dari 5 menit yang lalu.',
+        'Demi keamanan, konfirmasi ulang identitas Anda (kata sandi atau akun Google) karena konfirmasi login terakhir lebih dari 5 menit yang lalu.',
       );
     }
   }
@@ -1672,6 +1887,7 @@ export class FirebaseCmsDataService implements CmsDataService {
       await user.getIdToken(true);
       this.lastForcedRefreshMs = Date.now();
       this.lastActivityMs = Date.now();
+      this.writePersistedActivityMs(this.lastActivityMs);
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/too-many-requests') {
@@ -1698,6 +1914,7 @@ export class FirebaseCmsDataService implements CmsDataService {
       await user.getIdToken(true);
       this.lastForcedRefreshMs = Date.now();
       this.lastActivityMs = Date.now();
+      this.writePersistedActivityMs(this.lastActivityMs);
     } catch (err: unknown) {
       if (err instanceof CmsAuthError) throw err;
       const code = (err as { code?: string })?.code;
@@ -1743,7 +1960,7 @@ export class FirebaseCmsDataService implements CmsDataService {
         mfaEnrolledFactors: [],
         idleTimeoutMinutes: Math.round(IDLE_TIMEOUT_MS / 60000),
         appCheckEnabled: appCheckActive,
-        persistenceMode: 'memory',
+        persistenceMode: 'session',
       };
     }
     const enrolledFactors = this.getEnrolledFactorsSafe(user);
@@ -1766,7 +1983,7 @@ export class FirebaseCmsDataService implements CmsDataService {
         mfaEnforced: Boolean(this.currentActor?.mfa_enforced),
         mfaEnrolledFactors: enrolledFactors,
         appCheckEnabled: appCheckActive,
-        persistenceMode: 'memory',
+        persistenceMode: 'session',
       };
     } catch {
       return {
@@ -1777,7 +1994,7 @@ export class FirebaseCmsDataService implements CmsDataService {
         mfaEnrolledFactors: enrolledFactors,
         idleTimeoutMinutes: Math.round(IDLE_TIMEOUT_MS / 60000),
         appCheckEnabled: appCheckActive,
-        persistenceMode: 'memory',
+        persistenceMode: 'session',
       };
     }
   }
@@ -1859,7 +2076,10 @@ export class FirebaseCmsDataService implements CmsDataService {
     const requiresMfa =
       (actor.role === 'super_admin' || actor.role === 'admin') && actor.mfa_enforced === true;
     if (requiresMfa && !token.signInSecondFactor) {
-      throw new Error('MFA_REQUIRED');
+      throw new CmsAuthError(
+        'MFA_ENFORCED_REQUIRED',
+        'Kebijakan autentikasi 2 faktor (MFA) wajib aktif untuk akun administrator ini. Aktifkan TOTP Authenticator atau hubungi Super Admin.',
+      );
     }
 
     const frozenActor = freezeActor(actor);
@@ -1961,6 +2181,9 @@ export class FirebaseCmsDataService implements CmsDataService {
       if (err instanceof CmsAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
         throw err;
       }
+      if (err instanceof CmsAuthError && err.code === 'MFA_ENFORCED_REQUIRED') {
+        throw new CmsAuthError('GOOGLE_ACCESS_DENIED', err.message);
+      }
       if (errCode === 'auth/too-many-requests') {
         throw new CmsAuthError(
           'TOO_MANY_REQUESTS',
@@ -2032,6 +2255,10 @@ export class FirebaseCmsDataService implements CmsDataService {
       const errCode = (err as { code?: string })?.code;
       if (errCode === 'auth/invalid-verification-code') {
         throw new CmsAuthError('INVALID_OTP', 'Kode autentikator tidak cocok atau sudah kedaluwarsa. Coba kode terbaru.');
+      }
+      if (errCode === 'auth/code-expired' || errCode === 'auth/session-expired') {
+        this.pendingMfaResolver = null;
+        throw new CmsAuthError('SESSION_EXPIRED', 'Sesi tantangan MFA telah kedaluwarsa. Silakan ulangi proses masuk.');
       }
       if (errCode === 'auth/too-many-requests') {
         this.pendingMfaResolver = null;
@@ -2224,6 +2451,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     } finally {
       this.currentActor = null;
       this.sessionExpiredFlag = true;
+      this.clearPersistedActivityMs();
       await signOut(getFirebaseAuth()).catch(() => undefined);
     }
   }
@@ -3399,6 +3627,13 @@ export class FirebaseCmsDataService implements CmsDataService {
     if (!user || !user.email) {
       throw new CmsAuthError('SESSION_EXPIRED', 'Sesi tidak valid. Silakan masuk kembali.');
     }
+    const providers = Array.isArray(user.providerData) ? user.providerData : [];
+    if (providers.length > 0 && !providers.some((p) => p?.providerId === 'password')) {
+      throw new CmsAuthError(
+        'PASSWORD_PROVIDER_UNAVAILABLE',
+        'Akun ini masuk menggunakan Google tanpa kata sandi lokal. Gunakan tautan Reset Kata Sandi di halaman masuk untuk menetapkan kata sandi terlebih dahulu.',
+      );
+    }
 
     try {
       const cred = EmailAuthProvider.credential(user.email, currentPassword);
@@ -3412,6 +3647,12 @@ export class FirebaseCmsDataService implements CmsDataService {
       const code = (err as { code?: string })?.code;
       if (code === 'auth/too-many-requests') {
         throw new CmsAuthError('TOO_MANY_REQUESTS', 'Terlalu banyak percobaan gagal. Silakan tunggu beberapa saat.');
+      }
+      if (code === 'auth/operation-not-allowed') {
+        throw new CmsAuthError(
+          'PASSWORD_PROVIDER_UNAVAILABLE',
+          'Perubahan kata sandi tidak tersedia untuk metode masuk akun ini. Gunakan tautan Reset Kata Sandi.',
+        );
       }
       if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         throw new CmsAuthError('INVALID_CREDENTIALS', 'Kata sandi saat ini tidak cocok.');

@@ -11,6 +11,22 @@ import {
 } from 'lucide-react';
 import { CmsToast, ToastTone } from '../context/AuthContext';
 
+export function containDialogFocus(event: KeyboardEvent, dialog: HTMLElement) {
+  if (event.key !== 'Tab') return;
+  const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
+    'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]',
+  )).filter((control) =>
+    control.tabIndex >= 0 && !control.matches(':disabled') && control.getClientRects().length > 0,
+  );
+  const first = controls[0];
+  const last = controls[controls.length - 1];
+  const active = document.activeElement;
+  if (!first || !dialog.contains(active) || active === dialog || active === (event.shiftKey ? first : last)) {
+    event.preventDefault();
+    (event.shiftKey ? last ?? dialog : first ?? dialog).focus();
+  }
+}
+
 export const NeoModal: React.FC<{
   open: boolean;
   title: string;
@@ -32,25 +48,30 @@ export const NeoModal: React.FC<{
 }) => {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const dismissRef = useRef({ onClose, closeDisabled });
+  dismissRef.current = { onClose, closeDisabled };
 
   useEffect(() => {
     if (!open) return;
-    previousFocusRef.current = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
+    const previousFocus = document.activeElement as HTMLElement | null;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !closeDisabled) {
+      if (!dialog.contains(document.activeElement)) return;
+      if (event.key === 'Escape' && !dismissRef.current.closeDisabled) {
         event.preventDefault();
-        onClose();
+        dismissRef.current.onClose();
       }
+      containDialogFocus(event, dialog);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      previousFocusRef.current?.focus?.();
+      previousFocus?.focus();
     };
-  }, [open, closeDisabled, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -184,7 +205,7 @@ export const ReauthModal: React.FC<{
         }}
       >
         <InlineAlert tone="warning" title="Verifikasi diperlukan">
-          {reason || 'Masukkan kata sandi Anda untuk melanjutkan tindakan ini.'}
+          {reason || 'Konfirmasi ulang identitas Anda dengan kata sandi atau akun Google untuk melanjutkan tindakan ini.'}
         </InlineAlert>
 
         {error && (
