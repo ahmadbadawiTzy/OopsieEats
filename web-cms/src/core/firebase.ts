@@ -6,7 +6,13 @@ import {
   ReCaptchaEnterpriseProvider,
   ReCaptchaV3Provider,
 } from 'firebase/app-check';
-import { ActionCodeSettings, Auth, initializeAuth, inMemoryPersistence } from 'firebase/auth';
+import {
+  ActionCodeSettings,
+  Auth,
+  browserPopupRedirectResolver,
+  initializeAuth,
+  inMemoryPersistence,
+} from 'firebase/auth';
 import { Firestore, getFirestore } from 'firebase/firestore';
 
 /**
@@ -139,7 +145,10 @@ export function getFirebaseApp(): FirebaseApp {
 
 export function getFirebaseAuth(): Auth {
   if (!authInstance) {
-    authInstance = initializeAuth(getFirebaseApp(), { persistence: inMemoryPersistence });
+    authInstance = initializeAuth(getFirebaseApp(), {
+      persistence: inMemoryPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
     try {
       authInstance.languageCode = 'id';
     } catch {

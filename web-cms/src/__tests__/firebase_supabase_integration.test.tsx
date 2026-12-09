@@ -13,6 +13,7 @@ let mockSimulateNetworkError = false;
 
 vi.mock('firebase/auth', () => ({
   inMemoryPersistence: {},
+  browserPopupRedirectResolver: { type: 'popupRedirectResolver' },
   initializeAuth: vi.fn(() => ({
     languageCode: 'id',
     get currentUser() {

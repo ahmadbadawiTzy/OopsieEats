@@ -16,6 +16,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  browserPopupRedirectResolver,
   deleteUser,
   EmailAuthProvider,
   getAdditionalUserInfo,
@@ -1690,7 +1691,7 @@ export class FirebaseCmsDataService implements CmsDataService {
       user.email ? { prompt: 'select_account', login_hint: user.email } : { prompt: 'select_account' },
     );
     try {
-      const cred = await reauthenticateWithPopup(user, provider);
+      const cred = await reauthenticateWithPopup(user, provider, browserPopupRedirectResolver);
       if (cred.user.uid !== user.uid) {
         throw new CmsAuthError('USER_MISMATCH', 'Akun Google yang dipilih tidak cocok dengan sesi staf aktif.');
       }
@@ -1921,7 +1922,7 @@ export class FirebaseCmsDataService implements CmsDataService {
     let userDocExisted = false;
 
     try {
-      const cred = await signInWithPopup(auth, provider);
+      const cred = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       signedInUser = cred.user;
       isNewAuthUser = Boolean(
         typeof getAdditionalUserInfo === 'function' ? getAdditionalUserInfo(cred)?.isNewUser : false,
@@ -1964,6 +1965,24 @@ export class FirebaseCmsDataService implements CmsDataService {
         throw new CmsAuthError(
           'TOO_MANY_REQUESTS',
           'Terlalu banyak percobaan masuk yang gagal. Akses sementara dijeda oleh Firebase Authentication. Tunggu beberapa saat atau hubungi Super Admin.',
+        );
+      }
+      if (errCode === 'auth/unauthorized-domain') {
+        throw new CmsAuthError(
+          'GOOGLE_UNAUTHORIZED_DOMAIN',
+          'Domain portal ini belum terdaftar di Authorized domains pada Firebase Authentication.',
+        );
+      }
+      if (errCode === 'auth/operation-not-allowed') {
+        throw new CmsAuthError(
+          'GOOGLE_PROVIDER_DISABLED',
+          'Metode masuk dengan Google belum diaktifkan di Firebase Authentication.',
+        );
+      }
+      if (errCode === 'auth/network-request-failed') {
+        throw new CmsAuthError(
+          'GOOGLE_NETWORK_ERROR',
+          'Koneksi ke layanan autentikasi Google gagal. Periksa jaringan atau pemblokir iklan lalu coba lagi.',
         );
       }
       if (errCode === 'auth/account-exists-with-different-credential') {

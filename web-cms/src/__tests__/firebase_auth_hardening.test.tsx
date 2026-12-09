@@ -63,14 +63,20 @@ const mockGoogleSetCustomParameters = vi.fn();
 const mockResolveSignIn = vi.fn();
 const mockGenerateSecret = vi.fn();
 
+const { mockBrowserPopupRedirectResolver } = vi.hoisted(() => ({
+  mockBrowserPopupRedirectResolver: { type: 'popupRedirectResolver' },
+}));
+const mockInitializeAuth = vi.fn((..._args: unknown[]) => ({
+  languageCode: 'id',
+  get currentUser() {
+    return mockUser;
+  },
+}));
+
 vi.mock('firebase/auth', () => ({
   inMemoryPersistence: {},
-  initializeAuth: vi.fn(() => ({
-    languageCode: 'id',
-    get currentUser() {
-      return mockUser;
-    },
-  })),
+  browserPopupRedirectResolver: mockBrowserPopupRedirectResolver,
+  initializeAuth: (...args: unknown[]) => mockInitializeAuth(...args),
   onIdTokenChanged: vi.fn((_auth: unknown, cb: (u: unknown) => void) => {
     idTokenListener = cb;
     return () => {
@@ -906,6 +912,42 @@ describe('Firebase Authentication Security Hardening Verification Suite', () => 
         Object.assign(new Error('Mismatch'), { code: 'auth/user-mismatch' }),
       );
       await expect(service.reauthenticateWithGoogle()).rejects.toMatchObject({ code: 'USER_MISMATCH' });
+    });
+
+    it('wires browserPopupRedirectResolver into initializeAuth and signInWithPopup and surfaces actionable config errors', async () => {
+      const service = new FirebaseCmsDataService();
+      mockSignInWithPopup.mockImplementationOnce(async () => ({
+        user: makeMockGoogleUser('sa-01', 'super@oopsieeats.com'),
+      }));
+      mockGetAdditionalUserInfo.mockReturnValueOnce({ isNewUser: false });
+
+      await service.loginWithGoogle();
+
+      expect(mockInitializeAuth).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          popupRedirectResolver: mockBrowserPopupRedirectResolver,
+        }),
+      );
+      expect(mockSignInWithPopup).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        mockBrowserPopupRedirectResolver,
+      );
+
+      mockSignInWithPopup.mockRejectedValueOnce(
+        Object.assign(new Error('Unauthorized domain'), { code: 'auth/unauthorized-domain' }),
+      );
+      await expect(service.loginWithGoogle()).rejects.toMatchObject({
+        code: 'GOOGLE_UNAUTHORIZED_DOMAIN',
+      });
+
+      mockSignInWithPopup.mockRejectedValueOnce(
+        Object.assign(new Error('Disabled'), { code: 'auth/operation-not-allowed' }),
+      );
+      await expect(service.loginWithGoogle()).rejects.toMatchObject({
+        code: 'GOOGLE_PROVIDER_DISABLED',
+      });
     });
   });
 });
