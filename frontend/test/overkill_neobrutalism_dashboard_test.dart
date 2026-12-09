@@ -354,7 +354,7 @@ void main() {
           status: 'published',
           categoryId: 10,
           categoryName: 'Gizi Seimbang',
-          authorName: 'Tim NutriView',
+          authorName: 'Tim OopsieEats',
           contentMarkdown: '# Isi',
           coverImageUrl: null,
           publishedAt: '2026-10-24',
@@ -377,7 +377,8 @@ void main() {
           find.text('Nutrisi Harian untuk Energi Maksimal'),
           findsOneWidget,
         );
-        expect(find.text('NV.EDUKASI'), findsOneWidget);
+        expect(find.text('NV.EDUKASI'), findsNothing);
+        expect(find.byIcon(Icons.menu_book_rounded), findsNWidgets(2));
         expect(find.text('LIHAT SEMUA'), findsOneWidget);
 
         await tester.tap(find.text('LIHAT SEMUA'));
@@ -441,7 +442,7 @@ void main() {
               status: 'published',
               categoryId: 10,
               categoryName: 'Gizi Seimbang',
-              authorName: 'NutriView',
+              authorName: 'OopsieEats',
               coverImageUrl: null,
               publishedAt: '2026-10-24',
             ),

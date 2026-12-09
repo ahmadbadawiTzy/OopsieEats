@@ -47,7 +47,7 @@ class ArticleRepository {
         final snapshot = await db
             .collection('cms_articles')
             .where('status', isEqualTo: 'published')
-            .get();
+            .get(forceRefresh ? const GetOptions(source: Source.server) : null);
         allArticles = snapshot.docs.map((doc) {
           final data = Map<String, dynamic>.from(doc.data());
           if (!data.containsKey('id')) {
@@ -60,21 +60,18 @@ class ArticleRepository {
       }
 
       var filtered = allArticles
-          .where((a) => a['status'] == 'published')
+          .where((a) => (a['status'] as String? ?? '').toLowerCase() == 'published')
           .toList();
 
       if (categoryId != null) {
-        filtered = filtered
-            .where((a) => a['category_id'] == categoryId)
-            .toList();
-      }
-
-      if (search != null && search.trim().isNotEmpty) {
-        final cleanSearch = search.trim().toLowerCase();
         filtered = filtered.where((a) {
-          final title = (a['title'] as String? ?? '').toLowerCase();
-          final excerpt = (a['excerpt'] as String? ?? '').toLowerCase();
-          return title.contains(cleanSearch) || excerpt.contains(cleanSearch);
+          final rawCat = a['category_id'];
+          final parsedCat = rawCat is int
+              ? rawCat
+              : (rawCat is num
+                    ? rawCat.toInt()
+                    : int.tryParse(rawCat?.toString() ?? ''));
+          return parsedCat == categoryId;
         }).toList();
       }
 
@@ -84,22 +81,96 @@ class ArticleRepository {
         return dbVal.toString().compareTo(da.toString());
       });
 
-      final total = filtered.length;
-      final start = (page - 1) * limit;
-      final paginated = start >= total
-          ? <Map<String, dynamic>>[]
-          : filtered.skip(start).take(limit).toList();
+      var mappedItems = filtered.map((j) => ArticleItem.fromJson(j)).toList();
 
-      final items = paginated.map((j) => ArticleItem.fromJson(j)).toList();
+      if (search != null && search.trim().isNotEmpty) {
+        final cleanSearch = search.trim().toLowerCase();
+        mappedItems = mappedItems.where((art) {
+          final title = art.title.toLowerCase();
+          final excerpt = (art.excerpt ?? '').toLowerCase();
+          final category = (art.categoryName ?? '').toLowerCase();
+          final tagsMatch = art.tags.any(
+            (t) => t.toLowerCase().contains(cleanSearch),
+          );
+          return title.contains(cleanSearch) ||
+              excerpt.contains(cleanSearch) ||
+              category.contains(cleanSearch) ||
+              tagsMatch;
+        }).toList();
+      }
+
+      final total = mappedItems.length;
+      final start = (page - 1) * limit;
+      final items = start >= total
+          ? <ArticleItem>[]
+          : mappedItems.skip(start).take(limit).toList();
 
       return {'items': items, 'total': total, 'page': page, 'limit': limit};
     } catch (_) {
+      if (forceRefresh) rethrow;
       return {
         'items': <ArticleItem>[],
         'total': 0,
         'page': page,
         'limit': limit,
       };
+    }
+  }
+
+  /// Returns up to [limit] published related articles for [current], prioritizing
+  /// CMS `internalLinkingSuggestions` slugs first, then same-category articles,
+  /// and finally latest published articles.
+  Future<List<ArticleItem>> getRelatedArticles(
+    ArticleItem current, {
+    int limit = 3,
+  }) async {
+    try {
+      final result = await getArticles(limit: 50);
+      final all = (result['items'] as List<ArticleItem>)
+          .where((a) => a.isPublished && a.id != current.id && a.slug != current.slug)
+          .toList();
+      if (all.isEmpty) return const [];
+
+      final picked = <ArticleItem>[];
+      final seenIds = <int>{};
+
+      // 1. Prioritize CMS internalLinkingSuggestions slugs
+      if (current.relatedSlugs.isNotEmpty) {
+        final slugSet = current.relatedSlugs
+            .map((s) => s.trim().toLowerCase())
+            .toSet();
+        for (final art in all) {
+          if (picked.length >= limit) break;
+          if (slugSet.contains(art.slug.trim().toLowerCase()) &&
+              seenIds.add(art.id)) {
+            picked.add(art);
+          }
+        }
+      }
+
+      // 2. Fill with same-category published articles
+      if (picked.length < limit && current.categoryId != null) {
+        for (final art in all) {
+          if (picked.length >= limit) break;
+          if (art.categoryId == current.categoryId && seenIds.add(art.id)) {
+            picked.add(art);
+          }
+        }
+      }
+
+      // 3. Fill remaining slots with latest published articles
+      if (picked.length < limit) {
+        for (final art in all) {
+          if (picked.length >= limit) break;
+          if (seenIds.add(art.id)) {
+            picked.add(art);
+          }
+        }
+      }
+
+      return picked;
+    } catch (_) {
+      return const [];
     }
   }
 

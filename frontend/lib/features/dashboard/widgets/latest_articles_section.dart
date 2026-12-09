@@ -5,7 +5,7 @@ import 'package:oopsieeats/data/models/article.dart';
 import 'package:oopsieeats/shared/neo/neo_badge.dart';
 import 'package:oopsieeats/shared/neo/neo_card.dart';
 
-/// Customer-First Nutrition Tips & Articles Preview Section for NutriView.
+/// Customer-First Nutrition Tips & Articles Preview Section for OopsieEats.
 class LatestArticlesSection extends StatelessWidget {
   final List<ArticleItem> articles;
   final ValueChanged<ArticleItem> onArticleTapped;
@@ -124,24 +124,23 @@ class LatestArticlesSection extends StatelessWidget {
             ),
           )
         else
-          ...articles.take(3).map((art) {
-            final hasCover =
-                art.coverImageUrl != null &&
-                art.coverImageUrl!.trim().isNotEmpty;
+          ...articles.where((a) => a.isPublished).take(3).map((art) {
+            final cleanUrl = art.coverImageUrl?.trim() ?? '';
+            final hasCover = RegExp(r'^https?:\/\/').hasMatch(cleanUrl);
 
             return NeoCard(
               margin: const EdgeInsets.only(bottom: NeoTokens.space8),
               padding: const EdgeInsets.all(NeoTokens.space12),
               onTap: () => onArticleTapped(art),
               child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  // Cover Image with Fallback
+                  // Cover Image with Crisp Fallback Icon
                   Container(
                     width: 52,
                     height: 52,
                     decoration: BoxDecoration(
-                      color: NeoTokens.lilac,
+                      color: NeoTokens.recess,
                       borderRadius: BorderRadius.circular(
                         NeoTokens.radiusSmall,
                       ),
@@ -153,10 +152,14 @@ class LatestArticlesSection extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     child: hasCover
                         ? Image.network(
-                            art.coverImageUrl!.trim(),
+                            cleanUrl,
                             width: 52,
                             height: 52,
                             fit: BoxFit.cover,
+                            loadingBuilder: (_, child, progress) {
+                              if (progress == null) return child;
+                              return _buildFallbackBanner();
+                            },
                             errorBuilder: (_, __, ___) =>
                                 _buildFallbackBanner(),
                           )
@@ -193,10 +196,11 @@ class LatestArticlesSection extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        if (art.excerpt != null && art.excerpt!.isNotEmpty) ...[
+                        if (art.excerpt != null &&
+                            art.excerpt!.trim().isNotEmpty) ...[
                           const SizedBox(height: 3),
                           Text(
-                            art.excerpt!,
+                            art.excerpt!.trim(),
                             style: const TextStyle(
                               fontSize: 12,
                               color: NeoTokens.inkSecondary,
@@ -225,27 +229,14 @@ class LatestArticlesSection extends StatelessWidget {
 
   Widget _buildFallbackBanner() {
     return Container(
+      width: 52,
+      height: 52,
       color: NeoTokens.recess,
-      child: const Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'NV.EDUKASI',
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 8,
-                fontWeight: FontWeight.w900,
-                color: NeoTokens.ink,
-              ),
-            ),
-            Icon(
-              AppIcons.menuBook,
-              color: NeoTokens.ink,
-              size: AppIcons.sizeMedium,
-            ),
-          ],
-        ),
+      alignment: Alignment.center,
+      child: const Icon(
+        AppIcons.menuBook,
+        color: NeoTokens.ink,
+        size: AppIcons.sizeHeader,
       ),
     );
   }

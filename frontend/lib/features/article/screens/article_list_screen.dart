@@ -6,15 +6,13 @@ import 'package:oopsieeats/core/neo_tokens.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/data/models/article.dart';
 import 'package:oopsieeats/data/repositories/article_repository.dart';
+import 'package:oopsieeats/features/article/utils/editorial_content_parser.dart';
 import 'package:oopsieeats/shared/neo/neo.dart';
 
-/// Overkill Neo-Brutalism Editorial Nutrition Journal for NutriView Users.
-/// Designed according to Section 15 specifications:
-/// - Bold, authentic neo-brutalism with thick outlines and crisp offset shadows
-/// - Editorial typography and composition with distinct visual hierarchy
-/// - Featured Hero Article for primary visual anchor + magazine-style list items
-/// - Customer-oriented copywriting in natural Indonesian (zero AI slop or tech jargon)
-/// - High scroll performance, strict responsiveness, and accessibility compliance
+/// Editorial Neo-Brutalism Nutrition Journal for OopsieEats Users.
+/// Presents a consistent 16:9 Featured Hero Article, scannable magazine list items
+/// with reading time and 2-line excerpts, category/tag discovery, and resilient
+/// loading/empty/error states.
 class ArticleListScreen extends StatefulWidget {
   final bool isTab;
 
@@ -48,7 +46,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
     super.dispose();
   }
 
-  Future<void> _loadData() async {
+  Future<void> _loadData({bool forceRefresh = false}) async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -56,27 +54,30 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
 
     try {
       final repo = context.read<ArticleRepository>();
-      final catsFuture = repo.getCategories();
+      final catsFuture = repo.getCategories(forceRefresh: forceRefresh);
       final artsFuture = repo.getArticles(
         categoryId: _selectedCategoryId,
         search: _searchQuery.isNotEmpty ? _searchQuery : null,
         limit: 50,
+        forceRefresh: forceRefresh,
       );
 
       final results = await Future.wait([catsFuture, artsFuture]);
       if (mounted) {
+        final rawItems =
+            (results[1] as Map<String, dynamic>)['items'] as List<ArticleItem>;
         setState(() {
           _categories = results[0] as List<CategoryItem>;
-          final articleData = results[1] as Map<String, dynamic>;
-          _articles = articleData['items'] as List<ArticleItem>;
+          _articles = rawItems.where((a) => a.isPublished).toList();
           _isLoading = false;
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Gagal memuat artikel: $e';
+          _errorMessage =
+              'Tidak dapat memuat daftar artikel saat ini. Periksa koneksi internet Anda lalu coba lagi.';
         });
       }
     }
@@ -97,16 +98,18 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
       );
 
       if (mounted) {
+        final rawItems = articleData['items'] as List<ArticleItem>;
         setState(() {
-          _articles = articleData['items'] as List<ArticleItem>;
+          _articles = rawItems.where((a) => a.isPublished).toList();
           _isLoading = false;
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _errorMessage = 'Gagal memuat artikel: $e';
+          _errorMessage =
+              'Tidak dapat memfilter artikel saat ini. Silakan coba lagi.';
         });
       }
     }
@@ -164,13 +167,10 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
       body: RefreshIndicator(
         color: NeoTokens.ink,
         backgroundColor: NeoTokens.lime,
-        onRefresh: _loadData,
+        onRefresh: () => _loadData(forceRefresh: true),
         child: Column(
           children: [
-            // Editorial Header & Discovery Panel (Search & Category Filters)
             _buildDiscoveryHeader(),
-
-            // Article Content Area (Featured + Editorial List)
             Expanded(child: _buildBody()),
           ],
         ),
@@ -190,7 +190,6 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Customer-Centric Subtitle
           const Text(
             'Panduan makan sehat & gizi seimbang untuk keseharianmu.',
             style: TextStyle(
@@ -314,7 +313,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
       child: GestureDetector(
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
+          duration: NeoMotion.getDuration(context, NeoMotion.durationFast),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
           decoration: BoxDecoration(
             color: isSelected ? NeoTokens.lime : NeoTokens.paper,
@@ -357,10 +356,13 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return ListView.builder(
+      return ListView(
         padding: const EdgeInsets.all(NeoTokens.space16),
-        itemCount: 3,
-        itemBuilder: (_, __) => _buildSkeletonCard(),
+        children: [
+          _buildFeaturedSkeletonCard(),
+          _buildCompactSkeletonCard(),
+          _buildCompactSkeletonCard(),
+        ],
       );
     }
 
@@ -382,6 +384,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                 const SizedBox(height: NeoTokens.space12),
                 const Text(
                   'Artikel Belum Dapat Dimuat',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w900,
@@ -395,14 +398,14 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                   style: const TextStyle(
                     fontSize: 13,
                     color: NeoTokens.inkSecondary,
-                    height: 1.3,
+                    height: 1.4,
                   ),
                 ),
                 const SizedBox(height: NeoTokens.space16),
                 NeoButton(
                   text: 'Coba Lagi',
                   variant: NeoButtonVariant.primary,
-                  onPressed: _loadData,
+                  onPressed: () => _loadData(forceRefresh: true),
                 ),
               ],
             ),
@@ -425,16 +428,11 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
         description =
             'Tidak ada artikel yang cocok dengan kata kunci "$_searchQuery". Coba gunakan kata kunci lain atau tampilkan semua artikel.';
         buttonText = 'Tampilkan Semua Artikel';
-        onAction = () {
-          _searchController.clear();
-          setState(() {
-            _searchQuery = '';
-          });
-          _filterArticles();
-        };
+        onAction = _clearSearch;
       } else if (isCategoryFiltered) {
         title = 'Belum Ada Artikel';
-        description = 'Belum ada artikel pada kategori ini. Silakan pilih kategori lain atau tampilkan semua.';
+        description =
+            'Belum ada artikel pada kategori ini. Silakan pilih kategori lain atau tampilkan semua.';
         buttonText = 'Tampilkan Semua Kategori';
         onAction = () => _onCategorySelected(null);
       } else {
@@ -442,7 +440,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
         description =
             'Artikel seputar gizi dan panduan nutrisi sehat akan segera hadir.';
         buttonText = 'Muat Ulang';
-        onAction = _loadData;
+        onAction = () => _loadData(forceRefresh: true);
       }
 
       return Center(
@@ -467,7 +465,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                     boxShadow: NeoTokens.neoBoxShadowSmall(),
                   ),
                   child: Icon(
-                    isSearching ? AppIcons.searchOff : AppIcons.article,
+                    isSearching ? AppIcons.searchOff : AppIcons.menuBook,
                     size: AppIcons.sizeState,
                     color: NeoTokens.ink,
                   ),
@@ -489,7 +487,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                   style: const TextStyle(
                     fontSize: 13,
                     color: NeoTokens.inkSecondary,
-                    height: 1.35,
+                    height: 1.4,
                   ),
                 ),
                 const SizedBox(height: NeoTokens.space16),
@@ -505,9 +503,6 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
       );
     }
 
-    // Editorial Hierarchy:
-    // If not searching, article[0] is displayed as the prominent Featured Hero Card,
-    // and subsequent articles are displayed in the editorial magazine list layout.
     final hasFeatured = _searchQuery.isEmpty && _articles.isNotEmpty;
     final featuredArticle = hasFeatured ? _articles.first : null;
     final remainingArticles = hasFeatured
@@ -520,10 +515,9 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
         NeoTokens.space16,
         NeoTokens.space4,
         NeoTokens.space16,
-        100,
+        104,
       ),
       children: [
-        // 1. Featured Article Anchor
         if (featuredArticle != null) ...[
           _buildFeaturedCard(featuredArticle),
           if (remainingArticles.isNotEmpty) ...[
@@ -532,8 +526,6 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
             const SizedBox(height: NeoTokens.space10),
           ],
         ],
-
-        // 2. Editorial Magazine List
         ...remainingArticles.map((art) => _buildEditorialListItem(art)),
       ],
     );
@@ -565,10 +557,11 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
     );
   }
 
-  /// Featured Hero Article Card with prominent scale, bold editorial typography,
-  /// and high visual contrast.
   Widget _buildFeaturedCard(ArticleItem article) {
-    final formattedDate = _formatPublishedDate(article.publishedAt);
+    final formattedDate = _formatPublishedDate(
+      article.publishedAt ?? article.createdAt,
+    );
+    final readingMins = article.estimatedReadingMinutes;
 
     return RepaintBoundary(
       child: NeoCard(
@@ -580,30 +573,57 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Proportional Hero Cover Image
-            _buildCoverImage(article.coverImageUrl, height: 160),
+            // Consistent 16:9 Hero Cover Image
+            _buildCoverImage(article.coverImageUrl),
 
             const SizedBox(height: NeoTokens.space12),
 
-            // Category & Published Date
+            // Category, Reading Time & Published Date
             Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              runSpacing: 4,
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                NeoBadge(
-                  label:
-                      (article.categoryName != null &&
-                          article.categoryName!.isNotEmpty)
-                      ? article.categoryName!
-                      : 'Nutrisi',
-                  color: NeoBadgeColor.mint,
-                  fontSize: 11,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    NeoBadge(
+                      label:
+                          (article.categoryName != null &&
+                              article.categoryName!.trim().isNotEmpty)
+                          ? article.categoryName!.trim()
+                          : 'Nutrisi',
+                      color: NeoBadgeColor.mint,
+                      fontSize: 11,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                    ),
+                    if (readingMins != null)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            AppIcons.accessTime,
+                            size: AppIcons.sizeMicro,
+                            color: NeoTokens.inkSecondary,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '$readingMins menit',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: NeoTokens.inkSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
                 ),
                 if (formattedDate.isNotEmpty)
                   Text(
@@ -630,7 +650,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                 letterSpacing: -0.4,
                 height: 1.25,
               ),
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),
 
@@ -644,7 +664,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
                   color: NeoTokens.inkSecondary,
-                  height: 1.4,
+                  height: 1.45,
                 ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -653,12 +673,12 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
 
             const SizedBox(height: NeoTokens.space14),
 
-            // Card Footer: Author + Visual Tap Indicator ("Baca Artikel")
+            // Footer: Author + Read Action Pill
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 if (article.authorName != null &&
-                    article.authorName!.isNotEmpty)
+                    article.authorName!.trim().isNotEmpty)
                   Expanded(
                     child: Row(
                       children: [
@@ -670,7 +690,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            article.authorName!,
+                            article.authorName!.trim(),
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -685,8 +705,6 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                   )
                 else
                   const Spacer(),
-
-                // Action Pill
                 _buildReadButton(),
               ],
             ),
@@ -696,13 +714,13 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
     );
   }
 
-  /// Compact Editorial Magazine List Item for secondary and subsequent articles.
-  /// Asymmetrical split layout with thumbnail on the left and typography on the right.
   Widget _buildEditorialListItem(ArticleItem article) {
-    final formattedDate = _formatPublishedDate(article.publishedAt);
-    final hasCover =
-        article.coverImageUrl != null &&
-        article.coverImageUrl!.trim().startsWith(RegExp(r'^https?:\/\/'));
+    final formattedDate = _formatPublishedDate(
+      article.publishedAt ?? article.createdAt,
+    );
+    final readingMins = article.estimatedReadingMinutes;
+    final cleanUrl = article.coverImageUrl?.trim() ?? '';
+    final hasCover = isSafeArticleUrl(cleanUrl);
 
     return RepaintBoundary(
       child: NeoCard(
@@ -717,10 +735,10 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Compact Editorial Thumbnail (80x80)
+                // Consistent 1:1 Editorial Thumbnail (84x84)
                 Container(
-                  width: 80,
-                  height: 80,
+                  width: 84,
+                  height: 84,
                   decoration: BoxDecoration(
                     color: NeoTokens.recess,
                     borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
@@ -732,10 +750,14 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                   clipBehavior: Clip.antiAlias,
                   child: hasCover
                       ? Image.network(
-                          article.coverImageUrl!.trim(),
-                          width: 80,
-                          height: 80,
+                          cleanUrl,
+                          width: 84,
+                          height: 84,
                           fit: BoxFit.cover,
+                          loadingBuilder: (_, child, progress) {
+                            if (progress == null) return child;
+                            return _buildCompactFallback();
+                          },
                           errorBuilder: (_, __, ___) => _buildCompactFallback(),
                         )
                       : _buildCompactFallback(),
@@ -747,9 +769,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Badge & Date Row
                       Wrap(
-                        alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 6,
                         runSpacing: 4,
@@ -757,8 +777,8 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                           NeoBadge(
                             label:
                                 (article.categoryName != null &&
-                                    article.categoryName!.isNotEmpty)
-                                ? article.categoryName!
+                                    article.categoryName!.trim().isNotEmpty)
+                                ? article.categoryName!.trim()
                                 : 'Nutrisi',
                             color: NeoBadgeColor.mint,
                             fontSize: 10,
@@ -767,6 +787,15 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                               vertical: 2,
                             ),
                           ),
+                          if (readingMins != null)
+                            Text(
+                              '$readingMins mnt',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: NeoTokens.inkSecondary,
+                              ),
+                            ),
                           if (formattedDate.isNotEmpty)
                             Text(
                               formattedDate,
@@ -774,18 +803,18 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                                 fontFamily: 'monospace',
                                 fontSize: 10,
                                 fontWeight: FontWeight.w600,
-                                color: NeoTokens.inkSecondary,
+                                color: NeoTokens.inkMuted,
                               ),
                             ),
                         ],
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 5),
 
                       // Article Title
                       Text(
                         article.title,
                         style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: 15,
                           fontWeight: FontWeight.w900,
                           color: NeoTokens.ink,
                           letterSpacing: -0.2,
@@ -795,18 +824,18 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
 
-                      // Excerpt
+                      // 2-Line Readable Excerpt
                       if (article.excerpt != null &&
                           article.excerpt!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Text(
                           article.excerpt!.trim(),
                           style: const TextStyle(
                             fontSize: 12,
                             color: NeoTokens.inkSecondary,
-                            height: 1.3,
+                            height: 1.35,
                           ),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ],
@@ -818,7 +847,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
 
             const SizedBox(height: 10),
 
-            // Bottom Sub-Row: Author & Read indicator
+            // Bottom Sub-Row: Author & Read Action
             Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -826,7 +855,7 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
               runSpacing: 6,
               children: [
                 if (article.authorName != null &&
-                    article.authorName!.isNotEmpty)
+                    article.authorName!.trim().isNotEmpty)
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -837,10 +866,10 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        article.authorName!,
+                        article.authorName!.trim(),
                         style: const TextStyle(
                           fontSize: 11,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                           color: NeoTokens.inkSecondary,
                         ),
                         maxLines: 1,
@@ -907,99 +936,123 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
   }
 
   String _formatPublishedDate(String? rawDate) {
-    if (rawDate == null || rawDate.isEmpty) return '';
+    if (rawDate == null || rawDate.trim().isEmpty) return '';
     try {
-      final parsed = DateTime.parse(rawDate);
+      final parsed = DateTime.parse(rawDate.trim());
       return DateFormat('d MMM yyyy', 'id_ID').format(parsed);
     } catch (_) {
       return rawDate.split('T').first;
     }
   }
 
-  Widget _buildCoverImage(String? url, {double height = 150}) {
-    final validUrl =
-        url != null && url.trim().startsWith(RegExp(r'^https?:\/\/'));
+  Widget _buildCoverImage(String? url) {
+    final cleanUrl = url?.trim() ?? '';
+    final validUrl = isSafeArticleUrl(cleanUrl);
 
     if (!validUrl) {
       return _buildFallbackBanner();
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(NeoTokens.radiusMedium),
-        border: Border.all(
-          color: NeoTokens.ink,
-          width: NeoTokens.borderWidthThin,
-        ),
-        boxShadow: const [
-          BoxShadow(color: NeoTokens.ink, offset: Offset(2, 2), blurRadius: 0),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(NeoTokens.radiusMedium - 1),
-        child: Image.network(
-          url.trim(),
-          height: height,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final targetHeight = (constraints.maxWidth * 9 / 16).clamp(130.0, 176.0);
+        return Container(
+          height: targetHeight,
           width: double.infinity,
-          fit: BoxFit.cover,
-          loadingBuilder: (context, child, progress) {
-            if (progress == null) return child;
-            return Container(
-              height: height,
-              color: NeoTokens.recess,
-              child: const Center(
-                child: CircularProgressIndicator(
+          decoration: BoxDecoration(
+            color: NeoTokens.recess,
+            borderRadius: BorderRadius.circular(NeoTokens.radiusMedium),
+            border: Border.all(
+              color: NeoTokens.ink,
+              width: NeoTokens.borderWidthThin,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                color: NeoTokens.ink,
+                offset: Offset(2, 2),
+                blurRadius: 0,
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Image.network(
+            cleanUrl,
+            height: targetHeight,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            loadingBuilder: (context, child, progress) {
+              if (progress == null) return child;
+              return Container(
+                color: NeoTokens.recess,
+                alignment: Alignment.center,
+                child: const CircularProgressIndicator(
                   strokeWidth: 2,
                   valueColor: AlwaysStoppedAnimation(NeoTokens.ink),
                 ),
-              ),
-            );
-          },
-          errorBuilder: (context, error, stackTrace) {
-            return _buildFallbackBanner();
-          },
-        ),
-      ),
+              );
+            },
+            errorBuilder: (context, error, stackTrace) {
+              return _buildFallbackBanner(embedded: true);
+            },
+          ),
+        );
+      },
     );
   }
 
-  Widget _buildFallbackBanner() {
-    return Container(
-      height: 120,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: NeoTokens.recess,
-        borderRadius: BorderRadius.circular(NeoTokens.radiusMedium),
-        border: Border.all(
-          color: NeoTokens.ink,
-          width: NeoTokens.borderWidthThin,
-        ),
-        boxShadow: const [
-          BoxShadow(color: NeoTokens.ink, offset: Offset(2, 2), blurRadius: 0),
+  Widget _buildFallbackBanner({bool embedded = false}) {
+    final content = Container(
+      color: NeoTokens.recess,
+      alignment: Alignment.center,
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            AppIcons.menuBook,
+            size: AppIcons.sizeEmpty,
+            color: NeoTokens.ink,
+          ),
+          SizedBox(height: 8),
+          Text(
+            'Panduan Gizi & Nutrisi',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: NeoTokens.inkSecondary,
+              letterSpacing: 0.2,
+            ),
+          ),
         ],
       ),
-      child: const Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              AppIcons.menuBook,
-              size: AppIcons.sizeEmpty,
+    );
+
+    if (embedded) return content;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final targetHeight = (constraints.maxWidth * 9 / 16).clamp(120.0, 130.0);
+        return Container(
+          height: targetHeight,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: NeoTokens.recess,
+            borderRadius: BorderRadius.circular(NeoTokens.radiusMedium),
+            border: Border.all(
               color: NeoTokens.ink,
+              width: NeoTokens.borderWidthThin,
             ),
-            SizedBox(height: 8),
-            Text(
-              'Panduan Gizi & Nutrisi',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: NeoTokens.inkSecondary,
-                letterSpacing: 0.2,
+            boxShadow: const [
+              BoxShadow(
+                color: NeoTokens.ink,
+                offset: Offset(2, 2),
+                blurRadius: 0,
               ),
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: content,
+        );
+      },
     );
   }
 
@@ -1007,22 +1060,76 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
     return const Center(
       child: Icon(
         AppIcons.menuBook,
-        size: AppIcons.sizeControl,
-        color: NeoTokens.inkSecondary,
+        size: AppIcons.sizeHeader,
+        color: NeoTokens.ink,
       ),
     );
   }
 
-  Widget _buildSkeletonCard() {
+  Widget _buildFeaturedSkeletonCard() {
     return NeoCard(
-      margin: const EdgeInsets.only(bottom: NeoTokens.space12),
-      padding: const EdgeInsets.all(NeoTokens.space12),
+      margin: const EdgeInsets.only(bottom: NeoTokens.space14),
+      padding: const EdgeInsets.all(NeoTokens.space14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Container(
+              decoration: BoxDecoration(
+                color: NeoTokens.recess,
+                borderRadius: BorderRadius.circular(NeoTokens.radiusMedium),
+                border: Border.all(
+                  color: NeoTokens.ink,
+                  width: NeoTokens.borderWidthThin,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           Container(
-            height: 110,
+            width: 96,
+            height: 16,
+            decoration: BoxDecoration(
+              color: NeoTokens.recess,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
             width: double.infinity,
+            height: 20,
+            decoration: BoxDecoration(
+              color: NeoTokens.recess,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            width: 210,
+            height: 14,
+            decoration: BoxDecoration(
+              color: NeoTokens.recess,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactSkeletonCard() {
+    return NeoCard(
+      margin: const EdgeInsets.only(bottom: NeoTokens.space12),
+      padding: const EdgeInsets.all(NeoTokens.space12),
+      borderWidth: NeoTokens.borderWidthThin,
+      shadowOffset: NeoTokens.shadowOffsetSmall,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 84,
+            height: 84,
             decoration: BoxDecoration(
               color: NeoTokens.recess,
               borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
@@ -1032,16 +1139,23 @@ class _ArticleListScreenState extends State<ArticleListScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          Container(width: 80, height: 16, color: NeoTokens.recess),
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            height: 20,
-            color: NeoTokens.recess,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(width: 72, height: 14, color: NeoTokens.recess),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  height: 16,
+                  color: NeoTokens.recess,
+                ),
+                const SizedBox(height: 6),
+                Container(width: 150, height: 12, color: NeoTokens.recess),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
-          Container(width: 180, height: 14, color: NeoTokens.recess),
         ],
       ),
     );

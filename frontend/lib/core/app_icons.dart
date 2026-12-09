@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// NutriView single source of truth for iconography.
+/// OopsieEats single source of truth for iconography.
 ///
-/// ## The NutriView icon standard
+/// ## The OopsieEats icon standard
 ///
 /// 1. **One family:** Material Icons **Rounded** only. Every value below is
 ///    declared as `Icons.<name>_rounded`, so the plain, `_outlined` and
@@ -163,6 +163,11 @@ class AppIcons {
   static const IconData editNote = Icons.edit_note_rounded;
   static const IconData campaign = Icons.campaign_rounded;
   static const IconData businessCenter = Icons.business_center_rounded;
+  static const IconData openInNew = Icons.open_in_new_rounded;
+  static const IconData link = Icons.link_rounded;
+  static const IconData formatSize = Icons.format_size_rounded;
+  static const IconData formatQuote = Icons.format_quote_rounded;
+  static const IconData libraryBooks = Icons.library_books_rounded;
 
   // ---------------------------------------------------------------------------
   // CRUD & primary actions
