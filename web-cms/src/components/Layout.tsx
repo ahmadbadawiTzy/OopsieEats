@@ -48,7 +48,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     setIsDirty,
     reauthState,
     submitReauth,
+    submitGoogleReauth,
     cancelReauth,
+    service,
     showToast,
   } = useAuth();
 
@@ -407,6 +409,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         error={reauthState.error}
         submitting={reauthState.submitting}
         onSubmit={(password) => void submitReauth(password)}
+        onGoogleReauth={service.reauthenticateWithGoogle ? () => void submitGoogleReauth() : undefined}
         onCancel={cancelReauth}
       />
 

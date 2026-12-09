@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { canAccessCms, hasPermission } from '../core/rbac';
 import { CmsAuthError, CmsDataService } from '../services/cmsRepository';
-import { CmsUserRecord } from '../types/models';
+import { CmsUserRecord, MfaChallengeInfo } from '../types/models';
 import { PermissionKey } from '../types/rbac';
 
 export type CmsModuleKey =
@@ -36,9 +36,19 @@ export interface ReauthModalState {
   submitting: boolean;
 }
 
+export interface MfaModalState {
+  isOpen: boolean;
+  challenge: MfaChallengeInfo | null;
+  error: string | null;
+  submitting: boolean;
+}
+
 interface AuthContextValue {
   actor: CmsUserRecord | null;
   authError: string | null;
+  authErrorCode: string | null;
+  emailVerificationNeeded: boolean;
+  mfaState: MfaModalState;
   activeModule: CmsModuleKey;
   moduleFilter: string | null;
   toast: CmsToast | null;
@@ -52,9 +62,13 @@ interface AuthContextValue {
   clearToast: () => void;
   setIsDirty: (dirty: boolean) => void;
   login: (email: string, password: string) => Promise<boolean>;
+  loginWithGoogle: () => Promise<boolean>;
+  submitMfaCode: (otpCode: string, factorUid?: string) => Promise<boolean>;
+  cancelMfaChallenge: () => void;
   logout: () => Promise<void>;
   handleServiceError: (err: unknown, retryAction?: () => Promise<void>) => void;
   submitReauth: (password: string) => Promise<void>;
+  submitGoogleReauth: () => Promise<void>;
   cancelReauth: () => void;
   checkPermission: (perm: PermissionKey) => boolean;
 }
@@ -80,6 +94,14 @@ export const AuthProvider: React.FC<{
     return service.getCurrentActor();
   });
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
+  const [emailVerificationNeeded, setEmailVerificationNeeded] = useState(false);
+  const [mfaState, setMfaState] = useState<MfaModalState>({
+    isOpen: false,
+    challenge: null,
+    error: null,
+    submitting: false,
+  });
   const [activeModule, setActiveModuleState] = useState<CmsModuleKey>(() => parseModuleFromHash() ?? 'dashboard');
   const [moduleFilter, setModuleFilter] = useState<string | null>(null);
   const [toast, setToast] = useState<CmsToast | null>(null);
@@ -125,8 +147,32 @@ export const AuthProvider: React.FC<{
     setActor(null);
     setIsDirty(false);
     setAuthError('Sesi telah berakhir. Silakan masuk kembali.');
+    setAuthErrorCode('SESSION_EXPIRED');
     showToast('warning', 'Sesi telah berakhir. Silakan masuk kembali.');
   }), [service, showToast]);
+
+  // Pantau aktivitas pengguna (idle timeout) & revalidasi sesi saat tab kembali aktif
+  useEffect(() => {
+    if (!actor || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const onActivity = () => {
+      service.recordUserActivity?.();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void service.validateActiveSession?.();
+      }
+    };
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    window.addEventListener('scroll', onActivity, { passive: true });
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+      window.removeEventListener('scroll', onActivity);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [actor, service]);
 
   // Sinkronisasi ringan URL hash agar tombol Back/Forward browser bekerja
   useEffect(() => {
@@ -182,6 +228,9 @@ export const AuthProvider: React.FC<{
 
   const login = useCallback(async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
+    setAuthErrorCode(null);
+    setEmailVerificationNeeded(false);
+    setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
     clearToast();
     try {
       const user = await service.loginStaff(email, password);
@@ -191,19 +240,132 @@ export const AuthProvider: React.FC<{
       return true;
     } catch (err: unknown) {
       setActor(null);
+      if (err instanceof CmsAuthError && err.code === 'MFA_CHALLENGE_REQUIRED' && err.mfaChallenge) {
+        setAuthErrorCode('MFA_CHALLENGE_REQUIRED');
+        setMfaState({
+          isOpen: true,
+          challenge: err.mfaChallenge,
+          error: null,
+          submitting: false,
+        });
+        return false;
+      }
+      if (err instanceof CmsAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
+        setAuthError(err.message);
+        setAuthErrorCode('EMAIL_NOT_VERIFIED');
+        setEmailVerificationNeeded(true);
+        return false;
+      }
       if (err instanceof CmsAuthError && err.code === 'TOO_MANY_REQUESTS') {
         setAuthError(err.message);
+        setAuthErrorCode('TOO_MANY_REQUESTS');
       } else {
         setAuthError('Email atau kata sandi salah, atau akses tidak tersedia.');
+        setAuthErrorCode('INVALID_CREDENTIALS');
       }
       return false;
     }
   }, [service, clearToast, setActiveModule]);
 
+  const loginWithGoogle = useCallback(async (): Promise<boolean> => {
+    if (!service.loginWithGoogle) {
+      setAuthError('Masuk dengan Google tidak tersedia pada mode layanan ini.');
+      setAuthErrorCode('GOOGLE_UNAVAILABLE');
+      return false;
+    }
+    setAuthError(null);
+    setAuthErrorCode(null);
+    setEmailVerificationNeeded(false);
+    setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
+    clearToast();
+    try {
+      const user = await service.loginWithGoogle();
+      setActor(user);
+      setIsDirty(false);
+      setActiveModule('dashboard');
+      return true;
+    } catch (err: unknown) {
+      setActor(null);
+      if (err instanceof CmsAuthError && err.code === 'MFA_CHALLENGE_REQUIRED' && err.mfaChallenge) {
+        setAuthErrorCode('MFA_CHALLENGE_REQUIRED');
+        setMfaState({
+          isOpen: true,
+          challenge: err.mfaChallenge,
+          error: null,
+          submitting: false,
+        });
+        return false;
+      }
+      if (err instanceof CmsAuthError && err.code === 'GOOGLE_POPUP_CANCELLED') {
+        setAuthErrorCode('GOOGLE_POPUP_CANCELLED');
+        return false;
+      }
+      if (err instanceof CmsAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
+        setAuthError(err.message);
+        setAuthErrorCode('EMAIL_NOT_VERIFIED');
+        setEmailVerificationNeeded(true);
+        return false;
+      }
+      if (err instanceof CmsAuthError) {
+        setAuthError(err.message);
+        setAuthErrorCode(err.code);
+      } else {
+        setAuthError('Gagal masuk dengan Google atau akun tidak memiliki akses CMS.');
+        setAuthErrorCode('GOOGLE_SIGN_IN_FAILED');
+      }
+      return false;
+    }
+  }, [service, clearToast, setActiveModule]);
+
+  const submitMfaCode = useCallback(async (otpCode: string, factorUid?: string): Promise<boolean> => {
+    if (!service.resolveMfaSignIn) {
+      setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
+      return false;
+    }
+    setMfaState((prev) => ({ ...prev, submitting: true, error: null }));
+    try {
+      const user = await service.resolveMfaSignIn(otpCode, factorUid);
+      setActor(user);
+      setIsDirty(false);
+      setAuthError(null);
+      setAuthErrorCode(null);
+      setEmailVerificationNeeded(false);
+      setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
+      setActiveModule('dashboard');
+      return true;
+    } catch (err: unknown) {
+      if (err instanceof CmsAuthError && err.code === 'INVALID_OTP') {
+        setMfaState((prev) => ({ ...prev, submitting: false, error: err.message }));
+        return false;
+      }
+      if (err instanceof CmsAuthError && err.code === 'EMAIL_NOT_VERIFIED') {
+        setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
+        setAuthError(err.message);
+        setAuthErrorCode('EMAIL_NOT_VERIFIED');
+        setEmailVerificationNeeded(true);
+        return false;
+      }
+      const msg = err instanceof Error ? err.message : 'Verifikasi MFA gagal.';
+      setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
+      setAuthError(msg);
+      setAuthErrorCode(err instanceof CmsAuthError ? err.code : 'MFA_FAILED');
+      return false;
+    }
+  }, [service, setActiveModule]);
+
+  const cancelMfaChallenge = useCallback(() => {
+    service.cancelMfaSignIn?.();
+    setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
+    setAuthErrorCode(null);
+  }, [service]);
+
   const logout = useCallback(async (): Promise<void> => {
     await service.logoutStaff();
     setActor(null);
     setAuthError(null);
+    setAuthErrorCode(null);
+    setEmailVerificationNeeded(false);
+    setMfaState({ isOpen: false, challenge: null, error: null, submitting: false });
     setIsDirty(false);
     setModuleFilter(null);
     pendingReauthActionRef.current = null;
@@ -225,6 +387,7 @@ export const AuthProvider: React.FC<{
         return;
       }
       setAuthError(err.message);
+      setAuthErrorCode(err.code);
       showToast('error', err.message);
       if (err.code === 'SESSION_EXPIRED' || err.code === 'ACCOUNT_SUSPENDED' || err.code === 'CONSUMER_FORBIDDEN') {
         setActor(null);
@@ -264,6 +427,27 @@ export const AuthProvider: React.FC<{
     }
   }, [service, cancelReauth, showToast]);
 
+  const submitGoogleReauth = useCallback(async (): Promise<void> => {
+    if (!service.reauthenticateWithGoogle) {
+      cancelReauth();
+      return;
+    }
+    setReauthState((prev) => ({ ...prev, submitting: true, error: null }));
+    try {
+      await service.reauthenticateWithGoogle();
+      const pending = pendingReauthActionRef.current;
+      pendingReauthActionRef.current = null;
+      setReauthState({ isOpen: false, reason: '', error: null, submitting: false });
+      showToast('success', 'Konfirmasi keamanan dengan Google berhasil.');
+      if (pending) {
+        await pending();
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Konfirmasi keamanan dengan Google gagal.';
+      setReauthState((prev) => ({ ...prev, submitting: false, error: msg }));
+    }
+  }, [service, cancelReauth, showToast]);
+
   const checkPermission = useCallback((perm: PermissionKey): boolean => {
     if (!actor || !canAccessCms(actor)) {
       return false;
@@ -276,6 +460,9 @@ export const AuthProvider: React.FC<{
       value={{
         actor,
         authError,
+        authErrorCode,
+        emailVerificationNeeded,
+        mfaState,
         activeModule,
         moduleFilter,
         toast,
@@ -289,9 +476,13 @@ export const AuthProvider: React.FC<{
         clearToast,
         setIsDirty,
         login,
+        loginWithGoogle,
+        submitMfaCode,
+        cancelMfaChallenge,
         logout,
         handleServiceError,
         submitReauth,
+        submitGoogleReauth,
         cancelReauth,
         checkPermission,
       }}

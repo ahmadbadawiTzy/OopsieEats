@@ -6,6 +6,7 @@ vi.mock('../core/firebase', () => ({
       getIdToken: vi.fn().mockResolvedValue('fake-firebase-id-token'),
     },
   }),
+  getAppCheckTokenHeader: vi.fn().mockResolvedValue({}),
 }));
 
 describe('syncCmsStaffPermissionsToSupabase', () => {

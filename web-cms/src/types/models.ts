@@ -115,13 +115,34 @@ export interface CmsSystemConfig {
   updated_by: string;
 }
 
+export interface MfaFactorHint {
+  uid: string;
+  factorId: string;
+  displayName?: string;
+}
+
+export interface MfaChallengeInfo {
+  hints: MfaFactorHint[];
+}
+
+export interface TotpEnrollmentDraft {
+  secretKey: string;
+  otpauthUrl: string;
+  accountName: string;
+}
+
 export interface CmsSessionInfo {
   mode: 'firebase' | 'in_memory';
   authTimeIso?: string;
   expiresAtIso?: string;
+  tokenExpiresAtIso?: string;
   remainingMinutes?: number;
+  idleTimeoutMinutes?: number;
   emailVerified: boolean;
   mfaSupported: boolean;
+  mfaEnforced?: boolean;
+  mfaEnrolledFactors?: MfaFactorHint[];
+  appCheckEnabled?: boolean;
   persistenceMode: 'memory';
 }
 

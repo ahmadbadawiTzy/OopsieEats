@@ -152,8 +152,9 @@ export const ReauthModal: React.FC<{
   error: string | null;
   submitting: boolean;
   onSubmit: (password: string) => void;
+  onGoogleReauth?: () => void;
   onCancel: () => void;
-}> = ({ open, reason, error, submitting, onSubmit, onCancel }) => {
+}> = ({ open, reason, error, submitting, onSubmit, onGoogleReauth, onCancel }) => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -168,7 +169,7 @@ export const ReauthModal: React.FC<{
     <NeoModal
       open={open}
       title="Konfirmasi Keamanan"
-      subtitle="Tindakan sensitif memerlukan verifikasi kata sandi ulang."
+      subtitle="Tindakan sensitif memerlukan verifikasi identitas ulang."
       onClose={onCancel}
       closeDisabled={submitting}
       role="dialog"
@@ -218,7 +219,18 @@ export const ReauthModal: React.FC<{
           </div>
         </div>
 
-        <div className="neo-row" style={{ justifyContent: 'flex-end' }}>
+        <div className="neo-row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {onGoogleReauth && (
+            <button
+              type="button"
+              data-testid="btn-reauth-google"
+              className="neo-btn neo-btn-google"
+              onClick={onGoogleReauth}
+              disabled={submitting}
+            >
+              Konfirmasi dengan Google
+            </button>
+          )}
           <button type="button" className="neo-btn" onClick={onCancel} disabled={submitting}>
             Batal
           </button>

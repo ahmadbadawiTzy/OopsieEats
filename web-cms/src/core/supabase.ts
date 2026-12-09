@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { getFirebaseAuth } from './firebase';
+import { getAppCheckTokenHeader, getFirebaseAuth } from './firebase';
 
 // No production fallback: unset values stay empty so a misconfigured
 // deployment fails closed instead of silently talking to production storage.
@@ -98,6 +98,8 @@ async function callMediaAccessFunction<T>(payload: Record<string, unknown>): Pro
     throw new Error('Sesi Firebase tidak tersedia untuk mengakses penyimpanan media.');
   }
   const firebaseToken = await user.getIdToken();
+  const appCheckHeaders =
+    typeof getAppCheckTokenHeader === 'function' ? await getAppCheckTokenHeader() : {};
   const baseUrl = SUPABASE_URL.replace(/\/+$/, '');
   const res = await fetch(`${baseUrl}/functions/v1/cms-media-access`, {
     method: 'POST',
@@ -105,6 +107,7 @@ async function callMediaAccessFunction<T>(payload: Record<string, unknown>): Pro
       'Content-Type': 'application/json',
       apikey: SUPABASE_ANON_KEY,
       Authorization: `Bearer ${firebaseToken}`,
+      ...appCheckHeaders,
     },
     body: JSON.stringify(payload),
   });
@@ -260,6 +263,8 @@ export async function syncCmsStaffPermissionsToSupabase(targetUid: string): Prom
     throw new Error('Sesi Firebase tidak tersedia untuk sinkronisasi izin Storage.');
   }
   const firebaseToken = await user.getIdToken();
+  const appCheckHeaders =
+    typeof getAppCheckTokenHeader === 'function' ? await getAppCheckTokenHeader() : {};
   const baseUrl = SUPABASE_URL.replace(/\/+$/, '');
   const res = await fetch(`${baseUrl}/functions/v1/sync-cms-staff`, {
     method: 'POST',
@@ -267,6 +272,7 @@ export async function syncCmsStaffPermissionsToSupabase(targetUid: string): Prom
       'Content-Type': 'application/json',
       apikey: SUPABASE_ANON_KEY,
       Authorization: `Bearer ${firebaseToken}`,
+      ...appCheckHeaders,
     },
     body: JSON.stringify({ targetUid }),
   });

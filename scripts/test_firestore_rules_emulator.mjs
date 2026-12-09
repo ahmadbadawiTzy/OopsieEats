@@ -623,6 +623,125 @@ async function runTests() {
       );
       assert.equal(badPromote.status, 403, badPromote.text);
     }],
+    ['32. Server-side MFA enforcement: admin/super_admin dengan mfa_enforced=true ditolak tanpa sign_in_second_factor (403) dan diterima dengan TOTP (200)', async () => {
+      await seed('users/admin-mfa', {
+        uid: 'admin-mfa', email: 'mfa.admin@oopsieeats.com', full_name: 'Admin MFA',
+        role: 'admin', status: 'active', is_active: true, mfa_enforced: true, created_at: now, updated_at: now,
+      });
+      const tNoSecondFactor = makeEmulatorJwt('admin-mfa', 'mfa.admin@oopsieeats.com');
+      const tWithTotp = makeEmulatorJwt('admin-mfa', 'mfa.admin@oopsieeats.com', {
+        firebase: { sign_in_second_factor: 'totp' },
+      });
+
+      assert.equal((await fsReq('GET', 'users/user-1', { token: tNoSecondFactor })).status, 403);
+      assert.equal((await fsReq('GET', 'cms_audit_logs/log-1', { token: tNoSecondFactor })).status, 403);
+      assert.equal((await fsReq('GET', 'users/user-1', { token: tWithTotp })).status, 200);
+      assert.equal((await fsReq('GET', 'cms_audit_logs/log-1', { token: tWithTotp })).status, 200);
+    }],
+    ['33. Anti-tampering mfa_enforced: self-create dengan mfa_enforced dan owner self-disable mfa_enforced ditolak (403)', async () => {
+      const tNewUser = makeEmulatorJwt('new-user-mfa', 'newmfa@gmail.com');
+      const badCreate = await fsReq('PATCH', 'users/new-user-mfa', {
+        token: tNewUser,
+        body: {
+          uid: 'new-user-mfa', email: 'newmfa@gmail.com', full_name: 'New User',
+          role: 'user', status: 'active', is_active: true, mfa_enforced: false, created_at: now, updated_at: now,
+        },
+      });
+      assert.equal(badCreate.status, 403, badCreate.text);
+
+      const tWithTotp = makeEmulatorJwt('admin-mfa', 'mfa.admin@oopsieeats.com', {
+        firebase: { sign_in_second_factor: 'totp' },
+      });
+      const selfDisableMfa = await fsReq('PATCH', 'users/admin-mfa', {
+        token: tWithTotp,
+        body: {
+          uid: 'admin-mfa', email: 'mfa.admin@oopsieeats.com', full_name: 'Admin MFA',
+          role: 'admin', status: 'active', is_active: true, mfa_enforced: false, created_at: now, updated_at: now,
+        },
+      });
+      assert.equal(selfDisableMfa.status, 403, selfDisableMfa.text);
+    }],
+    ['34. Akun berstatus deleted tidak dapat diaktifkan kembali atau dipromosikan oleh Admin/Super Admin (403)', async () => {
+      await seed('users/user-deleted', {
+        uid: 'user-deleted', email: 'del@gmail.com', full_name: 'Deleted User',
+        role: 'user', status: 'deleted', is_active: false, created_at: now, updated_at: now,
+      });
+      const reviveByAdmin = await commitAccountChange(
+        tAdmin,
+        { uid: 'admin-1', role: 'admin' },
+        'user-deleted',
+        { status: 'active', is_active: true },
+        { action: 'USER_ACTIVATE' },
+      );
+      assert.equal(reviveByAdmin.status, 403, reviveByAdmin.text);
+
+      const promoteBySuper = await commitAccountChange(
+        tSuper,
+        { uid: 'super-1', role: 'super_admin' },
+        'user-deleted',
+        { role: 'admin', status: 'active', permissions: [], is_profile_complete: true },
+        { action: 'STAFF_ROLE_UPDATE', new_role: 'admin', new_permissions: [] },
+      );
+      assert.equal(promoteBySuper.status, 403, promoteBySuper.text);
+    }],
+    ['35. cms_media bucket <-> prefix mismatch dan karakter ilegal pada storage_path ditolak (403), pasangan valid diterima (200)', async () => {
+      const mismatch = await fsReq('PATCH', 'cms_media/m-mismatch', {
+        token: tEditor,
+        body: {
+          id: 'm-mismatch', file_name: 'a.webp', bucket: 'cms-public-media',
+          storage_path: 'cms-media/editor-1/a.webp', mime_type: 'image/webp',
+          size_bytes: 1024, uploaded_by: 'editor-1', created_at: now,
+        },
+      });
+      assert.equal(mismatch.status, 403, mismatch.text);
+
+      const badChars = await fsReq('PATCH', 'cms_media/m-space', {
+        token: tEditor,
+        body: {
+          id: 'm-space', file_name: 'a.webp', bucket: 'food-history-images',
+          storage_path: 'cms-media/editor-1/evil file.webp', mime_type: 'image/webp',
+          size_bytes: 1024, uploaded_by: 'editor-1', created_at: now,
+        },
+      });
+      assert.equal(badChars.status, 403, badChars.text);
+
+      const validPublic = await fsReq('PATCH', 'cms_media/m-pub-ok', {
+        token: tEditor,
+        body: {
+          id: 'm-pub-ok', file_name: 'cover.webp', bucket: 'cms-public-media',
+          storage_path: 'cms-public-media/editor-1/cover.webp',
+          public_url: 'https://rnfvudxqcwcwilcyicow.supabase.co/storage/v1/object/public/cms-public-media/cms-public-media/editor-1/cover.webp',
+          mime_type: 'image/webp', size_bytes: 2048, uploaded_by: 'editor-1', created_at: now,
+        },
+      });
+      assert.equal(validPublic.status, 200, validPublic.text);
+    }],
+    ['36. cms_articles created_at immutable: mengubah created_at pada artikel eksisting ditolak (403)', async () => {
+      await seed('cms_articles/art-immut', {
+        title: 'Artikel Immut', status: 'draft', author_id: 'editor-1', created_at: now, updated_at: now,
+      });
+      const backdate = await fsReq('PATCH', 'cms_articles/art-immut', {
+        token: tAdmin,
+        body: {
+          title: 'Artikel Immut v2', status: 'draft', author_id: 'editor-1',
+          created_at: '2020-01-01T00:00:00.000Z', updated_at: now,
+        },
+      });
+      assert.equal(backdate.status, 403, backdate.text);
+    }],
+    ['37. MFA self-audit log: editor boleh mencatat MFA_ENROLLED milik sendiri (200), dilarang atas nama user lain (403)', async () => {
+      const ownMfaLog = await createAuditLog(tEditor, `log-${Date.now()}-mfaown1`, {
+        action: 'MFA_ENROLLED', entity_type: 'user', entity_id: 'editor-1',
+        performed_by: 'editor-1', actor_role: 'content_editor', user_id: 'editor-1', details: 'Aktifkan TOTP',
+      });
+      assert.equal(ownMfaLog.status, 200, ownMfaLog.text);
+
+      const spoofMfaLog = await createAuditLog(tEditor, `log-${Date.now()}-mfaspoof`, {
+        action: 'MFA_ENROLLED', entity_type: 'user', entity_id: 'super-1',
+        performed_by: 'editor-1', actor_role: 'content_editor', user_id: 'super-1', details: 'Spoof',
+      });
+      assert.equal(spoofMfaLog.status, 403, spoofMfaLog.text);
+    }],
   ];
 
   let passed = 0;

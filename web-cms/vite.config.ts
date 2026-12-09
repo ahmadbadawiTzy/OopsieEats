@@ -8,17 +8,26 @@ const publicKeys = new Set([
   'VITE_SUPABASE_URL', 'VITE_SUPABASE_ANON_KEY', 'VITE_FIREBASE_API_KEY',
   'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID',
   'VITE_FIREBASE_STORAGE_BUCKET', 'VITE_FIREBASE_MESSAGING_SENDER_ID',
-  'VITE_FIREBASE_MEASUREMENT_ID',
+  'VITE_FIREBASE_MEASUREMENT_ID', 'VITE_FIREBASE_APP_CHECK_SITE_KEY',
+  'VITE_FIREBASE_APP_CHECK_PROVIDER',
 ]);
 
 const isPlatformKey = (key: string) =>
   key === 'VITE_USER_NODE_ENV' || key.startsWith('VITE_VERCEL_');
+
+const PRIVATE_SECRET_PATTERN =
+  /(BEGIN\s+[A-Z ]*PRIVATE\s+KEY|gserviceaccount\.com|"private_key"|"type"\s*:\s*"service_account")/i;
 
 function checkClientEnvironment(mode: string) {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   const unexpected = Object.keys(env).filter(key => !publicKeys.has(key) && !isPlatformKey(key));
   if (unexpected.length > 0) {
     throw new Error(`Unexpected public environment variable: ${unexpected.join(', ')}. Review VITE_* names before building.`);
+  }
+  for (const [envKey, envVal] of Object.entries(env)) {
+    if (typeof envVal === 'string' && PRIVATE_SECRET_PATTERN.test(envVal)) {
+      throw new Error(`Refusing to bundle private credential material detected in ${envKey}.`);
+    }
   }
   const key = env.VITE_SUPABASE_ANON_KEY;
   if (key && !key.startsWith('sb_publishable_')) {

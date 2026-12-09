@@ -87,8 +87,24 @@ export function validateRuntimeConfig(
   const allowProductionBackend = read(env, 'VITE_ALLOW_PRODUCTION_BACKEND').toLowerCase() === 'true';
 
   const firebaseProjectId = read(env, 'VITE_FIREBASE_PROJECT_ID');
+  const firebaseAuthDomain = read(env, 'VITE_FIREBASE_AUTH_DOMAIN');
+  const appCheckProvider = read(env, 'VITE_FIREBASE_APP_CHECK_PROVIDER').toLowerCase();
+  const appCheckDebugToken = read(env, 'VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN');
   const supabaseUrl = read(env, 'VITE_SUPABASE_URL');
   const supabaseAnonKey = read(env, 'VITE_SUPABASE_ANON_KEY');
+
+  // 0) Fail-closed secret guard: private keys or Firebase Admin service account
+  //    credentials must NEVER be injected into client-bundled VITE_* variables.
+  const secretPattern = /(BEGIN\s+[A-Z ]*PRIVATE\s+KEY|gserviceaccount\.com|"private_key"|"type"\s*:\s*"service_account")/i;
+  for (const [key, rawVal] of Object.entries(env)) {
+    if (!key.startsWith('VITE_') || typeof rawVal !== 'string') continue;
+    if (secretPattern.test(rawVal)) {
+      issues.push({
+        code: 'PRIVATE_KEY_IN_CLIENT_ENV',
+        message: `Variabel klien ${key} terdeteksi mengandung kredensial privat/service account. Hapus segera dari konfigurasi frontend.`,
+      });
+    }
+  }
 
   // 1) Live Firebase (explicit or implied by a production build) requires the
   //    full public web config. Missing values must fail loudly, never fall back.
@@ -100,6 +116,28 @@ export function validateRuntimeConfig(
         message: `Konfigurasi Firebase belum lengkap. Variabel wajib: ${missing.join(', ')}.`,
       });
     }
+  }
+
+  // 1b) Validate Firebase authDomain format when provided (prevent protocol/path/wildcard injection).
+  if (firebaseAuthDomain !== '' && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(firebaseAuthDomain)) {
+    issues.push({
+      code: 'FIREBASE_AUTH_DOMAIN_INVALID',
+      message: 'VITE_FIREBASE_AUTH_DOMAIN harus berupa hostname valid tanpa protokol atau wildcard.',
+    });
+  }
+
+  // 1c) Validate App Check configuration when provided, and block debug tokens in production.
+  if (appCheckProvider !== '' && appCheckProvider !== 'recaptcha_v3' && appCheckProvider !== 'recaptcha_enterprise') {
+    issues.push({
+      code: 'APP_CHECK_PROVIDER_INVALID',
+      message: 'VITE_FIREBASE_APP_CHECK_PROVIDER hanya mendukung "recaptcha_v3" atau "recaptcha_enterprise".',
+    });
+  }
+  if (isProd && appCheckDebugToken !== '') {
+    issues.push({
+      code: 'APP_CHECK_DEBUG_TOKEN_IN_PRODUCTION',
+      message: 'VITE_FIREBASE_APP_CHECK_DEBUG_TOKEN dilarang digunakan pada production build.',
+    });
   }
 
   // 2) Supabase is all-or-nothing: a URL without an anon key (or vice versa)

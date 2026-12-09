@@ -148,9 +148,9 @@ AS $$
     AND (storage.foldername(object_name))[1] = public.oopsieeats_firebase_sub();
 $$;
 
--- Kepemilikan folder media CMS (`cms-media/{staff_uid}/...` atau `cms-public-media/{staff_uid}/...`)
--- Memblokir konsumen biasa (`role: user`) menulis ke namespace CMS.
-CREATE OR REPLACE FUNCTION public.oopsieeats_is_cms_staff_owner(object_name text)
+-- Kepemilikan folder media CMS (`cms-media/{staff_uid}/...` untuk privat, `cms-public-media/{staff_uid}/...` untuk publik)
+-- Memblokir konsumen biasa (`role: user`) dan mismatch bucket <-> prefix.
+CREATE OR REPLACE FUNCTION public.oopsieeats_is_cms_staff_owner(object_name text, target_bucket text DEFAULT NULL)
 RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -159,7 +159,12 @@ SET search_path = ''
 AS $$
   SELECT public.oopsieeats_is_verified_cms_staff()
     AND object_name NOT LIKE '%..%'
-    AND (storage.foldername(object_name))[1] IN ('cms-media', 'cms-public-media')
+    AND object_name NOT LIKE '%\\%'
+    AND (
+      (target_bucket = 'cms-public-media' AND (storage.foldername(object_name))[1] = 'cms-public-media')
+      OR (target_bucket = 'food-history-images' AND (storage.foldername(object_name))[1] = 'cms-media')
+      OR (target_bucket IS NULL AND (storage.foldername(object_name))[1] IN ('cms-media', 'cms-public-media'))
+    )
     AND (storage.foldername(object_name))[2] = public.oopsieeats_firebase_sub();
 $$;
 
@@ -172,6 +177,7 @@ SET search_path = ''
 AS $$
   SELECT public.oopsieeats_is_verified_cms_staff()
     AND object_name NOT LIKE '%..%'
+    AND object_name NOT LIKE '%\\%'
     AND (storage.foldername(object_name))[1] IN ('cms-media', 'cms-public-media');
 $$;
 
@@ -226,7 +232,7 @@ WITH CHECK (
   bucket_id = 'food-history-images'
   AND (
     public.oopsieeats_is_mobile_owner(name)
-    OR public.oopsieeats_is_cms_staff_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
   )
 );
 
@@ -237,14 +243,14 @@ USING (
   bucket_id = 'food-history-images'
   AND (
     public.oopsieeats_is_mobile_owner(name)
-    OR public.oopsieeats_is_cms_staff_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
   )
 )
 WITH CHECK (
   bucket_id = 'food-history-images'
   AND (
     public.oopsieeats_is_mobile_owner(name)
-    OR public.oopsieeats_is_cms_staff_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
   )
 );
 
@@ -255,7 +261,7 @@ USING (
   bucket_id = 'food-history-images'
   AND (
     public.oopsieeats_is_mobile_owner(name)
-    OR public.oopsieeats_is_cms_staff_owner(name)
+    OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
     OR (
       (storage.foldername(name))[1] = 'cms-media'
       AND public.oopsieeats_is_super_admin()
@@ -274,7 +280,7 @@ ON storage.objects FOR INSERT
 TO anon, authenticated
 WITH CHECK (
   bucket_id = 'cms-public-media'
-  AND public.oopsieeats_is_cms_staff_owner(name)
+  AND public.oopsieeats_is_cms_staff_owner(name, bucket_id)
 );
 
 CREATE POLICY "CMS public cover images staff update"
@@ -282,11 +288,11 @@ ON storage.objects FOR UPDATE
 TO anon, authenticated
 USING (
   bucket_id = 'cms-public-media'
-  AND public.oopsieeats_is_cms_staff_owner(name)
+  AND public.oopsieeats_is_cms_staff_owner(name, bucket_id)
 )
 WITH CHECK (
   bucket_id = 'cms-public-media'
-  AND public.oopsieeats_is_cms_staff_owner(name)
+  AND public.oopsieeats_is_cms_staff_owner(name, bucket_id)
 );
 
 CREATE POLICY "CMS public cover images staff delete"
@@ -295,7 +301,7 @@ TO anon, authenticated
 USING (
   bucket_id = 'cms-public-media'
   AND (
-    public.oopsieeats_is_cms_staff_owner(name)
+    public.oopsieeats_is_cms_staff_owner(name, bucket_id)
     OR public.oopsieeats_is_super_admin()
   )
 );
@@ -319,7 +325,7 @@ WITH CHECK (
     bucket_id <> 'food-history-images'
     OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
   ))
-  OR public.oopsieeats_is_cms_staff_owner(name)
+  OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
 );
 
 DROP POLICY IF EXISTS "CMS namespace update guard" ON storage.objects;
@@ -330,14 +336,14 @@ USING (
     bucket_id <> 'food-history-images'
     OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
   ))
-  OR public.oopsieeats_is_cms_staff_owner(name)
+  OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
 )
 WITH CHECK (
   (bucket_id <> 'cms-public-media' AND (
     bucket_id <> 'food-history-images'
     OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
   ))
-  OR public.oopsieeats_is_cms_staff_owner(name)
+  OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
 );
 
 DROP POLICY IF EXISTS "CMS namespace delete guard" ON storage.objects;
@@ -348,7 +354,7 @@ USING (
     bucket_id <> 'food-history-images'
     OR COALESCE((storage.foldername(name))[1] NOT IN ('cms-media', 'cms-public-media'), true)
   ))
-  OR public.oopsieeats_is_cms_staff_owner(name)
+  OR public.oopsieeats_is_cms_staff_owner(name, bucket_id)
   OR public.oopsieeats_is_super_admin()
 );
 

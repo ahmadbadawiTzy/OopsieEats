@@ -689,6 +689,35 @@ textarea {
   border-radius: var(--neo-radius);
 }
 
+.neo-login-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--neo-ink-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.neo-login-divider::before,
+.neo-login-divider::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  background: var(--neo-border-color, #18181b);
+  opacity: 0.16;
+}
+
+.neo-btn-google {
+  background: var(--neo-surface, #ffffff);
+  color: var(--neo-ink);
+}
+
+.neo-btn-google:hover:not(:disabled) {
+  background: var(--neo-recess);
+}
+
 .neo-link-btn {
   background: none;
   border: none;

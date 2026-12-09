@@ -14,6 +14,7 @@ let mockSimulateNetworkError = false;
 vi.mock('firebase/auth', () => ({
   inMemoryPersistence: {},
   initializeAuth: vi.fn(() => ({
+    languageCode: 'id',
     get currentUser() {
       return mockAuthCurrentUser;
     },
@@ -22,6 +23,10 @@ vi.mock('firebase/auth', () => ({
       return () => {};
     },
   })),
+  onIdTokenChanged: vi.fn((_auth: unknown, cb: (u: unknown) => void) => {
+    cb(mockAuthCurrentUser);
+    return () => {};
+  }),
   signInWithEmailAndPassword: vi.fn(async (_auth: unknown, email: string) => {
     for (const [key, val] of mockFirestoreStore.entries()) {
       if (key.startsWith('users/') && String(val.email).toLowerCase() === email.toLowerCase()) {
@@ -29,7 +34,11 @@ vi.mock('firebase/auth', () => ({
         mockAuthCurrentUser = {
           uid,
           emailVerified: true,
-          getIdTokenResult: async () => ({ authTime: new Date().toISOString(), signInSecondFactor: mockSecondFactor }),
+          getIdTokenResult: async () => ({
+            authTime: new Date().toISOString(),
+            expirationTime: new Date(Date.now() + 3600_000).toISOString(),
+            signInSecondFactor: mockSecondFactor,
+          }),
           email: String(val.email),
           getIdToken: async () => `mock-firebase-jwt-${uid}`,
         };
@@ -41,6 +50,26 @@ vi.mock('firebase/auth', () => ({
   signOut: vi.fn(async () => {
     mockAuthCurrentUser = null;
   }),
+  GoogleAuthProvider: vi.fn(() => ({
+    setCustomParameters: vi.fn(),
+  })),
+  signInWithPopup: vi.fn(),
+  reauthenticateWithPopup: vi.fn(),
+  getAdditionalUserInfo: vi.fn(() => ({ isNewUser: false })),
+  deleteUser: vi.fn(async () => undefined),
+  sendEmailVerification: vi.fn(async () => undefined),
+  sendPasswordResetEmail: vi.fn(async () => undefined),
+  EmailAuthProvider: { credential: vi.fn((email: string, password: string) => ({ email, password })) },
+  reauthenticateWithCredential: vi.fn(async () => undefined),
+  updatePassword: vi.fn(async () => undefined),
+  getMultiFactorResolver: vi.fn(),
+  multiFactor: vi.fn(() => ({ enrolledFactors: [] })),
+  TotpMultiFactorGenerator: {
+    FACTOR_ID: 'totp',
+    assertionForSignIn: vi.fn(),
+    assertionForEnrollment: vi.fn(),
+    generateSecret: vi.fn(),
+  },
 }));
 
 vi.mock('firebase/firestore', () => ({

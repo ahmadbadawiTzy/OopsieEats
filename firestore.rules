@@ -11,9 +11,10 @@ rules_version = '2';
 //   - uid: string (required, immutable) - Firebase Auth UID, must match userId
 //   - email: string (required, immutable, 3-100 chars) - User email address
 //   - full_name: string (required, 1-100 chars) - User display name
-//   - role: string (required, 'user' | 'super_admin' | 'admin' | 'content_editor')
+//   - role: string (required, 'user' | 'staff' | 'content_editor' | 'admin' | 'super_admin')
 //   - status: string (optional, 'pending_profile' | 'active' | 'suspended' | 'deleted')
 //   - permissions: list (optional, granular permission strings managed only by super_admin)
+//   - mfa_enforced: bool (optional, super_admin/Admin-SDK only; enforces second factor in token)
 //   - is_active: bool (required) - Account status flag (legacy dual-write parity)
 //   - is_profile_complete: bool (optional) - Biodata completion state flag
 //   - photo_url: string (optional, <= 2048 chars) - Profile picture URL
@@ -82,37 +83,85 @@ service cloud.firestore {
         isActiveAccount(getUserData());
     }
 
+    function hasSatisfiedMfaPolicy(userData) {
+      return !('mfa_enforced' in userData) ||
+        userData.mfa_enforced != true ||
+        ('firebase' in request.auth.token &&
+         'sign_in_second_factor' in request.auth.token.firebase &&
+         request.auth.token.firebase.sign_in_second_factor is string &&
+         request.auth.token.firebase.sign_in_second_factor.size() > 0);
+    }
+
+    function isVerifiedToken() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.auth_time >= request.time.toMillis() / 1000 - 28800;
+    }
+
+    function isActiveOperatorDoc(userData) {
+      return userData.is_active == true &&
+        userData.status == 'active' &&
+        hasSatisfiedMfaPolicy(userData);
+    }
+
     function isVerifiedOperator() {
-      return isSignedIn() && request.auth.token.email_verified == true &&
-        request.auth.token.auth_time >= request.time.toMillis() / 1000 - 28800 &&
-        getUserData().is_active == true && getUserData().status == 'active';
+      return isVerifiedToken() &&
+        exists(userDocPath(request.auth.uid)) &&
+        isActiveOperatorDoc(getUserData());
+    }
+
+    function isRoleOperatorDoc(userData, allowedRoles) {
+      return isActiveOperatorDoc(userData) &&
+        userData.role in allowedRoles;
+    }
+
+    function isRoleOperator(allowedRoles) {
+      return isVerifiedToken() &&
+        exists(userDocPath(request.auth.uid)) &&
+        isRoleOperatorDoc(getUserData(), allowedRoles);
     }
 
     function isSuperAdmin() {
-      return isVerifiedOperator() && getUserData().role == 'super_admin';
+      return isRoleOperator(['super_admin']);
     }
 
     function isAdminOrAbove() {
-      return isVerifiedOperator() && getUserData().role in ['super_admin', 'admin'];
+      return isRoleOperator(['super_admin', 'admin']);
     }
 
     function isCmsStaff() {
-      return isVerifiedOperator() && getUserData().role in ['super_admin', 'admin', 'content_editor'];
+      return isRoleOperator(['super_admin', 'admin', 'content_editor']);
     }
 
     function isFoodOperator() {
-      return isAdminOrAbove() || (isVerifiedOperator() && getUserData().role == 'staff');
+      return isRoleOperator(['super_admin', 'admin', 'staff']);
     }
 
-    function hasPermission(perm) {
-      return isSuperAdmin() ||
-        ('permissions' in getUserData() &&
-         getUserData().permissions is list &&
-         perm in getUserData().permissions);
+    function hasPermissionDoc(userData, perm) {
+      return userData.role == 'super_admin' ||
+        ('permissions' in userData &&
+         userData.permissions is list &&
+         perm in userData.permissions);
     }
 
-    function canPublishArticles() {
-      return isAdminOrAbove() || (isCmsStaff() && hasPermission('articles:publish'));
+    function canCreateArticleForActor(actor, data) {
+      return actor.role in ['super_admin', 'admin'] ||
+        (data.author_id == request.auth.uid &&
+          (data.status in ['draft', 'in_review'] ||
+           (data.status == 'published' && hasPermissionDoc(actor, 'articles:publish'))));
+    }
+
+    function canUpdateArticleForActor(actor, newData, oldData) {
+      return (!('author_id' in oldData) || newData.author_id == oldData.author_id) &&
+        (!('created_at' in oldData) || !('created_at' in newData) || newData.created_at == oldData.created_at) && (
+        actor.role in ['super_admin', 'admin'] ||
+        (oldData.status in ['draft', 'in_review'] &&
+          newData.status in ['draft', 'in_review'] &&
+          (!('author_id' in oldData) || oldData.author_id == request.auth.uid)) ||
+        (oldData.status in ['draft', 'in_review'] &&
+          newData.status == 'published' &&
+          hasPermissionDoc(actor, 'articles:publish'))
+      );
     }
 
     // String length & type helpers
@@ -204,7 +253,7 @@ service cloud.firestore {
         'is_profile_complete', 'photo_url', 'photo_path', 'avatar_preset',
         'profile', 'daily_target', 'created_at', 'updated_at',
         'deactivation_reason', 'status', 'permissions', 'deleted_at',
-        'last_login_at', 'updated_by', 'last_admin_audit_id'
+        'last_login_at', 'updated_by', 'last_admin_audit_id', 'mfa_enforced'
       ]);
     }
 
@@ -217,6 +266,7 @@ service cloud.firestore {
         !('deleted_at' in data) &&
         !('updated_by' in data) &&
         !('last_admin_audit_id' in data) &&
+        !('mfa_enforced' in data) &&
         request.auth.uid == userId &&
         (!('id' in data) || (data.id is int && data.id >= 0)) &&
         data.role == 'user' &&
@@ -245,9 +295,9 @@ service cloud.firestore {
         request.auth.uid == userId &&
         // Deactivated or suspended/deleted accounts cannot modify their own user document
         isActiveAccount(prev) &&
-        // Anti-Privilege Escalation & Account Tampering: role, is_active, permissions, deactivation_reason, deleted_at, updated_by immutable
+        // Anti-Privilege Escalation & Account Tampering: role, is_active, permissions, mfa_enforced, deactivation_reason, deleted_at, updated_by immutable
         data.role == prev.role &&
-        !data.diff(prev).affectedKeys().hasAny(['last_admin_audit_id']) &&
+        !data.diff(prev).affectedKeys().hasAny(['last_admin_audit_id', 'mfa_enforced']) &&
         (prev.role == 'user' || !data.diff(prev).affectedKeys().hasAny(['status'])) &&
         data.is_active == prev.is_active &&
         (!('status' in data) || data.status in ['pending_profile', 'active']) &&
@@ -279,32 +329,36 @@ service cloud.firestore {
     }
 
     // A privileged update and its immutable audit record must commit together.
-    function isAuditedAccountChange(userId) {
+    function isAuditedAccountChange(actor, userId) {
       let data = request.resource.data;
       let auditId = data.last_admin_audit_id;
       let path = /databases/$(database)/documents/cms_audit_logs/$(auditId);
       let log = getAfter(path).data;
       let changes = data.diff(resource.data).affectedKeys();
-      return isAdminOrAbove() && !isOwner(userId) &&
+      let actorIsSuper = actor.role == 'super_admin';
+      return !isOwner(userId) &&
+        (!('status' in resource.data) || resource.data.status != 'deleted') &&
         request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300 &&
         auditId is string && auditId.matches('^log-[0-9]{13}-[a-zA-Z0-9_-]{4,40}$') &&
         !exists(path) && log.id == auditId && log.user_id == userId &&
         log.entity_id == userId && log.entity_type == 'user' &&
         log.performed_by == request.auth.uid && log.created_at == request.time &&
         data.updated_by == request.auth.uid && isValidDateOrTimestamp(data.updated_at) &&
-        ((isSuperAdmin() && log.action == 'STAFF_ROLE_UPDATE' &&
-          changes.hasOnly(['role', 'status', 'permissions', 'is_profile_complete', 'updated_at', 'updated_by', 'last_admin_audit_id']) &&
+        ((actorIsSuper && log.action == 'STAFF_ROLE_UPDATE' &&
+          changes.hasOnly(['role', 'status', 'permissions', 'is_profile_complete', 'mfa_enforced', 'updated_at', 'updated_by', 'last_admin_audit_id']) &&
           data.role in ['user', 'staff', 'content_editor', 'admin', 'super_admin'] &&
           (!changes.hasAny(['status']) ||
             (data.role != 'user' && data.status == 'active') ||
             (data.role == 'user' && data.status in ['active', 'pending_profile'])) &&
+          (!changes.hasAny(['mfa_enforced']) ||
+            (data.mfa_enforced is bool && (!data.mfa_enforced || data.role in ['admin', 'super_admin']))) &&
           data.permissions is list && data.permissions.size() <= 1 &&
           (data.permissions == [] ||
             (data.role == 'content_editor' && data.permissions == ['articles:publish']) ||
             (data.role == 'admin' && data.permissions == ['users:profile_photo.read'])) &&
           data.is_profile_complete is bool &&
           log.new_role == data.role && log.new_permissions == data.permissions) ||
-         ((isSuperAdmin() || resource.data.role == 'user') &&
+         ((actorIsSuper || resource.data.role == 'user') &&
           changes.hasOnly(['status', 'is_active', 'deactivation_reason', 'updated_at', 'updated_by', 'last_admin_audit_id']) &&
           isValidOptionalString(data, 'deactivation_reason', 500) &&
           ((log.action == 'USER_SUSPEND' && data.status == 'suspended' && data.is_active == false) ||
@@ -548,7 +602,7 @@ service cloud.firestore {
     // Enforces timestamped logId pattern (anti-blinding), actor UID/role binding,
     // role-scoped action allowlist, strict new_role/new_permissions bounds, and server timestamp.
     // -----------------------------------------------------------
-    function isValidAuditLog(data, logId) {
+    function isValidAuditLog(data, logId, actorRole) {
       let hasRoleFields = ('new_role' in data) || ('new_permissions' in data);
       return data.keys().hasOnly([
           'id', 'user_id', 'user_email', 'performed_by', 'actor_role',
@@ -557,7 +611,7 @@ service cloud.firestore {
         logId.matches('^log-[0-9]{13}-[a-zA-Z0-9_-]{4,40}$') &&
         data.id == logId &&
         data.performed_by == request.auth.uid &&
-        data.actor_role == getUserData().role &&
+        data.actor_role == actorRole &&
         isValidString(data.user_id, 1, 128) &&
         isValidString(data.action, 1, 50) &&
         isValidString(data.entity_type, 1, 50) &&
@@ -576,6 +630,28 @@ service cloud.firestore {
         data.created_at == request.time;
     }
 
+    function canCreateAuditLogForActor(actor, data, logId) {
+      let isAdmin = actor.role in ['super_admin', 'admin'];
+      return isValidAuditLog(data, logId, actor.role) && (
+        isAdmin ||
+        (actor.role == 'content_editor' && data.action in [
+          'LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE',
+          'MFA_ENROLLED', 'MFA_UNENROLLED',
+          'ARTICLE_UPSERT', 'ARTICLE_STATUS_UPDATE', 'CATEGORY_UPSERT',
+          'MEDIA_UPLOAD', 'MEDIA_REFRESH_URL', 'MEDIA_DELETE'
+        ]) ||
+        (actor.role == 'staff' && data.action in [
+          'LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE',
+          'MFA_ENROLLED', 'MFA_UNENROLLED',
+          'FOOD_UPSERT', 'FOOD_STATUS_UPDATE'
+        ])
+      ) &&
+        (!(data.action in ['LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE', 'MFA_ENROLLED', 'MFA_UNENROLLED']) ||
+          (data.user_id == request.auth.uid && data.entity_id == request.auth.uid)) &&
+        (!(data.action in ['STAFF_ROLE_UPDATE', 'USER_SUSPEND', 'USER_ACTIVATE']) ||
+          (isAdmin && getAfter(userDocPath(data.user_id)).data.last_admin_audit_id == logId));
+    }
+
     // ===========================================================
     // Collection Match Rules
     // ===========================================================
@@ -590,7 +666,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidUserCreate(userId);
       allow update: if isSignedIn() && (
         (isOwner(userId) && isValidUserUpdateByOwner(userId)) ||
-        (isAdminOrAbove() && isAuditedAccountChange(userId))
+        (isAdminOrAbove() && isAuditedAccountChange(getUserData(), userId))
       );
       allow delete: if isOwner(userId) && resource.data.role == 'user' &&
         isActiveAccount(resource.data);
@@ -621,7 +697,8 @@ service cloud.firestore {
     // --- Foods Catalog ---
     match /foods/{foodId} {
       // Active users may ONLY read active foods (is_active == true); CMS staff & Food Staff can read all foods
-      allow read: if (isActiveUser() && resource.data.is_active == true) || isCmsStaff() || isFoodOperator();
+      allow read: if (isActiveUser() && resource.data.is_active == true) ||
+        isRoleOperator(['super_admin', 'admin', 'content_editor', 'staff']);
       // Food Staff, Admin, and Super Admin can create/update validated food records; only Admin+ can permanently delete
       allow create, update: if isFoodOperator() && isValidFoodDoc(request.resource.data);
       allow delete: if isAdminOrAbove();
@@ -633,25 +710,10 @@ service cloud.firestore {
       // CMS Staff (super_admin, admin, content_editor) can read all articles
       allow read: if (isActiveUser() && resource.data.status == 'published') || isCmsStaff();
       // Content Editor must set author_id == own UID on create, cannot hijack or overwrite other authors' drafts/published docs.
-      allow create: if isValidArticleDoc(request.resource.data) && (
-        isAdminOrAbove() ||
-        (isCmsStaff() &&
-          request.resource.data.author_id == request.auth.uid &&
-          (request.resource.data.status in ['draft', 'in_review'] ||
-           (request.resource.data.status == 'published' && canPublishArticles())))
-      );
-      allow update: if isValidArticleDoc(request.resource.data) &&
-        (!('author_id' in resource.data) || request.resource.data.author_id == resource.data.author_id) && (
-        isAdminOrAbove() ||
-        (isCmsStaff() &&
-          resource.data.status in ['draft', 'in_review'] &&
-          request.resource.data.status in ['draft', 'in_review'] &&
-          (!('author_id' in resource.data) || resource.data.author_id == request.auth.uid)) ||
-        (isCmsStaff() &&
-          resource.data.status in ['draft', 'in_review'] &&
-          request.resource.data.status == 'published' &&
-          canPublishArticles())
-      );
+      allow create: if isCmsStaff() && isValidArticleDoc(request.resource.data) &&
+        canCreateArticleForActor(getUserData(), request.resource.data);
+      allow update: if isCmsStaff() && isValidArticleDoc(request.resource.data) &&
+        canUpdateArticleForActor(getUserData(), request.resource.data, resource.data);
       allow delete: if isAdminOrAbove();
     }
 
@@ -676,19 +738,21 @@ service cloud.firestore {
       allow read: if isCmsStaff();
       allow create: if isCmsStaff() && isValidMediaDoc(request.resource.data) &&
         request.resource.data.uploaded_by == request.auth.uid &&
-        (request.resource.data.storage_path.matches('^cms-media/' + request.auth.uid + '/.+') ||
-         request.resource.data.storage_path.matches('^cms-public-media/' + request.auth.uid + '/.+'));
+        (((!('bucket' in request.resource.data) || request.resource.data.bucket == null || request.resource.data.bucket == 'food-history-images') &&
+          request.resource.data.storage_path.matches('^cms-media/' + request.auth.uid + '/[a-zA-Z0-9._-]+$')) ||
+         (request.resource.data.bucket == 'cms-public-media' &&
+          request.resource.data.storage_path.matches('^cms-public-media/' + request.auth.uid + '/[a-zA-Z0-9._-]+$')));
       allow update: if isCmsStaff() && isValidMediaDoc(request.resource.data) &&
         resource.data.uploaded_by == request.auth.uid &&
         request.resource.data.uploaded_by == resource.data.uploaded_by &&
         request.resource.data.storage_path == resource.data.storage_path;
       // Owner staff can delete their own media; Super Admin can moderate/delete any CMS media
-      allow delete: if (isCmsStaff() && resource.data.uploaded_by == request.auth.uid) || isSuperAdmin();
+      allow delete: if isCmsStaff() && (resource.data.uploaded_by == request.auth.uid || getUserData().role == 'super_admin');
     }
 
     // --- CMS System Configuration ---
     match /cms_config/{configId} {
-      allow read: if isCmsStaff() || isFoodOperator();
+      allow read: if isRoleOperator(['super_admin', 'admin', 'content_editor', 'staff']);
       allow create, update: if isSuperAdmin() && isValidConfigDoc(request.resource.data);
       allow delete: if isSuperAdmin();
     }
@@ -696,22 +760,8 @@ service cloud.firestore {
     // --- CMS Audit Logs ---
     match /cms_audit_logs/{logId} {
       allow read: if isAdminOrAbove();
-      allow create: if isValidAuditLog(request.resource.data, logId) && (
-        isAdminOrAbove() ||
-        (isCmsStaff() && request.resource.data.action in [
-          'LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE',
-          'ARTICLE_UPSERT', 'ARTICLE_STATUS_UPDATE', 'CATEGORY_UPSERT',
-          'MEDIA_UPLOAD', 'MEDIA_REFRESH_URL', 'MEDIA_DELETE'
-        ]) ||
-        (isVerifiedOperator() && getUserData().role == 'staff' && request.resource.data.action in [
-          'LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE',
-          'FOOD_UPSERT', 'FOOD_STATUS_UPDATE'
-        ])
-      ) &&
-        (!(request.resource.data.action in ['LOGIN_SUCCESS', 'LOGOUT', 'ACCOUNT_PASSWORD_CHANGE']) ||
-          (request.resource.data.user_id == request.auth.uid && request.resource.data.entity_id == request.auth.uid)) &&
-        (!(request.resource.data.action in ['STAFF_ROLE_UPDATE', 'USER_SUSPEND', 'USER_ACTIVATE']) ||
-          (isAdminOrAbove() && getAfter(userDocPath(request.resource.data.user_id)).data.last_admin_audit_id == logId));
+      allow create: if isVerifiedOperator() &&
+        canCreateAuditLogForActor(getUserData(), request.resource.data, logId);
       // Audit logs are completely immutable once created
       allow update, delete: if false;
     }

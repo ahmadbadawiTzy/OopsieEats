@@ -1,5 +1,6 @@
 import { validateAtwater } from './atwater';
 import { CmsFoodRecord } from '../types/models';
+import { firstZodErrorMessage, loginCredentialsSchema } from './validation';
 
 export interface MagicByteValidationResult {
   valid: boolean;
@@ -366,15 +367,9 @@ export function validateTextLength(
 }
 
 export function validateLoginCredentials(email: string, password: string): string | null {
-  const trimmedEmail = email.trim();
-  if (!trimmedEmail || trimmedEmail.length > INPUT_LIMITS.emailMax) {
-    return 'Masukkan alamat email staf yang valid (maksimal 120 karakter).';
-  }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-    return 'Format alamat email tidak valid.';
-  }
-  if (password.length < INPUT_LIMITS.passwordMin || password.length > INPUT_LIMITS.passwordMax) {
-    return `Kata sandi harus terdiri dari ${INPUT_LIMITS.passwordMin} hingga ${INPUT_LIMITS.passwordMax} karakter.`;
+  const result = loginCredentialsSchema.safeParse({ email, password });
+  if (!result.success) {
+    return firstZodErrorMessage(result.error);
   }
   return null;
 }
