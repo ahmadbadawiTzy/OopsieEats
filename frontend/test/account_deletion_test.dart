@@ -19,7 +19,10 @@ import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
 import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
 import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
 import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
+import 'package:oopsieeats/features/profile/screens/account_settings_screen.dart';
+import 'package:oopsieeats/features/profile/screens/delete_account_screen.dart';
 import 'package:oopsieeats/features/profile/screens/profile_screen.dart';
+import 'package:oopsieeats/features/scanner/providers/scan_flow_provider.dart';
 import 'package:oopsieeats/shared/neo/neo_button.dart';
 
 // --- Mocks ---
@@ -386,7 +389,9 @@ void main() {
       dashboardProvider = DashboardProvider(mockDashboardRepo);
     });
 
-    Widget createTestApp() {
+    Widget createTestApp({MockScanFlowProvider? scanFlow}) {
+      final mockScan = scanFlow ?? MockScanFlowProvider();
+      when(() => mockScan.reset()).thenReturn(null);
       return MultiProvider(
         providers: [
           ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
@@ -397,11 +402,14 @@ void main() {
           ChangeNotifierProvider<DashboardProvider>.value(
             value: dashboardProvider,
           ),
+          ChangeNotifierProvider<ScanFlowProvider>.value(value: mockScan),
         ],
         child: MaterialApp(
           theme: AppTheme.lightTheme,
           routes: {
             AppRoutes.profile: (_) => const ProfileScreen(),
+            AppRoutes.accountSettings: (_) => const AccountSettingsScreen(),
+            AppRoutes.deleteAccount: (_) => const DeleteAccountScreen(),
             AppRoutes.login: (_) =>
                 const Scaffold(body: Text('Login Screen Mock')),
           },
@@ -411,27 +419,33 @@ void main() {
     }
 
     testWidgets(
-      'tapping Batal in confirmation dialog cancels deletion and stays on screen',
+      'ProfileScreen has only Pengaturan Akun entry point and Batal cancels deletion',
       (tester) async {
         await tester.pumpWidget(createTestApp());
         await tester.pumpAndSettle();
 
-        final deleteTile = find.text('Hapus Akun & Data');
-        await tester.scrollUntilVisible(deleteTile, 300);
+        // Duplicate button on ProfileScreen must NOT exist
+        expect(find.text('Hapus Akun & Data'), findsNothing);
+
+        final settingsTile = find.text('Pengaturan Akun');
+        await tester.scrollUntilVisible(settingsTile, 300);
         await tester.pumpAndSettle();
 
-        await tester.tap(deleteTile);
+        await tester.tap(settingsTile);
         await tester.pumpAndSettle();
 
-        expect(find.text('Hapus Akun & Data?'), findsOneWidget);
-        expect(find.text('Batal'), findsOneWidget);
-        expect(find.text('Hapus Akun'), findsOneWidget);
+        expect(find.text('Lanjutkan ke Penghapusan Akun'), findsOneWidget);
+        await tester.tap(find.text('Lanjutkan ke Penghapusan Akun'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Hapus Akun Secara Permanen'), findsOneWidget);
 
         // Tap Batal
+        await tester.ensureVisible(find.text('Batal'));
         await tester.tap(find.text('Batal'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Hapus Akun & Data?'), findsNothing);
+        expect(find.text('Lanjutkan ke Penghapusan Akun'), findsOneWidget);
         verifyNever(
           () => mockAuthRepo.deleteAccount(password: any(named: 'password')),
         );
@@ -439,9 +453,8 @@ void main() {
     );
 
     testWidgets(
-      'handles REQUIRES_RECENT_LOGIN by showing password dialog and completing deletion',
+      'handles REQUIRES_RECENT_LOGIN via Account Settings -> Delete Account password dialog and completes deletion',
       (tester) async {
-        // 1st call without password throws REQUIRES_RECENT_LOGIN
         when(() => mockAuthRepo.deleteAccount(password: null)).thenThrow(
           ApiException(
             statusCode: 401,
@@ -449,60 +462,63 @@ void main() {
             message: 'Masukkan kata sandi akun.',
           ),
         );
-        // 2nd call with password succeeds
         when(() => mockAuthRepo.deleteAccount(password: 'MySecret123'))
             .thenAnswer((_) async {});
 
         await tester.pumpWidget(createTestApp());
         await tester.pumpAndSettle();
 
-        final deleteTile = find.text('Hapus Akun & Data');
-        await tester.scrollUntilVisible(deleteTile, 300);
+        final settingsTile = find.text('Pengaturan Akun');
+        await tester.scrollUntilVisible(settingsTile, 300);
         await tester.pumpAndSettle();
 
-        // Tap Hapus Akun & Data
-        await tester.tap(deleteTile);
+        await tester.tap(settingsTile);
         await tester.pumpAndSettle();
 
-        // Confirm in first dialog
-        await tester.tap(find.text('Hapus Akun'));
+        await tester.tap(find.text('Lanjutkan ke Penghapusan Akun'));
+        await tester.pumpAndSettle();
+
+        // Explicit confirmation: checkbox + HAPUS
+        await tester.ensureVisible(find.byType(Checkbox));
+        await tester.tap(find.byType(Checkbox));
+        await tester.pump();
+
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Ketik HAPUS'),
+          'HAPUS',
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Hapus Akun Secara Permanen'));
+        await tester.tap(find.text('Hapus Akun Secara Permanen'));
         await tester.pump();
         await tester.pumpAndSettle();
 
-        // Password dialog must appear
-        expect(find.text('Konfirmasi Sandi'), findsOneWidget);
-        expect(
-          find.text(
-            'Demi keamanan, masukkan kata sandi akun Anda untuk mengonfirmasi penghapusan permanen.',
-          ),
-          findsOneWidget,
-        );
+        // Password re-auth dialog must appear
+        expect(find.text('Verifikasi Ulang Kata Sandi'), findsOneWidget);
 
-        // Enter password
         await tester.enterText(
-          find.widgetWithText(TextField, 'Masukkan kata sandi Anda'),
+          find.widgetWithText(TextField, 'Kata Sandi'),
           'MySecret123',
         );
         await tester.pumpAndSettle();
 
-        // Tap Hapus Akun in password dialog
-        await tester.tap(find.widgetWithText(NeoButton, 'Hapus Akun'));
+        await tester.tap(find.widgetWithText(NeoButton, 'Konfirmasi'));
         await tester.pump();
         await tester.pumpAndSettle();
 
-        // Verified both calls
         verify(() => mockAuthRepo.deleteAccount(password: null)).called(1);
         verify(() => mockAuthRepo.deleteAccount(password: 'MySecret123'))
             .called(1);
 
-        // Redirected to Login
         expect(find.text('Login Screen Mock'), findsOneWidget);
-        // Providers cleared
         expect(profileProvider.user, isNull);
         expect(mealHistoryProvider.meals, isEmpty);
       },
     );
   });
 }
+
+class MockScanFlowProvider extends Mock implements ScanFlowProvider {}
 
 class MockUserCredential extends Mock implements fb.UserCredential {}

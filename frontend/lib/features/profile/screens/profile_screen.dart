@@ -1,13 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
 import 'package:oopsieeats/core/routes.dart';
+import 'package:oopsieeats/data/services/supabase_storage_service.dart';
 import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
 import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
 import 'package:oopsieeats/shared/neo/neo.dart';
 import 'package:oopsieeats/shared/neo/user_profile_avatar.dart';
@@ -34,7 +34,6 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _initialized = false;
-  bool _isDeleting = false;
 
   @override
   void initState() {
@@ -305,7 +304,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (mounted) {
           NeoSnackBars.error(
             context,
-            'Ukuran foto terlalu besar. Maksimal 5 MB.',
+            bytes.isEmpty
+                ? 'File gambar kosong atau rusak.'
+                : 'Ukuran foto terlalu besar. Maksimal 5 MB.',
+          );
+        }
+        return;
+      }
+
+      if (!SupabaseStorageService.isSupportedImageFormat(bytes)) {
+        ProfilePhotoLogger.log(
+          stage: 'STAGE_3_IMAGE_VALIDATION',
+          status: 'FAILED',
+          uid: profileProvider.user?.id.toString(),
+          path: picked.path,
+          error: 'Unsupported image format',
+        );
+        if (mounted) {
+          NeoSnackBars.error(
+            context,
+            'Format gambar tidak didukung. Gunakan file JPG, PNG, atau WebP.',
           );
         }
         return;
@@ -357,6 +375,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
             );
           }
         }
+      }
+    } on PlatformException catch (e) {
+      ProfilePhotoLogger.log(
+        stage: 'STAGE_2_IMAGE_PICKER',
+        status: 'FAILED',
+        uid: profileProvider.user?.id.toString(),
+        error: e,
+      );
+      if (mounted) {
+        final msg = switch (e.code) {
+          'camera_access_denied' =>
+            'Izin kamera ditolak. Aktifkan izin kamera di Pengaturan perangkat.',
+          'photo_access_denied' =>
+            'Izin galeri ditolak. Aktifkan izin foto di Pengaturan perangkat.',
+          'already_active' => 'Pemilih gambar sedang aktif. Silakan tunggu sebentar.',
+          _ => 'Gagal mengakses foto atau kamera. Pastikan izin telah diberikan.',
+        };
+        NeoSnackBars.error(context, msg);
       }
     } catch (e) {
       ProfilePhotoLogger.log(
@@ -602,101 +638,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<String?> _showReauthPasswordDialog() {
-    return showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _ReauthPasswordDialog(),
-    );
-  }
-
-  Future<void> _handleDeleteAccount() async {
-    if (_isDeleting) return;
-
-    final confirmed = await NeoDialog.show(
-      context,
-      title: 'Hapus Akun & Data?',
-      message: 'PERINGATAN: Tindakan ini bersifat permanen. Seluruh akun, profil, target gizi, dan riwayat makanan Anda akan dihapus secara permanen dari server.',
-      confirmText: 'Hapus Akun',
-      cancelText: 'Batal',
-      confirmColor: NeoTokens.alert,
-      icon: AppIcons.deleteForever,
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      _isDeleting = true;
-    });
-
-    final auth = context.read<AuthProvider>();
-    final nav = Navigator.of(context);
-
-    _showLoadingDialog('Menghapus akun dan seluruh data...');
-
-    var success = await auth.deleteAccount();
-
-    if (!mounted) return;
-
-    // Handle re-authentication requirement if session is stale
-    if (!success && auth.errorCode == 'REQUIRES_RECENT_LOGIN') {
-      Navigator.of(
-        context,
-        rootNavigator: true,
-      ).pop(); // dismiss loading dialog
-
-      final isGoogleOnly = auth.hasGoogleProvider && !auth.hasPasswordProvider;
-
-      if (isGoogleOnly) {
-        _showLoadingDialog('Memverifikasi akun Google & menghapus data...');
-        success = await auth.deleteAccount(useGoogleReauth: true);
-        if (!mounted) return;
-        Navigator.of(
-          context,
-          rootNavigator: true,
-        ).pop(); // dismiss loading dialog
-      } else {
-        final password = await _showReauthPasswordDialog();
-        if (!mounted) return;
-
-        if (password != null && password.isNotEmpty) {
-          _showLoadingDialog('Memverifikasi sandi & menghapus akun...');
-          success = await auth.deleteAccount(password: password);
-          if (!mounted) return;
-          Navigator.of(
-            context,
-            rootNavigator: true,
-          ).pop(); // dismiss loading dialog
-        } else {
-          setState(() => _isDeleting = false);
-          return;
-        }
-      }
-    } else {
-      Navigator.of(
-        context,
-        rootNavigator: true,
-      ).pop(); // dismiss loading dialog
-    }
-
-    if (!mounted) return;
-    setState(() {
-      _isDeleting = false;
-    });
-
-    if (success) {
-      // Clear in-memory caches and states
-      context.read<ProfileProvider>().clear();
-      context.read<MealHistoryProvider>().clear();
-      context.read<DashboardProvider>().clear();
-
-      NeoSnackBars.success(context, 'Akun Anda telah berhasil dihapus.');
-      nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
-    } else if (auth.errorMessage != null) {
-      NeoSnackBars.error(context, auth.errorMessage!);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final profileProvider = context.watch<ProfileProvider>();
@@ -778,8 +719,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         alignment: Alignment.bottomRight,
                         children: [
                           UserProfileAvatar(
-                            photoUrl:
-                                user?.photoUrl ?? auth.currentUser?.photoUrl,
+                            photoUrl: user != null
+                                ? user.photoUrl
+                                : auth.currentUser?.photoUrl,
                             name: displayName,
                             size: 96,
                             borderWidth: 3.0,
@@ -1307,6 +1249,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   children: [
                     _menuTile(
+                      icon: AppIcons.settings,
+                      iconColor: NeoTokens.lilac,
+                      title: 'Pengaturan Akun',
+                      subtitle: 'Informasi akun & opsi penghapusan mandiri',
+                      onTap: () => Navigator.pushNamed(
+                        context,
+                        AppRoutes.accountSettings,
+                      ),
+                    ),
+                    const Divider(
+                      color: NeoTokens.black,
+                      height: 1,
+                      thickness: 1,
+                    ),
+                    _menuTile(
                       icon: AppIcons.info,
                       iconColor: NeoTokens.cobalt,
                       title: 'Tentang OopsieEats & Pembuat',
@@ -1325,19 +1282,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       title: 'Keluar dari Akun',
                       subtitle: 'Akhiri sesi aktif Anda pada perangkat ini',
                       onTap: _handleLogout,
-                    ),
-                    const Divider(
-                      color: NeoTokens.black,
-                      height: 1,
-                      thickness: 1,
-                    ),
-                    _menuTile(
-                      icon: AppIcons.deleteForever,
-                      iconColor: NeoTokens.alert,
-                      title: 'Hapus Akun & Data',
-                      subtitle: 'Hapus akun autentikasi dan data permanen',
-                      textColor: NeoTokens.alert,
-                      onTap: _isDeleting ? null : _handleDeleteAccount,
                     ),
                   ],
                 ),
@@ -1515,142 +1459,4 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-}
-
-class _ReauthPasswordDialog extends StatefulWidget {
-  const _ReauthPasswordDialog();
-
-  @override
-  State<_ReauthPasswordDialog> createState() => _ReauthPasswordDialogState();
-}
-
-class _ReauthPasswordDialogState extends State<_ReauthPasswordDialog> {
-  final TextEditingController _passwordController = TextEditingController();
-  bool _obscure = true;
-
-  @override
-  void dispose() {
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: Container(
-        padding: const EdgeInsets.all(NeoTokens.space20),
-        decoration: BoxDecoration(
-          color: NeoTokens.paper,
-          borderRadius: BorderRadius.circular(NeoTokens.radiusLarge),
-          border: Border.all(
-            color: NeoTokens.black,
-            width: NeoTokens.borderWidth,
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: NeoTokens.black,
-              offset: NeoTokens.shadowOffsetMedium,
-              blurRadius: 0,
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: NeoTokens.alert,
-                    borderRadius: BorderRadius.circular(NeoTokens.radiusSmall),
-                    border: Border.all(color: NeoTokens.black, width: 2),
-                  ),
-                  child: const Icon(
-                    AppIcons.lock,
-                    size: AppIcons.sizeMedium,
-                    color: NeoTokens.paper,
-                  ),
-                ),
-                const SizedBox(width: NeoTokens.space12),
-                const Expanded(
-                  child: Text(
-                    'Konfirmasi Sandi',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      color: NeoTokens.black,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: NeoTokens.space16),
-            const Text(
-              'Demi keamanan, masukkan kata sandi akun Anda untuk mengonfirmasi penghapusan permanen.',
-              style: TextStyle(
-                fontSize: 13,
-                color: NeoTokens.textMuted,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: NeoTokens.space16),
-            NeoInput(
-              controller: _passwordController,
-              label: 'Kata Sandi',
-              hintText: 'Masukkan kata sandi Anda',
-              prefixIcon: const Icon(
-                AppIcons.lock,
-                size: AppIcons.sizeSmall,
-                color: NeoTokens.black,
-              ),
-              obscureText: _obscure,
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscure ? AppIcons.visibility : AppIcons.visibilityOff,
-                  size: AppIcons.sizeSmall,
-                  color: NeoTokens.black,
-                ),
-                onPressed: () {
-                  setState(() {
-                    _obscure = !_obscure;
-                  });
-                },
-              ),
-            ),
-            const SizedBox(height: NeoTokens.space20),
-            Row(
-              children: [
-                Expanded(
-                  child: NeoButton(
-                    text: 'Batal',
-                    variant: NeoButtonVariant.secondary,
-                    onPressed: () => Navigator.of(context).pop(null),
-                  ),
-                ),
-                const SizedBox(width: NeoTokens.space12),
-                Expanded(
-                  child: NeoButton(
-                    text: 'Hapus Akun',
-                    variant: NeoButtonVariant.danger,
-                    onPressed: () {
-                      final pwd = _passwordController.text;
-                      if (pwd.isEmpty) {
-                        return;
-                      }
-                      Navigator.of(context).pop(pwd);
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

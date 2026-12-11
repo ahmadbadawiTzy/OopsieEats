@@ -1,4 +1,4 @@
-/// Central configuration for Supabase Storage integration in NutriView.
+/// Central configuration for Supabase Storage integration in OopsieEats.
 ///
 /// Supabase is used EXCLUSIVELY for binary image storage in the private bucket
 /// `food-history-images`. Firebase Firestore remains the primary database,
@@ -45,10 +45,34 @@ class SupabaseConfig {
   /// JPEG compression quality (0-100)
   static const int jpegQuality = 80;
 
+  /// Enables Firebase Third-Party Auth JWT injection on Supabase Storage requests.
+  ///
+  /// Keep `false` until Firebase Third-Party Auth (project `nutriview-943cd`)
+  /// is enabled in the target Supabase project to preserve compatibility with
+  /// legacy storage policies.
+  static const bool useFirebaseThirdPartyAuth = bool.fromEnvironment(
+    'SUPABASE_FIREBASE_TPA_ENABLED',
+    defaultValue: false,
+  );
+
+  /// Active authentication routing mode for Supabase Storage operations.
+  static SupabaseAuthMode get activeAuthMode => useFirebaseThirdPartyAuth
+      ? SupabaseAuthMode.firebaseThirdPartyAuth
+      : SupabaseAuthMode.legacyAnon;
+
   /// Returns true if valid Supabase project credentials are provided.
   static bool get isConfigured =>
       url.isNotEmpty &&
       !url.contains('placeholder') &&
       anonKey.isNotEmpty &&
       !anonKey.contains('placeholder');
+}
+
+/// Explicit authentication routing mode for Supabase Storage clients.
+enum SupabaseAuthMode {
+  /// Legacy publishable/anon key path (no Firebase RS256 Authorization header).
+  legacyAnon,
+
+  /// Authenticated Firebase Third-Party Auth path (requires active Firebase ID token).
+  firebaseThirdPartyAuth,
 }

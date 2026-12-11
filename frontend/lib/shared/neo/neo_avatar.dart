@@ -3,7 +3,7 @@ import 'package:oopsieeats/core/neo_tokens.dart';
 import 'package:oopsieeats/shared/neo/avatar_catalog.dart';
 import 'package:oopsieeats/shared/neo/user_profile_avatar.dart';
 
-/// Neo-Brutalism Avatar for NutriView.
+/// Neo-Brutalism Avatar for OopsieEats.
 /// - Prioritizes real user photos via [UserProfileAvatar].
 /// - Displays clean uppercase initials when no photo is uploaded.
 /// - Preserves backward compatibility for legacy game character presets.

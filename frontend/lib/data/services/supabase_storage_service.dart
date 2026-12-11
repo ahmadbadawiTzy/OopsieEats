@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:oopsieeats/core/config/supabase_config.dart';
 import 'package:oopsieeats/core/profile_photo_logger.dart';
 import 'package:oopsieeats/data/models/meal.dart';
+import 'package:oopsieeats/data/services/supabase_client_registry.dart';
 
 class _CompressedResult {
   final Uint8List bytes;
@@ -110,14 +113,70 @@ _CompressedResult _compressProfilePhotoWorker(Uint8List rawBytes) {
 /// and resilient lifecycle cleanup.
 class SupabaseStorageService {
   final SupabaseClient? _customClient;
+  final SupabaseClientRegistry? _registry;
+  final SupabaseAuthMode _authMode;
   final String _bucket;
+  final FirebaseIdTokenProvider? _firebaseTokenProvider;
+
+  static const String _accountServiceFn = 'user-account-service';
 
   // In-memory cache for generated signed URLs: path -> (url, expiresAt)
   final Map<String, ({String url, DateTime expiresAt})> _signedUrlCache = {};
 
-  SupabaseStorageService({SupabaseClient? client, String? bucket})
-    : _customClient = client,
-      _bucket = bucket ?? SupabaseConfig.bucket;
+  SupabaseStorageService({
+    SupabaseClient? client,
+    SupabaseClientRegistry? registry,
+    SupabaseAuthMode? authMode,
+    String? bucket,
+    FirebaseIdTokenProvider? firebaseTokenProvider,
+  }) : _customClient = client,
+       _registry = registry,
+       _authMode = authMode ?? SupabaseConfig.activeAuthMode,
+       _bucket = bucket ?? SupabaseConfig.bucket,
+       _firebaseTokenProvider = firebaseTokenProvider;
+
+  /// Validates that raw bytes represent a supported image format using magic bytes
+  /// (JPEG, PNG, WebP, GIF, or BMP) so corrupted/non-image files are rejected early.
+  static bool isSupportedImageFormat(Uint8List bytes) {
+    if (bytes.length < 4) return false;
+    // JPEG: FF D8 FF
+    if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return true;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return true;
+    }
+    // WebP: RIFF....WEBP
+    if (bytes.length >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return true;
+    }
+    // GIF: GIF87a / GIF89a
+    if (bytes.length >= 6 &&
+        bytes[0] == 0x47 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x38) {
+      return true;
+    }
+    // BMP: BM
+    if (bytes[0] == 0x42 && bytes[1] == 0x4D) return true;
+    return false;
+  }
 
   /// Validates that an identifier (such as userId) is safe and contains no directory traversal
   /// sequences, separators, or invalid characters.
@@ -148,13 +207,63 @@ class SupabaseStorageService {
     return true;
   }
 
+  SupabaseAuthMode get authMode => _authMode;
+
   SupabaseClient? get client {
     if (_customClient != null) return _customClient;
+    if (_registry != null && _authMode == SupabaseAuthMode.legacyAnon) {
+      return _registry.legacyClient;
+    }
+    if (_authMode == SupabaseAuthMode.firebaseThirdPartyAuth) {
+      return _registry?.firebaseTpaClient;
+    }
     try {
       return Supabase.instance.client;
     } catch (_) {
       return null;
     }
+  }
+
+  /// Resolves the active Supabase client using explicit authentication routing.
+  ///
+  /// Never silently falls back to anonymous access when [SupabaseAuthMode.firebaseThirdPartyAuth]
+  /// is active and Firebase authentication is missing.
+  Future<SupabaseClient?> _resolveClient({
+    required String stage,
+    String? uid,
+    String? path,
+  }) async {
+    if (_customClient != null) return _customClient;
+    if (_registry != null) {
+      try {
+        return await _registry.resolveClient(mode: _authMode);
+      } catch (e) {
+        ProfilePhotoLogger.log(
+          stage: stage,
+          status: 'FAILED',
+          uid: uid,
+          bucket: _bucket,
+          path: path,
+          error: 'authMode=${_authMode.name}: $e',
+        );
+        rethrow;
+      }
+    }
+    if (_authMode == SupabaseAuthMode.firebaseThirdPartyAuth) {
+      final err = StateError(
+        'Firebase Third-Party Auth aktif namun registry/token provider tidak tersedia.',
+      );
+      ProfilePhotoLogger.log(
+        stage: stage,
+        status: 'FAILED',
+        uid: uid,
+        bucket: _bucket,
+        path: path,
+        error: 'authMode=${_authMode.name}: $err',
+      );
+      throw err;
+    }
+    return client;
   }
 
   /// Compress and upload an inspected food photo to Supabase Storage.
@@ -181,7 +290,10 @@ class SupabaseStorageService {
       );
     }
 
-    final sb = client;
+    final sb = await _resolveClient(
+      stage: 'STAGE_6_CLIENT_AUTH',
+      uid: userId,
+    );
     if (sb == null) {
       throw StateError('Supabase client belum diinisialisasi.');
     }
@@ -224,6 +336,44 @@ class SupabaseStorageService {
     );
   }
 
+  bool get canUseAccountEdgeFunction =>
+      _customClient == null &&
+      _firebaseTokenProvider != null &&
+      SupabaseConfig.isConfigured;
+
+  Future<Map<String, dynamic>> _invokeAccountService(
+    SupabaseClient sb,
+    Map<String, dynamic> body, {
+    Duration timeout = const Duration(seconds: 20),
+    bool forceRefreshToken = false,
+  }) async {
+    final provider = _firebaseTokenProvider;
+    if (provider == null) {
+      throw StateError('Firebase token provider belum dikonfigurasi.');
+    }
+    final token = await provider(forceRefresh: forceRefreshToken);
+    if (token == null || token.trim().isEmpty) {
+      throw StateError('Sesi autentikasi Firebase tidak aktif. Silakan login kembali.');
+    }
+
+    final response = await sb.functions
+        .invoke(
+          _accountServiceFn,
+          headers: {'Authorization': 'Bearer $token'},
+          body: body,
+        )
+        .timeout(timeout);
+
+    final data = response.data;
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    if (data is String && data.isNotEmpty) {
+      final decoded = jsonDecode(data);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    }
+    throw StateError('Respons server penyimpanan tidak valid.');
+  }
+
   /// Retrieves a temporary signed URL to view a private food inspection image.
   ///
   /// Enforces secure TTL (15-60 min), employs an in-memory cache to prevent
@@ -254,14 +404,35 @@ class SupabaseStorageService {
       return cached.url;
     }
 
-    final sb = client;
+    final sb = await _resolveClient(
+      stage: 'STAGE_8_SIGNED_URL',
+      path: path,
+    );
     if (sb == null) return null;
 
     final stopwatch = Stopwatch()..start();
     try {
-      final signedUrl = await sb.storage
-          .from(_bucket)
-          .createSignedUrl(path, effectiveExpiresIn.inSeconds);
+      final String signedUrl;
+      if (path.contains('/profile/') && canUseAccountEdgeFunction) {
+        final res = await _invokeAccountService(
+          sb,
+          {
+            'action': 'sign-profile-photo',
+            'storagePath': path,
+            'expiresInSeconds': effectiveExpiresIn.inSeconds,
+          },
+          timeout: const Duration(seconds: 8),
+        );
+        final url = res['signedUrl'] as String?;
+        if (url == null || url.isEmpty) {
+          throw StateError('Signed URL kosong dari server.');
+        }
+        signedUrl = url;
+      } else {
+        signedUrl = await sb.storage
+            .from(_bucket)
+            .createSignedUrl(path, effectiveExpiresIn.inSeconds);
+      }
 
       _signedUrlCache[path] = (url: signedUrl, expiresAt: now.add(effectiveExpiresIn));
 
@@ -302,7 +473,10 @@ class SupabaseStorageService {
     if (path.isEmpty || !isSafePath(path)) return;
 
     _signedUrlCache.remove(path);
-    final sb = client;
+    final sb = await _resolveClient(
+      stage: 'STAGE_10_STORAGE_CLEANUP',
+      path: path,
+    );
     if (sb == null) return;
 
     try {
@@ -344,13 +518,34 @@ class SupabaseStorageService {
   /// Recursively cleans up all stored food and profile images for a given user.
   /// Paginates all storage folders (>100 entries) and chunks removal batches.
   /// Used during the cascading Account Deletion workflow.
+  ///
+  /// Throws on failure so the caller never reports a false-positive deletion.
   Future<void> deleteUserFoodImages(String userId) async {
     if (userId.isEmpty || !isSafeIdentifier(userId)) return;
 
-    final sb = client;
-    if (sb == null) return;
+    final sb = await _resolveClient(
+      stage: 'STAGE_10_STORAGE_CLEANUP',
+      uid: userId,
+    );
+    if (sb == null) {
+      if (SupabaseConfig.isConfigured) {
+        throw StateError('Supabase client belum diinisialisasi.');
+      }
+      return;
+    }
 
     try {
+      if (canUseAccountEdgeFunction) {
+        await _invokeAccountService(
+          sb,
+          {'action': 'delete-account-storage'},
+          timeout: const Duration(seconds: 25),
+          forceRefreshToken: true,
+        );
+        _signedUrlCache.removeWhere((path, _) => path.startsWith('$userId/'));
+        return;
+      }
+
       // List all meal & profile directories under user folder with full pagination
       final mealFolders = await _listAllInFolder(sb, userId);
       final List<String> pathsToDelete = [];
@@ -389,7 +584,40 @@ class SupabaseStorageService {
           '[SupabaseStorageService] Failed to purge user folder ${ProfilePhotoLogger.maskUid(userId)}: $e',
         );
       }
+      rethrow;
     }
+  }
+
+  /// Executes trusted backend account deletion via `user-account-service` Edge Function.
+  /// Deletes Firestore user data & subcollections first, then purges Storage objects,
+  /// and optionally deletes the Firebase Auth account if configured on the server.
+  Future<({bool authDeleted, int deletedMeals, int deletedStorageObjects})>
+      deleteAccountBackend(String userId) async {
+    if (userId.isEmpty || !isSafeIdentifier(userId)) {
+      throw ArgumentError('Invalid userId.');
+    }
+    final sb = await _resolveClient(
+      stage: 'STAGE_10_STORAGE_CLEANUP',
+      uid: userId,
+    );
+    if (sb == null) {
+      throw StateError('Supabase client belum diinisialisasi.');
+    }
+
+    final res = await _invokeAccountService(
+      sb,
+      {'action': 'delete-account'},
+      timeout: const Duration(seconds: 30),
+      forceRefreshToken: true,
+    );
+    _signedUrlCache.removeWhere((path, _) => path.startsWith('$userId/'));
+
+    return (
+      authDeleted: res['authDeleted'] == true,
+      deletedMeals: (res['deletedMeals'] as num?)?.toInt() ?? 0,
+      deletedStorageObjects:
+          (res['deletedStorageObjects'] as num?)?.toInt() ?? 0,
+    );
   }
 
   /// Compresses and uploads a user profile photo to Supabase Storage.
@@ -407,14 +635,31 @@ class SupabaseStorageService {
       );
     }
 
-    final sb = client;
+    if (imageBytes.isEmpty) {
+      throw const FormatException('File gambar kosong atau rusak.');
+    }
+
+    if (imageBytes.length > SupabaseConfig.maxUploadSizeBytes) {
+      throw const FormatException('Ukuran foto terlalu besar. Maksimal 5 MB.');
+    }
+
+    if (!isSupportedImageFormat(imageBytes)) {
+      throw const FormatException(
+        'Format gambar tidak didukung. Gunakan file JPG, PNG, atau WebP.',
+      );
+    }
+
+    final sb = await _resolveClient(
+      stage: 'STAGE_6_CLIENT_AUTH',
+      uid: userId,
+    );
     if (sb == null) {
       ProfilePhotoLogger.log(
         stage: 'STAGE_6_CLIENT_AUTH',
         status: 'FAILED',
         uid: userId,
         bucket: _bucket,
-        error: 'Supabase client belum diinisialisasi.',
+        error: 'Supabase client belum diinisialisasi (authMode=${_authMode.name}).',
       );
       throw StateError('Supabase client belum diinisialisasi.');
     }
@@ -424,11 +669,8 @@ class SupabaseStorageService {
       status: 'SUCCESS',
       uid: userId,
       bucket: _bucket,
+      path: 'authMode=${_authMode.name}',
     );
-
-    if (imageBytes.length > SupabaseConfig.maxUploadSizeBytes) {
-      throw const FormatException('Ukuran foto terlalu besar. Maksimal 5 MB.');
-    }
 
     final compStopwatch = Stopwatch()..start();
     final _CompressedResult compressed;
@@ -453,21 +695,50 @@ class SupabaseStorageService {
       rethrow;
     }
 
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final objectPath = '$userId/profile/profile_$timestamp.jpg';
+    if (compressed.bytes.length > SupabaseConfig.maxUploadSizeBytes) {
+      throw const FormatException(
+        'Ukuran foto terkompresi melebihi batas maksimal 5 MB.',
+      );
+    }
 
     final uploadStopwatch = Stopwatch()..start();
+    var objectPath = '$userId/profile/profile_${DateTime.now().millisecondsSinceEpoch}.jpg';
+
     try {
-      await sb.storage
-          .from(_bucket)
-          .uploadBinary(
-            objectPath,
-            compressed.bytes,
-            fileOptions: const FileOptions(
-              contentType: 'image/jpeg',
-              upsert: true,
-            ),
+      if (canUseAccountEdgeFunction) {
+        final res = await _invokeAccountService(
+          sb,
+          {
+            'action': 'upload-profile-photo',
+            'mimeType': 'image/jpeg',
+            'base64Data': base64Encode(compressed.bytes),
+          },
+          timeout: const Duration(seconds: 25),
+        );
+        final serverPath = res['path'] as String?;
+        final serverSignedUrl = res['signedUrl'] as String?;
+        if (serverPath == null || serverPath.isEmpty || !isSafePath(serverPath)) {
+          throw StateError('Path foto profil tidak valid dari server.');
+        }
+        objectPath = serverPath;
+        if (serverSignedUrl != null && serverSignedUrl.isNotEmpty) {
+          _signedUrlCache[objectPath] = (
+            url: serverSignedUrl,
+            expiresAt: DateTime.now().add(const Duration(minutes: 55)),
           );
+        }
+      } else {
+        await sb.storage
+            .from(_bucket)
+            .uploadBinary(
+              objectPath,
+              compressed.bytes,
+              fileOptions: const FileOptions(
+                contentType: 'image/jpeg',
+                upsert: true,
+              ),
+            );
+      }
       ProfilePhotoLogger.log(
         stage: 'STAGE_7_STORAGE_UPLOAD',
         status: 'SUCCESS',
@@ -497,12 +768,26 @@ class SupabaseStorageService {
     if (path.isEmpty || !isSafePath(path)) return;
 
     _signedUrlCache.remove(path);
-    final sb = client;
+    final sb = await _resolveClient(
+      stage: 'STAGE_10_STORAGE_CLEANUP',
+      path: path,
+    );
     if (sb == null) return;
 
     final stopwatch = Stopwatch()..start();
     try {
-      await sb.storage.from(_bucket).remove([path]);
+      if (canUseAccountEdgeFunction) {
+        await _invokeAccountService(
+          sb,
+          {
+            'action': 'delete-profile-photo',
+            'storagePath': path,
+          },
+          timeout: const Duration(seconds: 10),
+        );
+      } else {
+        await sb.storage.from(_bucket).remove([path]);
+      }
       ProfilePhotoLogger.log(
         stage: 'STAGE_10_STORAGE_CLEANUP',
         status: 'SUCCESS',

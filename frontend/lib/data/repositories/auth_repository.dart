@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:oopsieeats/core/error_handler.dart';
@@ -8,11 +12,12 @@ import 'package:oopsieeats/data/api_client.dart';
 import 'package:oopsieeats/data/models/profile.dart';
 import 'package:oopsieeats/data/models/user.dart';
 import 'package:oopsieeats/data/services/supabase_storage_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 
 class AuthRepository {
   final ApiClient _apiClient;
-  final fb.FirebaseAuth _auth;
-  final FirebaseFirestore _firestore;
+  final fb.FirebaseAuth? _customAuth;
+  final FirebaseFirestore? _customFirestore;
   final GoogleSignIn _googleSignIn;
   final SupabaseStorageService? _storageService;
   bool _isGoogleSignInInitialized = false;
@@ -53,10 +58,35 @@ class AuthRepository {
     GoogleSignIn? googleSignIn,
     SupabaseStorageService? storageService,
   ]) : _apiClient = apiClient ?? ApiClient(),
-       _auth = auth ?? fb.FirebaseAuth.instance,
-       _firestore = firestore ?? FirebaseFirestore.instance,
+       _customAuth = auth,
+       _customFirestore = firestore,
        _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
        _storageService = storageService;
+
+  /// Explicit initialization state check for Firebase dependencies.
+  bool get isFirebaseReady =>
+      (_customAuth != null && _customFirestore != null) ||
+      Firebase.apps.isNotEmpty;
+
+  fb.FirebaseAuth get _auth {
+    if (_customAuth != null) return _customAuth;
+    if (Firebase.apps.isNotEmpty) return fb.FirebaseAuth.instance;
+    throw ApiException(
+      statusCode: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Layanan autentikasi belum siap. Silakan mulai ulang aplikasi.',
+    );
+  }
+
+  FirebaseFirestore get _firestore {
+    if (_customFirestore != null) return _customFirestore;
+    if (Firebase.apps.isNotEmpty) return FirebaseFirestore.instance;
+    throw ApiException(
+      statusCode: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Layanan database belum siap. Silakan mulai ulang aplikasi.',
+    );
+  }
 
   ApiClient get apiClient => _apiClient;
   fb.FirebaseAuth get auth => _auth;
@@ -70,33 +100,7 @@ class AuthRepository {
     String? raw, {
     String fallback = 'Terjadi kesalahan pada sistem. Silakan coba lagi.',
   }) {
-    if (raw == null || raw.trim().isEmpty) return fallback;
-    final trimmed = raw.trim();
-
-    // Check for sensitive technical patterns that must never be exposed to users
-    final hasStackTrace = trimmed.contains('#0 ') ||
-        trimmed.contains('package:') ||
-        trimmed.contains('dart:') ||
-        trimmed.contains('Exception: ') ||
-        trimmed.contains('Error: ');
-    final hasDbQuery = RegExp(
-      r'\b(SELECT|INSERT|UPDATE|DELETE|FROM|WHERE|TABLE|COLUMN|POSTGRES|FIRESTORE|SQLITE)\b',
-      caseSensitive: false,
-    ).hasMatch(trimmed);
-    final hasApiKey = RegExp(
-      r'(AIza[0-9A-Za-z-_]{35}|sb_[a-zA-Z0-9_-]{20,}|Bearer\s+[a-zA-Z0-9_\-\.]+)',
-      caseSensitive: false,
-    ).hasMatch(trimmed);
-    final hasUrl = trimmed.contains('http://') || trimmed.contains('https://');
-    final hasRawFirebaseCode = RegExp(
-      r'\[(firebase_auth|cloud_firestore|storage)/[a-zA-Z0-9_\-]+\]',
-    ).hasMatch(trimmed);
-
-    if (hasStackTrace || hasDbQuery || hasApiKey || hasUrl || hasRawFirebaseCode) {
-      return fallback;
-    }
-
-    return trimmed;
+    return ApiException.sanitizeMessage(raw, fallback: fallback);
   }
 
   Future<User> register({
@@ -769,92 +773,173 @@ class AuthRepository {
       }
     }
 
-    // 2. Delete user data in Firestore while session is valid and fresh
-    if (kDebugMode) {
-      debugPrint('[AccountDeletion] Stage 2: Cleaning up Firestore collections.');
-    }
-    try {
-      // 2a. Delete all user meals in paginated batches (max 450 per query & commit)
-      const batchLimit = 450;
-      int totalDeletedMeals = 0;
-      while (true) {
-        final mealsSnapshot = await _firestore
-            .collection('users')
-            .doc(uid)
-            .collection('meals')
-            .limit(batchLimit)
-            .get();
+    var authDeletedByBackend = false;
 
-        if (mealsSnapshot.docs.isEmpty) {
-          break;
-        }
-
-        final batch = _firestore.batch();
-        for (final doc in mealsSnapshot.docs) {
-          batch.delete(doc.reference);
-        }
-        await batch.commit();
-        totalDeletedMeals += mealsSnapshot.docs.length;
-
-        if (mealsSnapshot.docs.length < batchLimit) {
-          break;
-        }
-      }
+    if (_storageService != null && _storageService.canUseAccountEdgeFunction) {
       if (kDebugMode) {
-        debugPrint(
-          '[AccountDeletion] Cleared $totalDeletedMeals meal record(s) for $maskedUid.',
+        debugPrint('[AccountDeletion] Stage 2: Executing backend account deletion for $maskedUid.');
+      }
+      try {
+        final backendResult = await _storageService.deleteAccountBackend(uid);
+        authDeletedByBackend = backendResult.authDeleted;
+        if (kDebugMode) {
+          debugPrint(
+            '[AccountDeletion] Backend cleanup complete: meals=${backendResult.deletedMeals}, storage=${backendResult.deletedStorageObjects}, authDeleted=$authDeletedByBackend',
+          );
+        }
+      } on FunctionException catch (e) {
+        final details = e.details;
+        final serverMsg = details is Map ? details['error']?.toString() : null;
+        if (e.status == 401) {
+          throw ApiException(
+            statusCode: 401,
+            code: 'REQUIRES_RECENT_LOGIN',
+            message: hasGoogleProvider() && !hasPasswordProvider()
+                ? 'Demi keamanan, lakukan verifikasi ulang dengan akun Google Anda.'
+                : 'Demi keamanan, masukkan kata sandi akun Anda untuk konfirmasi penghapusan.',
+          );
+        }
+        if (e.status == 403) {
+          throw ApiException(
+            statusCode: 403,
+            code: 'ACCOUNT_DELETE_FORBIDDEN',
+            message: serverMsg ?? 'Akun Anda tidak memiliki izin penghapusan mandiri.',
+          );
+        }
+        throw ApiException(
+          statusCode: e.status,
+          code: 'ACCOUNT_DELETE_FAILED',
+          message: serverMsg ?? 'Gagal menghapus data akun di server. Silakan coba lagi.',
+        );
+      } on TimeoutException {
+        throw ApiException(
+          statusCode: 503,
+          code: 'NETWORK_ERROR',
+          message: 'Koneksi timeout saat menghapus akun. Periksa internet Anda dan coba lagi.',
+        );
+      } on SocketException {
+        throw ApiException(
+          statusCode: 503,
+          code: 'NETWORK_ERROR',
+          message: 'Tidak ada koneksi internet. Penghapusan akun membutuhkan koneksi aktif.',
+        );
+      } catch (e) {
+        if (e is ApiException) rethrow;
+        throw ApiException(
+          statusCode: 500,
+          code: 'ACCOUNT_DELETE_FAILED',
+          message: 'Gagal menghapus data akun di server. Penghapusan dibatalkan demi keamanan.',
+        );
+      }
+    } else {
+      // Fallback / unit-test path: Delete Firestore FIRST, then Storage, then Auth
+      if (kDebugMode) {
+        debugPrint('[AccountDeletion] Stage 2a: Cleaning up Firestore collections.');
+      }
+      try {
+        const batchLimit = 450;
+        int totalDeletedMeals = 0;
+        while (true) {
+          final mealsSnapshot = await _firestore
+              .collection('users')
+              .doc(uid)
+              .collection('meals')
+              .limit(batchLimit)
+              .get();
+
+          if (mealsSnapshot.docs.isEmpty) {
+            break;
+          }
+
+          final batch = _firestore.batch();
+          for (final doc in mealsSnapshot.docs) {
+            batch.delete(doc.reference);
+          }
+          await batch.commit();
+          totalDeletedMeals += mealsSnapshot.docs.length;
+
+          if (mealsSnapshot.docs.length < batchLimit) {
+            break;
+          }
+        }
+        if (kDebugMode) {
+          debugPrint(
+            '[AccountDeletion] Cleared $totalDeletedMeals meal record(s) for $maskedUid.',
+          );
+        }
+
+        try {
+          await _firestore.collection('users').doc(uid).delete();
+        } on fb.FirebaseException catch (e) {
+          if (e.code != 'not-found') rethrow;
+        }
+
+        try {
+          await _firestore.collection('profiles').doc(uid).delete();
+        } catch (_) {}
+      } on fb.FirebaseException catch (e) {
+        if (kDebugMode) {
+          debugPrint(
+            '[AccountDeletion] Firestore cleanup failed: [${e.plugin}/${e.code}]',
+          );
+        }
+        throw ApiException(
+          statusCode: e.code == 'permission-denied' ? 403 : 500,
+          code: e.code == 'permission-denied'
+              ? 'PERMISSION_DENIED'
+              : 'FIRESTORE_CLEANUP_FAILED',
+          message: e.code == 'permission-denied'
+              ? 'Izin penghapusan data akun ditolak. Hubungi dukungan jika masalah berlanjut.'
+              : 'Gagal membersihkan data akun di server. Penghapusan dibatalkan demi keamanan.',
+        );
+      } catch (e) {
+        if (e is ApiException) rethrow;
+        if (kDebugMode) {
+          debugPrint(
+            '[AccountDeletion] Unexpected error during Firestore cleanup for $maskedUid.',
+          );
+        }
+        throw ApiException(
+          statusCode: 500,
+          code: 'FIRESTORE_CLEANUP_FAILED',
+          message: 'Gagal membersihkan data akun di server. Penghapusan dibatalkan demi keamanan.',
         );
       }
 
-      // 2b. Delete user document
-      await _firestore.collection('users').doc(uid).delete();
-
-      // 2c. Delete legacy profile document if present
-      try {
-        await _firestore.collection('profiles').doc(uid).delete();
-      } catch (_) {
-        // Ignored: profiles collection is legacy/optional
-      }
-
-      // 2d. Delete all food inspection images in Supabase Storage
-      try {
-        await _storageService?.deleteUserFoodImages(uid);
-      } catch (storageErr) {
+      if (_storageService != null) {
         if (kDebugMode) {
-          debugPrint(
-            '[AccountDeletion] Warning: Supabase storage folder purge error for $maskedUid: $storageErr',
+          debugPrint('[AccountDeletion] Stage 2b: Purging Supabase Storage for $maskedUid.');
+        }
+        try {
+          await _storageService.deleteUserFoodImages(uid);
+        } on TimeoutException {
+          throw ApiException(
+            statusCode: 503,
+            code: 'NETWORK_ERROR',
+            message: 'Koneksi timeout saat menghapus media akun. Periksa internet Anda dan coba lagi.',
+          );
+        } on SocketException {
+          throw ApiException(
+            statusCode: 503,
+            code: 'NETWORK_ERROR',
+            message: 'Tidak ada koneksi internet. Penghapusan akun membutuhkan koneksi aktif.',
+          );
+        } catch (e) {
+          if (e is ApiException) rethrow;
+          throw ApiException(
+            statusCode: 500,
+            code: 'STORAGE_CLEANUP_FAILED',
+            message: 'Gagal menghapus file media akun di server. Penghapusan dibatalkan demi keamanan.',
           );
         }
       }
-    } on fb.FirebaseException catch (e) {
-      if (kDebugMode) {
-        debugPrint(
-          '[AccountDeletion] Firestore cleanup failed: [${e.plugin}/${e.code}]',
-        );
-      }
-      throw ApiException(
-        statusCode: 500,
-        code: 'FIRESTORE_CLEANUP_FAILED',
-        message: 'Gagal membersihkan data akun di server. Penghapusan dibatalkan demi keamanan.',
-      );
-    } catch (e) {
-      if (e is ApiException) rethrow;
-      if (kDebugMode) {
-        debugPrint(
-          '[AccountDeletion] Unexpected error during Firestore cleanup for $maskedUid.',
-        );
-      }
-      throw ApiException(
-        statusCode: 500,
-        code: 'FIRESTORE_CLEANUP_FAILED',
-        message: 'Gagal membersihkan data akun di server. Penghapusan dibatalkan demi keamanan.',
-      );
     }
 
-    // 3. Delete Firebase Auth user
-    try {
-      await user.delete();
-    } on fb.FirebaseAuthException catch (e) {
+    // 3. Delete Firebase Auth user (if not already deleted by backend)
+    if (!authDeletedByBackend) {
+      try {
+        await user.delete();
+      } on fb.FirebaseAuthException catch (e) {
       if (kDebugMode) {
         debugPrint(
           '[AccountDeletion] Firebase Auth user.delete failed: [${e.code}]',
@@ -877,6 +962,7 @@ class AuthRepository {
           fallback: 'Gagal menghapus akun autentikasi.',
         ),
       );
+      }
     }
 
     // 4. Session cleanup ONLY upon successful deletion!

@@ -200,7 +200,7 @@ void main() {
     test('fromJson and toJson persist photo_path and photo_url accurately', () {
       final json = {
         'id': 42,
-        'email': 'ahmad@nutriview.id',
+        'email': 'ahmad@example.test',
         'full_name': 'Ahmad Badawi',
         'role': 'user',
         'is_active': true,

@@ -22,7 +22,7 @@ class GameAvatarCharacter {
   });
 }
 
-/// Catalog of authentic, distinct game-style avatars for NutriView users.
+/// Catalog of authentic, distinct game-style avatars for OopsieEats users.
 /// strictly ZERO photo uploads for user avatars; characters have distinct
 /// expressions, headwear, hairstyles, outfits, and silhouettes.
 class AvatarCatalog {

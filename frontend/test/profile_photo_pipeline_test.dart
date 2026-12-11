@@ -112,7 +112,7 @@ void main() {
       final syntheticBytes = Uint8List.fromList([255, 216, 255, 224]);
       final updatedUser = User(
         id: 42,
-        email: 'test@nutriview.com',
+        email: 'test@example.test',
         fullName: 'Dr. Nutri',
         photoUrl: 'https://supabase.co/signed/user42.jpg',
         photoPath: 'user42/profile/profile_12345.jpg',
@@ -160,7 +160,7 @@ void main() {
 
       final initialUser = User(
         id: 42,
-        email: 'test@nutriview.com',
+        email: 'test@example.test',
         fullName: 'Dr. Nutri',
         photoUrl: 'https://supabase.co/signed/user42.jpg',
         photoPath: 'user42/profile/profile_12345.jpg',

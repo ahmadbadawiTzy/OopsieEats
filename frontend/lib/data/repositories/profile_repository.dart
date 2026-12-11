@@ -1,7 +1,10 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
+import 'package:firebase_core/firebase_core.dart';
 import 'package:oopsieeats/core/error_handler.dart';
 import 'package:oopsieeats/core/nutrition_calculator.dart';
 import 'package:oopsieeats/data/api_client.dart';
@@ -9,11 +12,12 @@ import 'package:oopsieeats/core/profile_photo_logger.dart';
 import 'package:oopsieeats/data/models/profile.dart';
 import 'package:oopsieeats/data/models/user.dart';
 import 'package:oopsieeats/data/services/supabase_storage_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException, StorageException;
 
 class ProfileRepository {
   final ApiClient _apiClient;
-  final fb.FirebaseAuth _auth;
-  final FirebaseFirestore _firestore;
+  final fb.FirebaseAuth? _customAuth;
+  final FirebaseFirestore? _customFirestore;
   final SupabaseStorageService _storageService;
 
   ProfileRepository([
@@ -22,11 +26,39 @@ class ProfileRepository {
     FirebaseFirestore? firestore,
     SupabaseStorageService? storageService,
   ]) : _apiClient = apiClient ?? ApiClient(),
-       _auth = auth ?? fb.FirebaseAuth.instance,
-       _firestore = firestore ?? FirebaseFirestore.instance,
+       _customAuth = auth,
+       _customFirestore = firestore,
        _storageService = storageService ?? SupabaseStorageService();
 
-  String? get _currentUid => _auth.currentUser?.uid;
+  bool get isFirebaseReady =>
+      (_customAuth != null && _customFirestore != null) ||
+      Firebase.apps.isNotEmpty;
+
+  fb.FirebaseAuth get _auth {
+    if (_customAuth != null) return _customAuth;
+    if (Firebase.apps.isNotEmpty) return fb.FirebaseAuth.instance;
+    throw ApiException(
+      statusCode: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Layanan autentikasi belum siap. Silakan mulai ulang aplikasi.',
+    );
+  }
+
+  FirebaseFirestore get _firestore {
+    if (_customFirestore != null) return _customFirestore;
+    if (Firebase.apps.isNotEmpty) return FirebaseFirestore.instance;
+    throw ApiException(
+      statusCode: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Layanan database belum siap. Silakan mulai ulang aplikasi.',
+    );
+  }
+
+  String? get _currentUid {
+    if (_customAuth != null) return _customAuth.currentUser?.uid;
+    if (Firebase.apps.isEmpty) return null;
+    return fb.FirebaseAuth.instance.currentUser?.uid;
+  }
 
   Future<User> getUser() async {
     final uid = _currentUid;
@@ -72,7 +104,7 @@ class ProfileRepository {
         try {
           final signed = await _storageService
               .getSignedImageUrl(photoPath)
-              .timeout(const Duration(seconds: 2));
+              .timeout(const Duration(seconds: 6));
           if (signed != null && signed.isNotEmpty) {
             photoUrl = signed;
           }
@@ -302,6 +334,16 @@ class ProfileRepository {
 
       // 3. Generate initial signed URL
       final signedUrl = await _storageService.getSignedImageUrl(newPath);
+      if (signedUrl == null || signedUrl.isEmpty) {
+        try {
+          await _storageService.deleteProfilePhoto(newPath);
+        } catch (_) {}
+        throw ApiException(
+          statusCode: 500,
+          code: 'SIGNED_URL_FAILED',
+          message: 'Foto berhasil diunggah tetapi gagal membuat tautan tampilan.',
+        );
+      }
 
       // 4. Update Firestore user document
       final firestoreStopwatch = Stopwatch()..start();
@@ -336,7 +378,12 @@ class ProfileRepository {
         rethrow;
       }
 
-      // 5. Delete previous storage object if different
+      // 4b. Sync photoURL to Firebase Auth (best-effort)
+      try {
+        await _auth.currentUser?.updatePhotoURL(signedUrl);
+      } catch (_) {}
+
+      // 5. Delete previous storage object ONLY after new upload & Firestore succeeded
       if (oldPath != null && oldPath.isNotEmpty && oldPath != newPath) {
         await _storageService.deleteProfilePhoto(oldPath);
       }
@@ -366,6 +413,83 @@ class ProfileRepository {
       }
     } catch (e) {
       if (e is ApiException) rethrow;
+      if (e is FormatException) {
+        throw ApiException(
+          statusCode: 422,
+          code: 'INVALID_IMAGE',
+          message: e.message,
+        );
+      }
+      if (e is ArgumentError) {
+        throw ApiException(
+          statusCode: 400,
+          code: 'INVALID_ARGUMENT',
+          message: e.message?.toString() ?? 'Data foto tidak valid.',
+        );
+      }
+      if (e is StateError) {
+        final msg = e.message;
+        final isAuthErr = msg.contains('autentikasi') || msg.contains('login');
+        throw ApiException(
+          statusCode: isAuthErr ? 401 : 503,
+          code: isAuthErr ? 'UNAUTHORIZED' : 'STORAGE_UNAVAILABLE',
+          message: msg,
+        );
+      }
+      if (e is TimeoutException || e is SocketException) {
+        throw ApiException(
+          statusCode: 503,
+          code: 'NETWORK_ERROR',
+          message: 'Koneksi internet bermasalah atau timeout. Periksa jaringan Anda dan coba lagi.',
+        );
+      }
+      if (e is FunctionException) {
+        if (e.status == 401 || e.status == 403) {
+          throw ApiException(
+            statusCode: e.status,
+            code: 'UNAUTHORIZED',
+            message: 'Sesi Anda telah berakhir. Silakan login kembali.',
+          );
+        }
+        final details = e.details;
+        final serverMsg = details is Map ? details['error']?.toString() : null;
+        throw ApiException(
+          statusCode: e.status,
+          code: 'PROFILE_PHOTO_UPLOAD_FAILED',
+          message: serverMsg ?? 'Gagal mengunggah foto profil ke server.',
+        );
+      }
+      if (e is StorageException) {
+        final code = e.statusCode;
+        if (code == '401' || code == '403') {
+          throw ApiException(
+            statusCode: 403,
+            code: 'STORAGE_FORBIDDEN',
+            message: 'Akses penyimpanan ditolak. Silakan login ulang dan coba lagi.',
+          );
+        }
+        throw ApiException(
+          statusCode: 500,
+          code: 'PROFILE_PHOTO_UPLOAD_FAILED',
+          message: 'Gagal menyimpan foto profil ke penyimpanan.',
+        );
+      }
+      if (e is fb.FirebaseException) {
+        if (e.code == 'permission-denied') {
+          throw ApiException(
+            statusCode: 403,
+            code: 'PERMISSION_DENIED',
+            message: 'Tidak memiliki izin untuk memperbarui foto profil.',
+          );
+        }
+        if (e.code == 'unavailable') {
+          throw ApiException(
+            statusCode: 503,
+            code: 'NETWORK_ERROR',
+            message: 'Koneksi ke server terganggu. Silakan coba lagi.',
+          );
+        }
+      }
       throw ApiException(
         statusCode: 500,
         code: 'PROFILE_PHOTO_UPLOAD_FAILED',
@@ -395,6 +519,11 @@ class ProfileRepository {
         'avatar_preset': FieldValue.delete(),
         'updated_at': DateTime.now().toIso8601String(),
       }, SetOptions(merge: true));
+
+      // Clear Firebase Auth photoURL as well so Google/previous avatar doesn't reappear
+      try {
+        await _auth.currentUser?.updatePhotoURL(null);
+      } catch (_) {}
 
       if (oldPath != null && oldPath.isNotEmpty) {
         await _storageService.deleteProfilePhoto(oldPath);
