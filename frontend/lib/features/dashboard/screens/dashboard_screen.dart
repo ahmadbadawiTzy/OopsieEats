@@ -24,7 +24,7 @@ import 'package:oopsieeats/shared/neo/neo.dart';
 import 'package:oopsieeats/shared/widgets/error_view.dart';
 import 'package:oopsieeats/shared/widgets/loading_indicator.dart';
 
-/// Main User Shell for NutriView.
+/// Main User Shell for OopsieEats.
 /// Hosts an [IndexedStack] with all 4 user tabs (Beranda, Artikel, Riwayat, Profil),
 /// a persistent tactile [NeoBottomNav], and back-button safety ensuring the user
 /// never accidentally logs out or exits unexpectedly.
@@ -353,13 +353,45 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
                         Expanded(
                           child: InkWell(
                             onTap: () async {
-                              final picked = await showDatePicker(
-                                context: context,
-                                initialDate: dash.selectedDate,
+                              final activitiesByDate =
+                                  <DateTime, List<NeoCalendarActivityItem>>{};
+                              final selectedNorm =
+                                  normalizeLocalDate(dash.selectedDate);
+                              final todayItems = _todayMeals
+                                  .map(NeoCalendarActivityItem.fromMealRecord)
+                                  .toList()
+                                ..sort((a, b) => a.sortKey.compareTo(b.sortKey));
+                              activitiesByDate[selectedNorm] = todayItems;
+
+                              MealRepository? mealRepo;
+                              try {
+                                mealRepo = context.read<MealRepository>();
+                              } catch (_) {}
+
+                              final picked = await NeoCalendarModal.show(
+                                context,
+                                title: 'Pilih Tanggal Nutrisi',
+                                mode: NeoCalendarMode.activity,
+                                initialSelectedDate: dash.selectedDate,
                                 firstDate: DateTime(2020),
                                 lastDate: DateTime.now().add(
                                   const Duration(days: 365),
                                 ),
+                                activitiesByDate: activitiesByDate,
+                                onLoadActivitiesForDate: mealRepo == null
+                                    ? null
+                                    : (date) async {
+                                        final meals = await mealRepo!.getMeals(
+                                          dateFrom: date,
+                                          dateTo: date,
+                                        );
+                                        return meals
+                                            .map(
+                                              NeoCalendarActivityItem
+                                                  .fromMealRecord,
+                                            )
+                                            .toList();
+                                      },
                               );
                               if (picked != null) {
                                 dash.changeDate(picked);

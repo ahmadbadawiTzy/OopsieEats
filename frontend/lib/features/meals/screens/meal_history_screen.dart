@@ -51,14 +51,24 @@ class _MealHistoryScreenState extends State<MealHistoryScreen> {
 
   Future<void> _pickFilterDate() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: context.read<MealHistoryProvider>().filterDate ?? now,
+    final history = context.read<MealHistoryProvider>();
+    final activitiesByDate = mapMealsToCalendarActivities(history.mealsByDate);
+
+    final picked = await NeoCalendarModal.show(
+      context,
+      title: 'Filter Riwayat Makan',
+      mode: NeoCalendarMode.activity,
+      initialSelectedDate: history.filterDate ?? now,
       firstDate: DateTime(2020),
       lastDate: now,
+      activitiesByDate: activitiesByDate,
+      onLoadActivitiesForDate: (date) async {
+        final meals = await history.fetchMealsForDate(date);
+        return meals.map(NeoCalendarActivityItem.fromMealRecord).toList();
+      },
     );
     if (picked != null && mounted) {
-      context.read<MealHistoryProvider>().loadMeals(date: picked);
+      history.loadMeals(date: picked);
     }
   }
 

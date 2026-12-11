@@ -20,7 +20,7 @@ enum BiodataFormMode {
   edit,
 }
 
-/// A unified, single source of truth biodata form component for NutriView.
+/// A unified, single source of truth biodata form component for OopsieEats.
 ///
 /// Ensures 100% visual, layout, spacing, typography, and validation parity between:
 /// 1. First-time Onboarding (`CompleteProfileScreen`)
@@ -190,33 +190,23 @@ class _UnifiedBiodataFormState extends State<UnifiedBiodataForm> {
   }
 
   Future<void> _pickBirthDate() async {
-    final now = DateTime.now();
-    final initialDate =
-        _selectedBirthDate ?? DateTime(now.year - 25, now.month, now.day);
+    final now = normalizeLocalDate(DateTime.now());
     final firstDate = DateTime(now.year - AgeCalculator.maxAge, 1, 1);
     final lastDate = now;
+    final defaultDisplay =
+        _selectedBirthDate ?? DateTime(now.year - 25, now.month, 1);
 
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate.isAfter(lastDate) ? lastDate : initialDate,
+    final picked = await NeoCalendarModal.show(
+      context,
+      title: 'Pilih Tanggal Lahir',
+      mode: NeoCalendarMode.birthDate,
+      initialSelectedDate: _selectedBirthDate,
+      initialDisplayDate:
+          defaultDisplay.isAfter(lastDate) ? lastDate : defaultDisplay,
       firstDate: firstDate,
       lastDate: lastDate,
-      helpText: 'PILIH TANGGAL LAHIR',
       confirmText: 'PILIH',
       cancelText: 'BATAL',
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: NeoTokens.black,
-              onPrimary: NeoTokens.vividYellow,
-              surface: NeoTokens.warmBackground,
-              onSurface: NeoTokens.black,
-            ),
-          ),
-          child: child ?? const SizedBox.shrink(),
-        );
-      },
     );
 
     if (picked != null) {

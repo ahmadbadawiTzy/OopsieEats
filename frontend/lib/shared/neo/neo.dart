@@ -11,5 +11,6 @@ export 'neo_dialog.dart';
 export 'neo_snackbar.dart';
 export 'neo_bottom_nav.dart';
 export 'neo_avatar.dart';
+export 'neo_calendar.dart';
 export 'avatar_catalog.dart';
 export 'avatar_selection_modal.dart';

@@ -44,7 +44,7 @@ void main() {
 
       when(() => mockAuth.currentUser).thenReturn(User(
         id: 1,
-        email: 'user@nutriview.id',
+        email: 'user@example.test',
         fullName: 'Budi Santoso',
       ));
       when(() => mockAuth.isProfileComplete).thenReturn(false);
@@ -110,7 +110,7 @@ void main() {
 
       final existingUser = User(
         id: 1,
-        email: 'ahmad@nutriview.id',
+        email: 'ahmad@example.test',
         fullName: 'Ahmad Badawi',
         profile: UserProfile(
           age: 26,

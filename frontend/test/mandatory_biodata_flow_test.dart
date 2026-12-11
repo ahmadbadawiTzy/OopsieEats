@@ -41,7 +41,7 @@ void main() {
     test('User defaults isProfileComplete to false when not provided', () {
       final user = User(
         id: 1,
-        email: 'test@nutriview.id',
+        email: 'test@example.test',
         fullName: 'Test User',
       );
       expect(user.isProfileComplete, isFalse);
@@ -51,7 +51,7 @@ void main() {
     test('User.fromJson deserializes is_profile_complete boolean correctly', () {
       final jsonComplete = {
         'id': 1,
-        'email': 'user@nutriview.id',
+        'email': 'user@example.test',
         'full_name': 'Complete User',
         'is_profile_complete': true,
       };
@@ -60,7 +60,7 @@ void main() {
 
       final jsonIncomplete = {
         'id': 2,
-        'email': 'new@nutriview.id',
+        'email': 'new@example.test',
         'full_name': 'Incomplete User',
         'is_profile_complete': false,
       };
@@ -72,7 +72,7 @@ void main() {
       // Legacy document without is_profile_complete flag, but with complete profile
       final jsonLegacyComplete = {
         'id': 3,
-        'email': 'legacy@nutriview.id',
+        'email': 'legacy@example.test',
         'full_name': 'Legacy User',
         'profile': {
           'age': 28,
@@ -89,7 +89,7 @@ void main() {
       // Legacy document with empty profile metrics
       final jsonLegacyIncomplete = {
         'id': 4,
-        'email': 'legacy_incomplete@nutriview.id',
+        'email': 'legacy_incomplete@example.test',
         'full_name': 'Incomplete Legacy',
         'profile': {
           'age': 0,
@@ -107,7 +107,7 @@ void main() {
     test('User.copyWith properly updates isProfileComplete', () {
       final user = User(
         id: 1,
-        email: 'user@nutriview.id',
+        email: 'user@example.test',
         fullName: 'Original User',
         isProfileComplete: false,
       );
@@ -135,7 +135,7 @@ void main() {
       // When profile has partial/invalid measurements
       when(() => mockProfileRepo.getUser()).thenAnswer((_) async => User(
         id: 1,
-        email: 'test@nutriview.id',
+        email: 'test@example.test',
         fullName: 'Partial User',
         profile: UserProfile(
           age: 0,
@@ -161,7 +161,7 @@ void main() {
       // When profile meets all physical thresholds
       when(() => mockProfileRepo.getUser()).thenAnswer((_) async => User(
         id: 1,
-        email: 'test@nutriview.id',
+        email: 'test@example.test',
         fullName: 'Valid User',
         profile: UserProfile(
           age: 26,
@@ -236,7 +236,7 @@ void main() {
     testWidgets('intercepts access to Dashboard when authenticated user profile is incomplete', (tester) async {
       authProvider.setCurrentUser(User(
         id: 10,
-        email: 'incomplete@nutriview.id',
+        email: 'incomplete@example.test',
         fullName: 'Incomplete User',
         role: 'user',
         isProfileComplete: false,
@@ -252,7 +252,7 @@ void main() {
     testWidgets('intercepts access to Scanner when user profile is incomplete', (tester) async {
       authProvider.setCurrentUser(User(
         id: 11,
-        email: 'scanner_user@nutriview.id',
+        email: 'scanner_user@example.test',
         fullName: 'Scanner Test User',
         role: 'user',
         isProfileComplete: false,
@@ -268,7 +268,7 @@ void main() {
     testWidgets('allows access to Dashboard when user profile is complete', (tester) async {
       authProvider.setCurrentUser(User(
         id: 12,
-        email: 'complete@nutriview.id',
+        email: 'complete@example.test',
         fullName: 'Complete Test User',
         role: 'user',
         isProfileComplete: true,
@@ -284,7 +284,7 @@ void main() {
     testWidgets('enforces biodata guard equally on staff-role accounts in consumer mobile app', (tester) async {
       authProvider.setCurrentUser(User(
         id: 1,
-        email: 'admin@nutriview.id',
+        email: 'admin@example.test',
         fullName: 'Admin User',
         role: 'admin',
         isProfileComplete: false,
@@ -316,7 +316,7 @@ void main() {
 
       authProvider.setCurrentUser(User(
         id: 99,
-        email: 'newuser@nutriview.id',
+        email: 'newuser@example.test',
         fullName: 'Budi Santoso',
         role: 'user',
         isProfileComplete: false,
@@ -361,7 +361,7 @@ void main() {
 
       // Pre-filled name and email display
       expect(find.text('Budi Santoso'), findsOneWidget);
-      expect(find.text('Akun: newuser@nutriview.id'), findsOneWidget);
+      expect(find.text('Akun: newuser@example.test'), findsOneWidget);
 
       // Section labels
       expect(find.text('Jenis Kelamin'), findsOneWidget);
@@ -434,7 +434,7 @@ void main() {
 
       when(() => mockProfileRepo.getUser()).thenAnswer((_) async => User(
         id: 99,
-        email: 'newuser@nutriview.id',
+        email: 'newuser@example.test',
         fullName: 'Budi Santoso',
         role: 'user',
         isProfileComplete: true,
@@ -473,7 +473,11 @@ void main() {
       await tester.tap(datePickerCard);
       await tester.pumpAndSettle();
 
-      // Tap 'PILIH' on DatePicker dialog
+      // Pick a day in NeoCalendarModal (birthDate mode starts unselected when empty)
+      await tester.tap(find.text('15').first);
+      await tester.pumpAndSettle();
+
+      // Tap 'PILIH' on NeoCalendarModal
       final pilihBtn = find.text('PILIH');
       expect(pilihBtn, findsOneWidget);
       await tester.tap(pilihBtn);

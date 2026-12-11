@@ -6,12 +6,14 @@ import 'package:oopsieeats/data/models/dashboard.dart';
 import 'package:oopsieeats/data/models/meal.dart';
 import 'package:oopsieeats/data/repositories/dashboard_repository.dart';
 
+import 'package:oopsieeats/shared/neo/neo_calendar.dart';
+
 class DashboardProvider extends ChangeNotifier {
   final DashboardRepository _repository;
 
   DailyDashboard? _dashboard;
   DailyTarget? _activeTargetOverride;
-  DateTime _selectedDate = DateTime.now();
+  DateTime _selectedDate = normalizeLocalDate(DateTime.now());
   bool _isLoading = false;
   String? _errorMessage;
   bool _isProfileIncomplete = false;
