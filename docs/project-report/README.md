@@ -1,6 +1,6 @@
-# NutriView — Academic Project Implementation Report
+# OopsieEats — Academic Project Implementation Report
 
-Direktori ini berisi seluruh artefak dokumen laporan akademik implementasi proyek **NutriView: Food Nutrition Recognition & Daily Tracking App**.
+Direktori ini berisi seluruh artefak dokumen laporan akademik implementasi proyek **OopsieEats: Food Nutrition Recognition & Daily Tracking App**.
 
 ---
 

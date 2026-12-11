@@ -1,6 +1,6 @@
-# OopsieEats (NutriView) — Strategi Pengujian Kualitas & Hasil Verifikasi QA
+# OopsieEats — Strategi Pengujian Kualitas & Hasil Verifikasi QA
 
-Dokumen ini mendokumentasikan strategi pengujian perangkat lunak, arsitektur *test suite*, inventaris lengkap 42 berkas pengujian, serta hasil verifikasi faktual pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *NutriView*).
+Dokumen ini mendokumentasikan strategi pengujian perangkat lunak, arsitektur *test suite*, inventaris lengkap 42 berkas pengujian, serta hasil verifikasi faktual pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *OopsieEats*).
 
 ---
 

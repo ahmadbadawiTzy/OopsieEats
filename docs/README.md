@@ -1,6 +1,6 @@
-# Dokumentasi Resmi Proyek OopsieEats (NutriView)
+# Dokumentasi Resmi Proyek OopsieEats
 
-Selamat datang di portal dokumentasi teknis resmi **OopsieEats** (sebelumnya dikenal sebagai *NutriView*).
+Selamat datang di portal dokumentasi teknis resmi **OopsieEats**.
 
 Dokumentasi ini disusun secara profesional berdasarkan implementasi kode aktual (*single source of truth*) pada repositori, mencakup arsitektur perangkat lunak, basis data, pipeline kecerdasan buatan (*Computer Vision*), sistem desain antarmuka, strategi pengujian, hingga panduan rilis produksi Google Play Store.
 
@@ -54,7 +54,6 @@ Berikut adalah direktori dan dokumen teknis yang aktif dan diverifikasi terhadap
 ## 2. Identitas & Informasi Aplikasi Aktual
 
 - **Nama Aplikasi**: OopsieEats
-- **Branding Historis**: NutriView
 - **Application ID / Package Name**: `com.oopsieeats.app`
 - **Versi Rilis**: `1.0.0+2002`
 - **Target Platform**: Android (Minimum SDK 23, Target SDK 36, Compile SDK 36)
@@ -72,4 +71,3 @@ Beberapa dokumen dipertahankan sebagai arsip sejarah evolusi arsitektur dan dita
 - [`docs/prd.md`](prd.md) — Product Requirements Document prototipe awal (29 September 2026).
 - [`docs/ai.md`](ai.md) — Spesifikasi rekayasa backend awal berbasis FastAPI, SQLAlchemy, dan MySQL.
 - [`docs/CMS_IMPLEMENTATION_SPEC.md`](CMS_IMPLEMENTATION_SPEC.md) — Dokumen RFC perbandingan awal modul CMS.
-- [`docs/reports/legacy_nutriview/`](reports/legacy_nutriview/) — Laporan audit fase transisi NutriView.

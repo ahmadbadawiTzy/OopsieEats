@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate publication-quality SVG diagrams and high-resolution PNGs
-for NutriView Business Requirements Document (BRD) & Project Report.
+for OopsieEats Business Requirements Document (BRD) & Project Report.
 Standards: Strict UML notation, clean academic palette, zero overlaps.
 """
 
@@ -67,7 +67,7 @@ def generate_system_architecture():
   <!-- Diagram Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — High-Level System Architecture</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — High-Level System Architecture</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">Edge-AI On-Device &amp; Serverless Cloud</text>
 
   <!-- Left: Client Device Boundary (Flutter App) -->
@@ -239,7 +239,7 @@ def generate_deployment_architecture():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — UML Deployment Architecture Diagram</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — UML Deployment Architecture Diagram</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">Production Target Environment</text>
 
   <!-- Node 1: Android Physical Mobile Device -->
@@ -379,7 +379,7 @@ def generate_use_case_diagram():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — UML Standard Use Case Diagram</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — UML Standard Use Case Diagram</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">Actors: Regular User &amp; Administrator</text>
 
   <!-- Standard UML Stick Figure: Regular User (Left) -->
@@ -417,7 +417,7 @@ def generate_use_case_diagram():
   <!-- System Boundary Box -->
   <rect x="200" y="85" width="740" height="605" rx="10" fill="#F8FAFC" stroke="#334155" stroke-width="2" stroke-dasharray="8 5"/>
   <rect x="200" y="85" width="310" height="28" rx="6" fill="#334155"/>
-  <text x="215" y="104" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">NutriView Application System Boundary</text>
+  <text x="215" y="104" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">OopsieEats Application System Boundary</text>
 
   <!-- Use Cases: Regular User Domain -->
   <!-- UC-01: Auth & Login -->
@@ -589,7 +589,7 @@ def generate_navigation_flow():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — Application Screen Navigation &amp; Routing Flowchart</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — Application Screen Navigation &amp; Routing Flowchart</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">NeoBottomNav Shell &amp; Auth Gates</text>
 
   <!-- Left: Entry & Auth Gate -->
@@ -796,7 +796,7 @@ def generate_activity_diagram():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — UML Activity Diagram with Swimlanes</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — UML Activity Diagram with Swimlanes</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">On-Device AI Detection &amp; Meal Logging Flow</text>
 
   <!-- 4 Swimlanes -->
@@ -969,7 +969,7 @@ def generate_database_erd():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — Cloud Firestore Document Schema Model (ERD)</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — Cloud Firestore Document Schema Model (ERD)</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">NoSQL Collections, Subcollections &amp; Embedded Maps</text>
 
   <!-- Collection 1: users/{{userId}} -->
@@ -1185,7 +1185,7 @@ def generate_token_flow():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — Authentication Token &amp; Secure Session Flow</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — Authentication Token &amp; Secure Session Flow</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">Hardware KeyStore, Biometrics &amp; RBAC Verification</text>
 
   <!-- Step 1: User Sign In -->
@@ -1323,7 +1323,7 @@ def generate_database_schema_tree():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — Cloud Firestore Hierarchical Document Tree</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — Cloud Firestore Hierarchical Document Tree</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">Database Path &amp; Collection Structure</text>
 
   <!-- Root Firestore Node -->
@@ -1440,7 +1440,7 @@ def generate_security_rules_flow():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — Declarative Security Rules Evaluation Matrix</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — Declarative Security Rules Evaluation Matrix</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">Strict 2-Role RBAC &amp; Anti-Privilege Escalation</text>
 
   <!-- Incoming Firestore Request -->
@@ -1553,7 +1553,7 @@ def generate_offline_storage_flow():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — Offline-First Persistence &amp; Fallback Architecture</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — Offline-First Persistence &amp; Fallback Architecture</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">100 MB Bounded Cache &amp; Seed Food Fallback</text>
 
   <!-- 3 Architectural Pillars -->
@@ -1684,7 +1684,7 @@ def generate_scan_sequence():
   <!-- Title Header -->
   <rect x="15" y="15" width="{w-30}" height="55" rx="10" fill="#0F172A"/>
   <rect x="15" y="55" width="{w-30}" height="15" fill="#0F172A"/>
-  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">NutriView — UML Sequence Diagram: Computer Vision &amp; Meal Logging</text>
+  <text x="35" y="48" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#FFFFFF">OopsieEats — UML Sequence Diagram: Computer Vision &amp; Meal Logging</text>
   <text x="{w-35}" y="48" font-family="system-ui, sans-serif" font-size="13" font-weight="500" fill="#94A3B8" text-anchor="end">Asynchronous Isolate Offloading &amp; Multi-Tenant Write</text>
 
   <!-- Participants Definition (X positions) -->
@@ -1851,7 +1851,7 @@ def generate_scan_sequence():
 
 
 if __name__ == "__main__":
-    print("Generating all redesigned NutriView BRD diagrams...")
+    print("Generating all redesigned OopsieEats BRD diagrams...")
     generate_system_architecture()
     generate_deployment_architecture()
     generate_use_case_diagram()

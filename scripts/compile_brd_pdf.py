@@ -19,7 +19,7 @@ def markdown_to_html():
       <div class="cover-content">
         <div class="cover-badge">BUSINESS REQUIREMENTS DOCUMENT &amp; TECHNICAL REPORT</div>
         <h1 class="cover-title">OOPSIEEATS</h1>
-        <div class="cover-subtitle">Food Nutrition Recognition &amp; Daily Tracking App (Historically NutriView)</div>
+        <div class="cover-subtitle">Food Nutrition Recognition &amp; Daily Tracking App (Historically OopsieEats)</div>
         
         <div class="cover-divider"></div>
         
@@ -72,7 +72,7 @@ def markdown_to_html():
         <tbody>
           <tr>
             <th style="width: 28%;">Nama Dokumen</th>
-            <td>Business Requirements Document (BRD) &amp; Project Report — OopsieEats (NutriView)</td>
+            <td>Business Requirements Document (BRD) &amp; Project Report — OopsieEats (OopsieEats)</td>
           </tr>
           <tr>
             <th>Klasifikasi Dokumen</th>
@@ -145,7 +145,7 @@ def markdown_to_html():
       <h2 class="chapter-title" style="page-break-before: avoid; margin-top: 0;">Daftar Isi</h2>
       <div class="toc-block">
         <div class="toc-item toc-chap"><strong>1 Project Planning and System Design</strong></div>
-        <div class="toc-item toc-sub">1.1 Introduction to NutriView &bull; 1.2 Project Background and Objectives &bull; 1.3 Functional Requirements &bull; 1.4 Non-Functional Requirements &bull; 1.5 Application Features and User Roles &bull; 1.6 Technology Stack Overview &bull; 1.7 High-Level System Architecture &bull; 1.8 Application Use Case Diagram &bull; 1.9 Application Navigation Flow &bull; 1.10 UI/UX Wireframe Design &bull; 1.11 Database ERD &bull; 1.12 Database / Repository Service Specification</div>
+        <div class="toc-item toc-sub">1.1 Introduction to OopsieEats &bull; 1.2 Project Background and Objectives &bull; 1.3 Functional Requirements &bull; 1.4 Non-Functional Requirements &bull; 1.5 Application Features and User Roles &bull; 1.6 Technology Stack Overview &bull; 1.7 High-Level System Architecture &bull; 1.8 Application Use Case Diagram &bull; 1.9 Application Navigation Flow &bull; 1.10 UI/UX Wireframe Design &bull; 1.11 Database ERD &bull; 1.12 Database / Repository Service Specification</div>
 
         <div class="toc-item toc-chap"><strong>2 Development Environment Setup</strong></div>
         <div class="toc-item toc-sub">2.1 Flutter Project &bull; 2.2 Flutter Packages &bull; 2.3 Project Structure &bull; 2.4 Assets Configuration &bull; 2.5 Firebase Project &bull; 2.6 Email/Password Auth &bull; 2.7 Firestore DB &bull; 2.8 Direct SDK &bull; 2.9 App Constants &bull; 2.10 Testing Environment</div>
@@ -159,7 +159,7 @@ def markdown_to_html():
         <div class="toc-item toc-chap"><strong>5 Data Repository &amp; Service Integration</strong></div>
         <div class="toc-item toc-sub">5.1 Repository Architecture &bull; 5.2 Firestore &amp; Cache &bull; 5.3 Local Credentials &bull; 5.4 Models DTO &bull; 5.5 Atwater Serialization &bull; 5.6 Food Search &bull; 5.7 Meal Logging &bull; 5.8 Portion Calculation &bull; 5.9 Profile Updates &bull; 5.10 Account Deletion &bull; 5.11 Date Filtering &bull; 5.12 Error Handling &bull; 5.13 Mocktail Testing</div>
 
-        <div class="toc-item toc-chap"><strong>6 NutriView Mobile UI Development</strong></div>
+        <div class="toc-item toc-chap"><strong>6 OopsieEats Mobile UI Development</strong></div>
         <div class="toc-item toc-sub">6.1 Overkill Neo-Brutalism &bull; 6.2 NeoBottomNav &bull; 6.3 Dashboard Screen &bull; 6.4 Calorie Dial &bull; 6.5 Macronutrient Bento Grid &bull; 6.6 Meal History &bull; 6.7 Confirmation Screen &bull; 6.8 Search Modal &bull; 6.9 Portion Input &bull; 6.10 Meal Detail &bull; 6.11 Delete Dialog &bull; 6.12 Profile &amp; Biodata &bull; 6.13 Responsive States &bull; 6.14 Provider State</div>
 
         <div class="toc-item toc-chap"><strong>7 Specialized Feature: Computer Vision &amp; Food Detection Pipeline</strong></div>
@@ -185,11 +185,11 @@ def markdown_to_html():
         <tbody>
           <tr><td>Figure 1</td><td>High-Level System Architecture — Edge AI On-Device &amp; Serverless Cloud Topology</td></tr>
           <tr><td>Figure 1b</td><td>UML Deployment Architecture — Client Node, Cloud Node, and Play Store Distribution</td></tr>
-          <tr><td>Figure 2</td><td>NutriView UML Standard Use Case Diagram — Actors: Regular User &amp; Administrator</td></tr>
+          <tr><td>Figure 2</td><td>OopsieEats UML Standard Use Case Diagram — Actors: Regular User &amp; Administrator</td></tr>
           <tr><td>Figure 3</td><td>Application Navigation Flowchart — NeoBottomNav Shell &amp; Auth Gates</td></tr>
           <tr><td>Figure 3b</td><td>UML Activity Diagram with Swimlanes — On-Device AI Detection &amp; Meal Logging Flow</td></tr>
           <tr><td>Figure 4</td><td>UI/UX Wireframes: Login, Dashboard, Scanner, History</td></tr>
-          <tr><td>Figure 5</td><td>NutriView Cloud Firestore Document Schema Model (ERD)</td></tr>
+          <tr><td>Figure 5</td><td>OopsieEats Cloud Firestore Document Schema Model (ERD)</td></tr>
           <tr><td>Figure 6</td><td>Firebase Console Project Setup UI Mockup / Configuration Illustration</td></tr>
           <tr><td>Figure 7</td><td>Cloud Firestore Database Configuration UI Mockup</td></tr>
           <tr><td>Figure 8</td><td>Firebase Token and Secure Session Flow Topology</td></tr>
@@ -408,7 +408,7 @@ def markdown_to_html():
 <html lang="id">
 <head>
   <meta charset="utf-8">
-  <title>NutriView — Business Requirements Document &amp; Project Report</title>
+  <title>OopsieEats — Business Requirements Document &amp; Project Report</title>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
 
@@ -416,7 +416,7 @@ def markdown_to_html():
       size: A4 portrait;
       margin: 25mm 20mm 25mm 20mm;
       @top-right {{
-        content: "NutriView — Business Requirements Document & Project Report";
+        content: "OopsieEats — Business Requirements Document & Project Report";
         font-family: 'Inter', system-ui, sans-serif;
         font-size: 8pt;
         color: #94a3b8;

@@ -8,7 +8,7 @@
 [![Tests Passing](https://img.shields.io/badge/Flutter%20Tests-318%20Passed-brightgreen?logo=checkmarx)](docs/TESTING_AND_QA.md)
 [![Web CMS Tests](https://img.shields.io/badge/Web%20CMS%20Tests-13%20Passed-brightgreen?logo=vitest)](web-cms/README.md)
 
-**OopsieEats** (`com.oopsieeats.app`, nama historis repositori: *NutriView*) terdiri dari dua produk terpisah dengan satu backend bersama (**Firebase Serverless + Supabase Storage**):
+**OopsieEats** (`com.oopsieeats.app`) terdiri dari dua produk terpisah dengan satu backend bersama (**Firebase Serverless + Supabase Storage**):
 1. **OopsieEats Mobile (`frontend/`)**: Aplikasi Flutter *consumer-only* untuk pelacakan nutrisi dengan **Computer Vision On-Device (YOLO26n TFLite)**, kalkulasi target harian Mifflin-St Jeor, dan validasi Atwater. Tidak memuat fitur Admin/CMS.
 2. **OopsieEats Web CMS (`web-cms/`)**: Aplikasi web React + TypeScript (Vite) khusus staf (`super_admin`, `admin`, `content_editor`) untuk manajemen pengguna, katalog pangan, artikel edukasi, media, dan audit log berbasis RBAC.
 

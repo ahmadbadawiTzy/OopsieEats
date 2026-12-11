@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# NutriView (OopsieEats) — Automated Google Play Release Validation Suite
+# OopsieEats — Automated Google Play Release Validation Suite
 # ==============================================================================
 # Usage:
 #   ./scripts/validate_release.sh [--skip-build] [--skip-tests]

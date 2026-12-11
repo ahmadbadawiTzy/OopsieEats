@@ -1,4 +1,4 @@
-# Laporan Akhir Audit Kesiapan Rilis & Kepatuhan Google Play — OopsieEats (NutriView)
+# Laporan Akhir Audit Kesiapan Rilis & Kepatuhan Google Play — OopsieEats (OopsieEats)
 
 **Tanggal Audit:** 13 November 2026  
 **Status Evaluasi:** **READY FOR INTERNAL TESTING / READY FOR CLOSED TESTING (TEKNIS: PASS)**  

@@ -1,4 +1,4 @@
-# NutriView — Spesifikasi Teknis Implementasi Content Management System (CMS)
+# OopsieEats — Spesifikasi Teknis Implementasi Content Management System (CMS)
 
 > [!NOTE] **DOKUMEN HISTORIS (HISTORICAL DOCUMENTATION)**  
 > Dokumen ini merupakan spesifikasi perancangan awal CMS (23 Oktober 2026) yang membandingkan arsitektur REST FastAPI/Alembic/Docker dengan modul terintegrasi.  
@@ -9,7 +9,7 @@
 
 **Dokumen**: Technical Architecture & Implementation Specification (Historical)  
 **Target File**: `docs/CMS_IMPLEMENTATION_SPEC.md`  
-**Proyek**: NutriView — Food Nutrition Recognition & Daily Tracking  
+**Proyek**: OopsieEats — Food Nutrition Recognition & Daily Tracking  
 **Status**: HISTORICAL REFERENCE (Implemented via Flutter + Firestore)  
 **Versi Dokumen**: 2.0.0 (Historical RFC)  
 **Tanggal Audit Terakhir**: 23 Oktober 2026  
@@ -72,14 +72,14 @@ Dokumen ini merupakan hasil revisi menyeluruh dan finalisasi mendalam dari versi
 ## 2. EXECUTIVE SUMMARY
 
 ### 2.1 Konteks Proyek
-NutriView adalah platform pelacak gizi harian berbasis kecerdasan buatan (*Computer Vision*) yang menggabungkan deteksi makanan otomatis menggunakan model Ultralytics YOLO26n dengan kalkulasi gizi deterministik berdasarkan Tabel Komposisi Pangan Indonesia (TKPI Kemenkes). Berdasarkan audit repositori langsung, sistem saat ini beroperasi dengan arsitektur **Modular Monolith** yang terdiri atas:
+OopsieEats adalah platform pelacak gizi harian berbasis kecerdasan buatan (*Computer Vision*) yang menggabungkan deteksi makanan otomatis menggunakan model Ultralytics YOLO26n dengan kalkulasi gizi deterministik berdasarkan Tabel Komposisi Pangan Indonesia (TKPI Kemenkes). Berdasarkan audit repositori langsung, sistem saat ini beroperasi dengan arsitektur **Modular Monolith** yang terdiri atas:
 - **Backend API**: FastAPI (Python 3.12), SQLAlchemy 2.0 ORM, Alembic migrations, PyMySQL (Docker) / SQLite (lokal dev).
 - **Inference Engine**: YOLO26n PyTorch CPU inference yang berjalan *in-process* di dalam container backend FastAPI.
 - **Frontend Klien**: Flutter (Dart 3.x), Material 3 dengan tema khusus *Extreme Neo-Brutalism* (*Brutal Food Lab*), Provider state management.
 - **Infrastruktur Produksi**: Docker Compose multi-container (MySQL 8.0, FastAPI Backend, Caddy 2.8 Reverse Proxy dengan auto-HTTPS Let's Encrypt).
 
 ### 2.2 Identifikasi Masalah Utama (Problem Statement)
-Katalog pangan referensi NutriView (29 kelas makanan) beserta nilai gizi per 100 gram saat ini diinisialisasi secara statis melalui file CSV lokal (`backend/app/db/seed/foods.csv`) saat server pertama kali menyala. Hasil audit menemukan bahwa beberapa data awal masih bertanda `DATA_BELUM_TERSEDIA` (misalnya Burger, Capcay, Cookie, Donat, Kentang Goreng, Kiwi).
+Katalog pangan referensi OopsieEats (29 kelas makanan) beserta nilai gizi per 100 gram saat ini diinisialisasi secara statis melalui file CSV lokal (`backend/app/db/seed/foods.csv`) saat server pertama kali menyala. Hasil audit menemukan bahwa beberapa data awal masih bertanda `DATA_BELUM_TERSEDIA` (misalnya Burger, Capcay, Cookie, Donat, Kentang Goreng, Kiwi).
 
 Ketiadaan modul Content Management System (CMS) menimbulkan kendala kritis:
 1. **Ketiadaan Kurasi Gizi Mandiri**: Ahli gizi (*dietitian*) tidak dapat mengoreksi data atau melengkapi nilai gizi yang belum tersedia tanpa meminta perubahan langsung pada file CSV repositori dan melakukan deployment ulang.
@@ -88,7 +88,7 @@ Ketiadaan modul Content Management System (CMS) menimbulkan kendala kritis:
 4. **Ketiadaan Jejak Audit Medis**: Modifikasi manual pada database berisiko merusak akurasi kalkulasi gizi tanpa riwayat siapa yang mengubah, kapan diubah, dan apa alasan klinis perubahannya.
 
 ### 2.3 Solusi Arsitektur CMS yang Direkomendasikan
-Solusi arsitektur yang ditetapkan adalah **NutriView Integrated Headless CMS & Admin Portal (Hybrid Monolith Expansion)**:
+Solusi arsitektur yang ditetapkan adalah **OopsieEats Integrated Headless CMS & Admin Portal (Hybrid Monolith Expansion)**:
 - **Backend CMS**: Memperluas FastAPI backend dengan namespace rute terlindungi `/api/v1/admin/*`, skema RBAC berbasis dependensi injeksi (`super_admin`, `dietitian`, `editor`, `user`), tabel database relasional baru (`cms_categories`, `cms_articles`, `cms_media_assets`, `cms_audit_logs`, `cms_announcements`), serta pipeline kompresi citra WebP via Pillow.
 - **Admin Portal Frontend**: Menyediakan antarmuka web modern dengan design system Neo-Brutalism yang selaras dengan aplikasi mobile, dirancang untuk desktop/tablet guna memudahkan kurasi katalog makanan, validasi Atwater, penulisan artikel Markdown, dan pemantauan log audit.
 
@@ -96,10 +96,10 @@ Solusi arsitektur yang ditetapkan adalah **NutriView Integrated Headless CMS & A
 
 ## 3. HASIL AUDIT ARSITEKTUR SAAT INI
 
-Audit dilakukan langsung pada repositori kode sumber NutriView:
+Audit dilakukan langsung pada repositori kode sumber OopsieEats:
 
 ```
-NutriView/
+OopsieEats/
 ├── backend/
 │   ├── alembic/                      # Migrasi database SQLAlchemy
 │   │   ├── versions/
@@ -213,15 +213,15 @@ NutriView/
 
 ## 6. ANALISIS PERBANDINGAN STRATEGI CMS
 
-Kami mengevaluasi 3 opsi arsitektur implementasi CMS untuk NutriView:
+Kami mengevaluasi 3 opsi arsitektur implementasi CMS untuk OopsieEats:
 
 | Parameter Evaluasi | Opsi 1: Third-Party Headless CMS (Strapi / Directus) | Opsi 2: Django Admin Decoupled Microservice | Opsi 3: Custom Integrated CMS (FastAPI Extension) [REKOMENDASI] |
 |---|---|---|---|
-| **Kesesuaian Arsitektur** | Rendah. Memerlukan sinkronisasi dua database terpisah (MySQL NutriView vs DB Strapi). | Sedang. Menambahkan runtime Python Django terpisah di samping FastAPI. | **Sangat Tinggi**. Menyatu langsung dengan SQLAlchemy 2.0 ORM, model Pydantic, dan auth eksisting. |
+| **Kesesuaian Arsitektur** | Rendah. Memerlukan sinkronisasi dua database terpisah (MySQL OopsieEats vs DB Strapi). | Sedang. Menambahkan runtime Python Django terpisah di samping FastAPI. | **Sangat Tinggi**. Menyatu langsung dengan SQLAlchemy 2.0 ORM, model Pydantic, dan auth eksisting. |
 | **Konsumsi Sumber Daya (VPS 2GB RAM)** | **Buruk**. Node.js runtime Strapi memakan 350-500 MB RAM tambahan, melebihi batas aman VPS. | **Sedang**. Django instance memakan 150-250 MB RAM tambahan. | **Optimal**. Overhead RAM hampir 0 MB karena berjalan di dalam proses FastAPI yang sudah aktif. |
-| **Integritas Relasi Basis Data** | Berisiko tinggi desinkronisasi antara tabel makanan NutriView dan Strapi. | Kompleks (sharing database antar dua ORM: Django vs SQLAlchemy). | **Sempurna**. Foreign key native, relasi 1-to-1 gizi, dan constraint database langsung ditegakkan. |
+| **Integritas Relasi Basis Data** | Berisiko tinggi desinkronisasi antara tabel makanan OopsieEats dan Strapi. | Kompleks (sharing database antar dua ORM: Django vs SQLAlchemy). | **Sempurna**. Foreign key native, relasi 1-to-1 gizi, dan constraint database langsung ditegakkan. |
 | **Beban Pemeliharaan & Operasional** | Kompleks (perlu backup 2 database, patch keamanan Strapi, plugin maintenance). | Menengah (dua framework Python berbeda dalam satu repositori). | **Minimal**. Satu pipeline CI/CD, satu migrasi Alembic, satu service Docker. |
-| **Kecepatan Implementasi** | Cepat untuk UI, lambat untuk sinkronisasi webhook gizi. | Cepat untuk admin standar, kaku untuk kustomisasi UI Neo-Brutalism. | **Cepat & Terarah**. UI dirancang persis dengan kebutuhan alur kerja ahli gizi NutriView. |
+| **Kecepatan Implementasi** | Cepat untuk UI, lambat untuk sinkronisasi webhook gizi. | Cepat untuk admin standar, kaku untuk kustomisasi UI Neo-Brutalism. | **Cepat & Terarah**. UI dirancang persis dengan kebutuhan alur kerja ahli gizi OopsieEats. |
 
 ---
 
@@ -231,7 +231,7 @@ Kami mengevaluasi 3 opsi arsitektur implementasi CMS untuk NutriView:
 **DECIDED (Diterima & Disetujui)**
 
 ### 7.2 Konteks & Masalah
-NutriView memerlukan antarmuka visual (Admin Portal) untuk staf kurator gizi dan editor konten. Terdapat dua alternatif teknologi utama:
+OopsieEats memerlukan antarmuka visual (Admin Portal) untuk staf kurator gizi dan editor konten. Terdapat dua alternatif teknologi utama:
 1. **Opsi A: Flutter Web (Embedded Admin Feature Module)** di dalam repositori frontend eksisting.
 2. **Opsi B: React 18 + Vite + Tailwind/Shadcn (Independent SPA)** di direktori baru `admin-web/`.
 
@@ -257,7 +257,7 @@ NutriView memerlukan antarmuka visual (Admin Portal) untuk staf kurator gizi dan
   - **Context Switching**: Menuntut pemeliharaan dua bahasa pemrograman yang berbeda (Dart untuk mobile vs TypeScript untuk web admin).
 
 ### 7.4 Keputusan Arsitektur
-**Kami menetapkan OPSI A: FLUTTER WEB (EMBEDDED ADMIN TARGET)** sebagai teknologi frontend admin portal NutriView, dengan ketentuan teknis:
+**Kami menetapkan OPSI A: FLUTTER WEB (EMBEDDED ADMIN TARGET)** sebagai teknologi frontend admin portal OopsieEats, dengan ketentuan teknis:
 1. Kode admin portal ditempatkan secara modular di `frontend/lib/features/admin/` terisolasi dari fitur mobile konsumen.
 2. Kompilasi web memanfaatkan optimasi modern Flutter Wasm/CanvasKit yang dikompresi menggunakan modul `zstd/gzip` bawaan Caddy 2.8.
 3. Klien HTTP tetap memanfaatkan instance singleton `ApiClient` yang telah dilengkapi manajemen header Bearer Token dan penanganan error standar.
@@ -379,7 +379,7 @@ flowchart TD
 
 ## 12. MODUL CMS & SPESIFIKASI LAYAR (NEO-BRUTALISM UX)
 
-Admin Portal NutriView mengadopsi bahasa visual *Extreme Neo-Brutalism* (*Brutal Food Lab*) yang selaras dengan aplikasi mobile:
+Admin Portal OopsieEats mengadopsi bahasa visual *Extreme Neo-Brutalism* (*Brutal Food Lab*) yang selaras dengan aplikasi mobile:
 - **Background**: Sand/Canvas (`#F7F4EB`)
 - **Card Surface**: High-contrast Pure White (`#FFFFFF`)
 - **Text/Borders**: Ink Black (`#1A1A1A` / `#000000`), Stroke Border padat $3\text{ px}$
@@ -673,7 +673,7 @@ Setiap entitas gizi pada `food_nutrition` wajib menyertakan atribut `source` yan
 1. **`super_admin`**: Pemilik teknis dan pengelola sistem. Memiliki akses menyeluruh ke seluruh API, konfigurasi sistem, dan manajemen akun staf.
 2. **`dietitian`** (Ahli Gizi): Kurator konten medis berlisensi. Memiliki wewenang mengelola katalog pangan, mengoreksi angka gizi, meninjau artikel gizi, dan melihat log audit.
 3. **`editor`**: Staf redaksi dan penulisan. Memiliki wewenang membuat draf artikel edukasi, mengunggah aset media, dan mengelola draf naskah.
-4. **`user`**: Pengguna akhir aplikasi NutriView (Mobile & Web). Hanya memiliki akses baca ke katalog aktif dan artikel terbitan.
+4. **`user`**: Pengguna akhir aplikasi OopsieEats (Mobile & Web). Hanya memiliki akses baca ke katalog aktif dan artikel terbitan.
 
 ### 16.2 Matriks Hak Akses Granular (Granular RBAC Matrix)
 
@@ -701,7 +701,7 @@ Setiap entitas gizi pada `food_nutrition` wajib menyertakan atribut `source` yan
 2. **Provisi Super Admin Pertama Kali (CLI Seeder)**:
    Akun Super Admin pertama hanya dapat diinisialisasi melalui CLI server lokal atau environment container saat instalasi awal:
    ```bash
-   python -m app.cli.create_admin --email admin@nutriview.id --password [SECURE_PASSWORD] --name "Master Administrator"
+   python -m app.cli.create_admin --email admin@oopsieeats.id --password [SECURE_PASSWORD] --name "Master Administrator"
    ```
    Atau dibaca melalui variabel lingkungan `INITIAL_ADMIN_EMAIL` & `INITIAL_ADMIN_PASSWORD` saat proses migrasi awal.
 3. **Pencabutan Sesi Seketika (*Instant Session Invalidation*)**:
@@ -711,7 +711,7 @@ Setiap entitas gizi pada `food_nutrition` wajib menyertakan atribut `source` yan
 
 ## 17. SPESIFIKASI API LENGKAP (`/api/v1/admin/*` & PUBLIK)
 
-Seluruh respons API mengikuti format standar JSON NutriView:
+Seluruh respons API mengikuti format standar JSON OopsieEats:
 - Berhasil: Objek data langsung atau `{ "data": ... }`
 - Gagal: `{ "error": { "code": "...", "message": "...", "request_id": "...", "details": [...] } }`
 
@@ -722,7 +722,7 @@ Seluruh respons API mengikuti format standar JSON NutriView:
 - **Request Body**:
   ```json
   {
-    "email": "dietitian@nutriview.id",
+    "email": "dietitian@oopsieeats.id",
     "password": "StrongPassword123!"
   }
   ```
@@ -733,7 +733,7 @@ Seluruh respons API mengikuti format standar JSON NutriView:
     "token_type": "bearer",
     "user": {
       "id": 2,
-      "email": "dietitian@nutriview.id",
+      "email": "dietitian@oopsieeats.id",
       "full_name": "Dr. Sarah Sp.GK",
       "role": "dietitian"
     }
@@ -878,7 +878,7 @@ flowchart LR
 
 ## 19. ARSITEKTUR KEAMANAN & MITIGASI OWASP TOP 10
 
-| Risiko OWASP Top 10 | Mitigasi Spesifik pada NutriView CMS |
+| Risiko OWASP Top 10 | Mitigasi Spesifik pada OopsieEats CMS |
 |---|---|
 | **A01: Broken Access Control** | Penegakan dekorator dependensi `require_roles()` di FastAPI. Verifikasi ganda bahwa user aktif memiliki hak atas operasi tertentu. Invalidation instan sesi JWT via `revoked_tokens`. |
 | **A02: Cryptographic Failures** | Penyimpanan kata sandi dengan Argon2id. Enkripsi TLS/HTTPS otomatis pada reverse proxy Caddy 2.8. |
@@ -905,7 +905,7 @@ flowchart LR
 ### 20.3 Prosedur Cadangan & Rollback Aman
 1. **Pencadangan Sebelum Migrasi**:
    ```bash
-   docker exec nutriview-db mysqldump -u nutriview_user -p nutriview > /backup/pre_cms_migration.sql
+   docker exec oopsieeats-db mysqldump -u nutriview_user -p oopsieeats > /backup/pre_cms_migration.sql
    ```
 2. **Rollback Skema**:
    Jika terjadi anomali saat rilis, eksekusi perintah rollback Alembic:
@@ -930,7 +930,7 @@ services:
       - ./backend/app/ml/weights:/app/app/ml/weights:ro
       - media_data:/app/static/media # Volume persisten untuk file media CMS
     environment:
-      - DATABASE_URL=mysql+pymysql://nutriview_user:nutriview_pass@db:3306/nutriview
+      - DATABASE_URL=mysql+pymysql://nutriview_user:nutriview_pass@db:3306/oopsieeats
       - MEDIA_STORAGE_DIR=/app/static/media
     depends_on:
       db:
@@ -1051,7 +1051,7 @@ Pengujian kualitas dilakukan secara berjenjang:
 
 | ID | Skenario Pengujian | Kondisi Masukan | Hasil yang Diharapkan (Pass Criteria) |
 |---|---|---|---|
-| **AC-01** | Pengujian Otorisasi Peran Non-Staf | User biasa memanggil `POST /api/v1/admin/foods` | Server mengembalikan `HTTP 403 Forbidden` dengan pesan error standar NutriView. |
+| **AC-01** | Pengujian Otorisasi Peran Non-Staf | User biasa memanggil `POST /api/v1/admin/foods` | Server mengembalikan `HTTP 403 Forbidden` dengan pesan error standar OopsieEats. |
 | **AC-02** | Pencatatan Audit Trail Data Gizi | Dietitian mengedit nilai protein "Ayam Goreng" dari 34.2g menjadi 35.0g dengan alasan valid | Data terbarui dan entri baru tercipta di `cms_audit_logs` memuat delta JSON lengkap. |
 | **AC-03** | Validasi Formula Atwater | Kurator memasukkan Kalori = 50 kkal padahal Lemak = 20g (Deviasi Atwater > 30%) | Sistem menolak dengan `HTTP 422 Unprocessable Entity` dan pesan error inkonsistensi energi. |
 | **AC-04** | Perlindungan Riwayat Catatan Makan | Admin menonaktifkan (*soft delete*) makanan yang pernah dicatat user | Status makanan menjadi `is_active = false`, catatan lama user di `meal_items` tetap utuh. |

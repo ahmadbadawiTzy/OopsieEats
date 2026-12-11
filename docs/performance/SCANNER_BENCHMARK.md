@@ -1,4 +1,4 @@
-# NutriView — AI On-Device Food Scanner Benchmark Report
+# OopsieEats — AI On-Device Food Scanner Benchmark Report
 
 **Device:** Xiaomi Redmi 12 (`23053RN02A`), Android 15 (API 35), ARM64-v8a
 **Model Architecture:** YOLO26n On-Device Computer Vision (`best.tflite`, 9.4 MB)

@@ -1,4 +1,4 @@
-# NutriView — Performance & Production Baseline Report
+# OopsieEats — Performance & Production Baseline Report
 
 **Date of Audit:** 2026-10-28
 **Environment:** Linux (Pop!_OS 24.04 LTS), Flutter 3.47.5, Dart 3.13.4
@@ -49,10 +49,10 @@ Measured on Xiaomi Redmi 12 (Android 15):
 
 | Metric | Baseline Measurement | Measurement Method | Evaluation |
 | :--- | :--- | :--- | :--- |
-| **Cold Startup (`TotalTime`)** | **5,176 ms** (~5.18 s) | `adb shell am start-activity -W -n com.nutriview.nutriview/.MainActivity -S` | **CRITICAL BOTTLENECK**: Blocked by synchronous YOLO model load in `main()` before `runApp()` |
+| **Cold Startup (`TotalTime`)** | **5,176 ms** (~5.18 s) | `adb shell am start-activity -W -n com.oopsieeats.oopsieeats/.MainActivity -S` | **CRITICAL BOTTLENECK**: Blocked by synchronous YOLO model load in `main()` before `runApp()` |
 | **Warm Startup (`TotalTime`)** | **< 15 ms** | `adb shell am start-activity -W` (cached process) | Excellent |
-| **Memory PSS (Startup Idle)** | **370,093 KB (~370 MB)** | `adb shell dumpsys meminfo com.nutriview.nutriview` | High initial footprint due to eager model allocation & unbounded Firestore cache |
-| **Memory RSS (Startup Idle)** | **505,762 KB (~505 MB)** | `adb shell dumpsys meminfo com.nutriview.nutriview` | Total resident memory |
+| **Memory PSS (Startup Idle)** | **370,093 KB (~370 MB)** | `adb shell dumpsys meminfo com.oopsieeats.oopsieeats` | High initial footprint due to eager model allocation & unbounded Firestore cache |
+| **Memory RSS (Startup Idle)** | **505,762 KB (~505 MB)** | `adb shell dumpsys meminfo com.oopsieeats.oopsieeats` | Total resident memory |
 | **Graphics Memory** | **43,434 KB (~43 MB)** | `dumpsys meminfo` (EGL + GL track) | Healthy Vulkan/Skia render buffers |
 
 ---

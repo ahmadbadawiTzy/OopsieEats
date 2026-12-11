@@ -1,7 +1,7 @@
-# PERFORMANCE ENGINEERING & BENCHMARK AUDIT — NUTRIVIEW
+# PERFORMANCE ENGINEERING & BENCHMARK AUDIT — OOPSIEEATS
 
-**Aplikasi**: NutriView — Food Nutrition Recognition & Daily Tracking  
-**Package**: `com.nutriview.nutriview`  
+**Aplikasi**: OopsieEats — Food Nutrition Recognition & Daily Tracking  
+**Package**: `com.oopsieeats.oopsieeats`  
 **Target Platform**: Android Release (Google Play)  
 **Tanggal Audit**: 7 November 2026  
 **Auditor**: Senior Flutter & Mobile Performance Engineer  
@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-Laporan ini mendokumentasikan hasil pengujian performa, analisis bottleneck, serta optimalisasi arsitektural pada aplikasi **NutriView**. Optimalisasi difokuskan pada tiga pilar utama:
+Laporan ini mendokumentasikan hasil pengujian performa, analisis bottleneck, serta optimalisasi arsitektural pada aplikasi **OopsieEats**. Optimalisasi difokuskan pada tiga pilar utama:
 1. **Startup Time & Fluiditas UI**: Menghilangkan pekerjaan blocking pada main isolate untuk menjamin frame rate 60/120 FPS tanpa jank.
 2. **On-Device AI Inference Pipeline**: Efisiensi pemrosesan gambar, alokasi tensor, dan post-processing model YOLO26n (`best.tflite`).
 3. **Optimasi Jaringan, Caching & Ukuran Build**: Pembatasan cache Firestore, pengurangan query redundan, dan pemangkasan ukuran file Android App Bundle (`.aab`) serta APK per-ABI.
@@ -35,7 +35,7 @@ Laporan ini mendokumentasikan hasil pengujian performa, analisis bottleneck, ser
 
 ## 3. Deep Dive: On-Device YOLO26n AI Pipeline
 
-NutriView mempertahankan privasi penuh dengan menjalankan pendeteksian objek makanan secara lokal di perangkat tanpa koneksi internet.
+OopsieEats mempertahankan privasi penuh dengan menjalankan pendeteksian objek makanan secara lokal di perangkat tanpa koneksi internet.
 
 ### A. Alur Pipeline Inferensi
 ```

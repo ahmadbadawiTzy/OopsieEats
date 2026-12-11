@@ -1,4 +1,4 @@
-# Changelog Dokumentasi Proyek — OopsieEats (NutriView)
+# Changelog Dokumentasi Proyek — OopsieEats (OopsieEats)
 
 Seluruh riwayat pembaruan, sinkronisasi, dan rekonstruksi dokumentasi proyek dicatat dalam dokumen ini.
 
@@ -7,7 +7,7 @@ Seluruh riwayat pembaruan, sinkronisasi, dan rekonstruksi dokumentasi proyek dic
 ## [2.1.0] — 2026-11-13
 ### Audit & Rekonstruksi Menyeluruh Dokumentasi Sistem (Full Audit & Reconstruction)
 - **Rekonstruksi Root `README.md`**:
-  - Memutakhirkan branding aplikasi menjadi **OopsieEats** (`com.oopsieeats.app`), mencatat nama historis (*NutriView*).
+  - Memutakhirkan branding aplikasi menjadi **OopsieEats** (`com.oopsieeats.app`), mencatat nama historis (*OopsieEats*).
   - Menggantikan diagram kotak ASCII lama dengan diagram Mermaid native yang profesional.
   - Memutakhirkan metrik test suite dari 348/256 menjadi **359 kasus uji aktif (100% lulus)** pada 42 berkas pengujian.
   - Menyelaraskan dependensi aktual: Flutter 3.x, Dart SDK `^3.13.4`, Target SDK 36.
@@ -26,7 +26,7 @@ Seluruh riwayat pembaruan, sinkronisasi, dan rekonstruksi dokumentasi proyek dic
   - Memperluas inventaris berkas pengujian dari 32 berkas menjadi **42 berkas pengujian**.
   - Mencatat bukti eksekusi aktual: `flutter analyze` (0 issues) dan `flutter test` (359 test cases passed).
 - **Pembaruan `docs/deployment.md`**:
-  - Mengoreksi Application ID dari `com.nutriview.nutriview` menjadi `com.oopsieeats.app`.
+  - Mengoreksi Application ID dari `com.oopsieeats.oopsieeats` menjadi `com.oopsieeats.app`.
   - Mengoreksi Android target SDK dari 34 menjadi 36 (Android 16), Java 17.
   - Menambahkan panduan skrip validasi rilis otomatis `./scripts/validate_release.sh` (12 gerbang pengujian).
   - Mengganti diagram ASCII dengan diagram Mermaid deployment architecture.

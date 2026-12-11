@@ -2,11 +2,11 @@
 
 ## 1. Feature Map & Flow Index
 
-The NutriView user journey is structured into 7 core functional feature modules:
+The OopsieEats user journey is structured into 7 core functional feature modules:
 
 ```mermaid
 mindmap
-  root((NutriView App))
+  root((OopsieEats App))
     Authentication
       Email / Password
       Google OAuth

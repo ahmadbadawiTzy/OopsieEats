@@ -1,6 +1,6 @@
-# OopsieEats (NutriView) — Panduan Operasional & Deployment
+# OopsieEats — Panduan Operasional & Deployment
 
-Panduan komprehensif untuk instalasi, konfigurasi, *deployment* aturan keamanan, dan *build* rilis aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *NutriView*) menggunakan arsitektur **Serverless Firebase Spark Tier (Bebas Biaya $0)**, **Supabase Storage**, dan **On-Device Computer Vision (TFLite)**.
+Panduan komprehensif untuk instalasi, konfigurasi, *deployment* aturan keamanan, dan *build* rilis aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *OopsieEats*) menggunakan arsitektur **Serverless Firebase Spark Tier (Bebas Biaya $0)**, **Supabase Storage**, dan **On-Device Computer Vision (TFLite)**.
 
 ---
 

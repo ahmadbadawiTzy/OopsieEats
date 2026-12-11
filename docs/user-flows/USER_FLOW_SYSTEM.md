@@ -13,7 +13,7 @@ sequenceDiagram
     participant Supabase as SupabaseStorageService
     participant Router as RouteGuard
 
-    Engine->>Main: runApp(NutriViewApp)
+    Engine->>Main: runApp(OopsieEatsApp)
     Main->>Main: Initialize Firebase, Supabase, Date Formatting
     Main->>Main: Instantiate MultiProvider Tree
     Main->>Splash: Mount SplashScreen (Routes.splash)

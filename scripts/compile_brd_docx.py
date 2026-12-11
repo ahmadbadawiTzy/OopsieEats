@@ -137,7 +137,7 @@ def build_docx():
     header = section.header
     hp = header.paragraphs[0]
     hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    hr = hp.add_run("NutriView — Business Requirements Document & Project Report")
+    hr = hp.add_run("OopsieEats — Business Requirements Document & Project Report")
     hr.font.name = "Arial"
     hr.font.size = Pt(8.5)
     hr.font.color.rgb = RGBColor(0x94, 0xA3, 0xB8)
@@ -179,7 +179,7 @@ def build_docx():
 
     p_sub = doc.add_paragraph()
     p_sub.paragraph_format.space_after = Pt(18)
-    r_sub = p_sub.add_run("Food Nutrition Recognition & Daily Tracking App (Historically NutriView)")
+    r_sub = p_sub.add_run("Food Nutrition Recognition & Daily Tracking App (Historically OopsieEats)")
     r_sub.font.name = "Arial"
     r_sub.font.size = Pt(15)
     r_sub.font.color.rgb = RGBColor(0x47, 0x55, 0x69)
@@ -340,7 +340,7 @@ def build_docx():
 
     toc_chapters = [
         ("1 Project Planning and System Design", [
-            "1.1 Introduction to NutriView", "1.2 Project Background and Objectives",
+            "1.1 Introduction to OopsieEats", "1.2 Project Background and Objectives",
             "1.3 Functional Requirements", "1.4 Non-Functional Requirements",
             "1.5 Application Features and User Roles", "1.6 Technology Stack Overview",
             "1.7 High-Level System Architecture", "1.8 Application Use Case Diagram",
@@ -348,14 +348,14 @@ def build_docx():
             "1.11 Database Entity Relationship Diagram (ERD)", "1.12 Database / Repository Service Specification"
         ]),
         ("2 Development Environment Setup", [
-            "2.1 Creating the NutriView Flutter Project", "2.2 Installing Required Flutter Packages",
+            "2.1 Creating the OopsieEats Flutter Project", "2.2 Installing Required Flutter Packages",
             "2.3 Organizing the Flutter Project Structure", "2.4 Configuring Environment Variables & Flutter Assets",
             "2.5 Creating a Firebase Project", "2.6 Enabling Firebase Email/Password Authentication",
             "2.7 Configuring Cloud Firestore Database", "2.8 Configuring Firebase Direct SDK Integration",
             "2.9 Preparing Configuration & App Constants", "2.10 Testing Development Environment"
         ]),
         ("3 Database and CMS Implementation", [
-            "3.1 Designing the NutriView Firestore Database", "3.2 Creating the Users & Profiles Collection",
+            "3.1 Designing the OopsieEats Firestore Database", "3.2 Creating the Users & Profiles Collection",
             "3.3 Creating the Food Master Catalog Collection", "3.4 Creating the Meals Subcollection",
             "3.5 Creating the Daily Target Schema", "3.6 Creating the CMS Articles & Media Collections",
             "3.7 Defining Document Relationships", "3.8 Creating Database Constraints & Composite Indexes",
@@ -380,7 +380,7 @@ def build_docx():
             "5.11 Date Range Filtering & Sorting", "5.12 Centralized Error Handling",
             "5.13 Testing Repository Integration with Mocktail"
         ]),
-        ("6 NutriView Mobile UI Development", [
+        ("6 OopsieEats Mobile UI Development", [
             "6.1 Application Theme & Overkill Neo-Brutalism Design System", "6.2 Main Navigation (NeoBottomNav Shell)",
             "6.3 Dashboard Screen", "6.4 Daily Calorie Intake vs Target",
             "6.5 Macronutrient Bento Grid", "6.6 Meal History Screen",
@@ -452,11 +452,11 @@ def build_docx():
     figures_list = [
         ("Figure 1", "High-Level System Architecture — Edge AI On-Device & Serverless Cloud"),
         ("Figure 1b", "UML Deployment Architecture — Client Node, Cloud Node, and Play Store Distribution"),
-        ("Figure 2", "NutriView UML Standard Use Case Diagram — Actors: Regular User & Administrator"),
+        ("Figure 2", "OopsieEats UML Standard Use Case Diagram — Actors: Regular User & Administrator"),
         ("Figure 3", "Application Navigation Flowchart — NeoBottomNav Shell & Auth Gates"),
         ("Figure 3b", "UML Activity Diagram with Swimlanes — On-Device AI Detection & Meal Logging Flow"),
         ("Figure 4", "UI/UX Wireframes: Login, Dashboard, Scanner, History"),
-        ("Figure 5", "NutriView Cloud Firestore Document Schema Model (ERD)"),
+        ("Figure 5", "OopsieEats Cloud Firestore Document Schema Model (ERD)"),
         ("Figure 6", "Firebase Console Project Setup UI Mockup / Configuration Illustration"),
         ("Figure 7", "Cloud Firestore Database Configuration UI Mockup"),
         ("Figure 8", "Firebase Token and Secure Session Flow Topology"),

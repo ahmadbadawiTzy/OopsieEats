@@ -1,5 +1,5 @@
 """
-Generates dedicated high-fidelity screen illustrations for NutriView project report.
+Generates dedicated high-fidelity screen illustrations for OopsieEats project report.
 Saved in docs/project-report/screenshots/
 """
 
@@ -59,12 +59,12 @@ def create_phone_base(title, subtitle=None):
 
 def generate_screens():
     # 1. Login Screen
-    fig, ax = create_phone_base("NutriView", "Masuk ke Akun Anda")
+    fig, ax = create_phone_base("OopsieEats", "Masuk ke Akun Anda")
     # Logo Box
     logo_box = patches.FancyBboxPatch((35, 115), 30, 22, boxstyle="round,pad=0.5",
                                       facecolor="#E8F5E9", edgecolor="#2E7D32", lw=1.5)
     ax.add_patch(logo_box)
-    ax.text(50, 126, "NutriView", fontsize=11, fontweight="bold", color="#1B5E20", ha="center")
+    ax.text(50, 126, "OopsieEats", fontsize=11, fontweight="bold", color="#1B5E20", ha="center")
     ax.text(50, 119, "AI Nutrition Tracker", fontsize=6, color="#2E7D32", ha="center")
 
     # Input Fields

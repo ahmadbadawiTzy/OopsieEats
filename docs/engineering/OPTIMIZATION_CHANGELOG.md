@@ -1,7 +1,7 @@
-# OPTIMIZATION & HARDENING CHANGELOG — NUTRIVIEW PRODUCTION READINESS
+# OPTIMIZATION & HARDENING CHANGELOG — OOPSIEEATS PRODUCTION READINESS
 
 **Inisiatif**: Production Readiness, Google Play Compliance, Performance Engineering & Security Hardening  
-**Target Release**: NutriView v1.0.0+2002  
+**Target Release**: OopsieEats v1.0.0+2002  
 **Tanggal**: 7 November 2026  
 **Status**: COMPLETED & VERIFIED  
 
@@ -31,7 +31,7 @@ Inisiatif kesiapan produksi ini dijalankan melalui 7 fase bertahap tanpa merusak
      - Pemrosesan gambar pemindai makanan berjalan 100% lokal on-device via TensorFlow Lite tanpa transmisi ke cloud eksternal.
      - Data profil dan makanan terisolasi secara multi-tenant menggunakan otentikasi Firebase.
      - Pengguna memiliki hak dan kontrol penuh untuk menghapus akun dan data mereka secara permanen kapan saja.
-   - Menggunakan token ikon resmi `AppIcons.shield`, `AppIcons.lock`, dan `AppIcons.deleteForever` sesuai standar desain Neo-Brutalism NutriView.
+   - Menggunakan token ikon resmi `AppIcons.shield`, `AppIcons.lock`, dan `AppIcons.deleteForever` sesuai standar desain Neo-Brutalism OopsieEats.
 
 ### C. Evaluasi & Penguatan Rekayasa Performa
 1. **Non-Blocking Startup Execution**:
@@ -85,4 +85,4 @@ Dibuat 7 dokumen standar industri untuk mendukung rilis Google Play:
 
 ## 4. Kesimpulan Rilis
 
-Seluruh perbaikan telah diterapkan secara presisi dengan mematuhi prinsip minimal diff, zero regression, dan backward compatibility penuh. NutriView siap diajukan ke Google Play Store.
+Seluruh perbaikan telah diterapkan secara presisi dengan mematuhi prinsip minimal diff, zero regression, dan backward compatibility penuh. OopsieEats siap diajukan ke Google Play Store.

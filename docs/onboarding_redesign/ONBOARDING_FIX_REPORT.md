@@ -1,4 +1,4 @@
-# NUTRIVIEW — LAPORAN AUDIT & PERBAIKAN ONBOARDING CAROUSEL
+# OOPSIEEATS — LAPORAN AUDIT & PERBAIKAN ONBOARDING CAROUSEL
 **Dokumentasi Teknis Produksi & Verifikasi Visual QA**
 Tanggal: 8 November 2026  
 Status: **PASSED (338/338 Tests Passed, 0 Analyzer Issues, 0 Regressions)**  
@@ -182,7 +182,7 @@ Widget _floatingFood({
 
 ## 6. PENJELASAN DETAIL: PRODUCTION FLOW & AUTH ROUTING (FTUE)
 
-Flow onboarding NutriView terintegrasi dengan `SplashScreen`, `ApiClient`, dan `AuthProvider`:
+Flow onboarding OopsieEats terintegrasi dengan `SplashScreen`, `ApiClient`, dan `AuthProvider`:
 
 ```mermaid
 flowchart TD
@@ -213,7 +213,7 @@ flowchart TD
 ## 7. HASIL EKSEKUSI `flutter test test/onboarding_test.dart`
 
 ```
-00:00 +0: loading /home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/test/onboarding_test.dart
+00:00 +0: loading /home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/test/onboarding_test.dart
 00:00 +0: Requirement 1 & UI: Exactly 3 Slides and Initial Presentation 1. Onboarding has exactly 3 slides and renders slide 1 initially
 00:00 +1: Requirement 1 & UI: Exactly 3 Slides and Initial Presentation Sticker on slide 1 has NO nasi goreng topping and no plate animations
 00:00 +2: Requirement 2 & 3: Forward and Backward Swipe Navigation 2. Swipe forward advances from slide 1 to 2, and 2 to 3

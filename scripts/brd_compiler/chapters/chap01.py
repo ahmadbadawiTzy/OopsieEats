@@ -30,7 +30,7 @@ def build_chapter_01():
     )
     ch.add_p(
         "Aplikasi <strong>OopsieEats</strong> (dengan identitas paket resmi <code>com.oopsieeats.app</code>, versi <code>1.0.0+2002</code>, "
-        "yang berevolusi dari basis riset arsitektur NutriView) dikembangkan untuk memecahkan dilema tersebut. OopsieEats "
+        "yang berevolusi dari basis riset arsitektur OopsieEats) dikembangkan untuk memecahkan dilema tersebut. OopsieEats "
         "menggabungkan teknologi Computer Vision mutakhir berbasis on-device Deep Learning (YOLOv8 TFLite) dengan kerangka "
         "kerja nutrisi ilmiah Tabel Komposisi Pangan Indonesia (TKPI 2020) dari Kementerian Kesehatan Republik Indonesia, "
         "memungkinkan identifikasi hidangan secara instan, luring (offline), dan akurat tanpa mengorbankan privasi data visual pengguna."

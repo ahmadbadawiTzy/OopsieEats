@@ -2,7 +2,7 @@
 
 ## 1. End-to-End Data Pipeline Architecture
 
-NutriView utilizes a dual-cloud data persistence model combining Cloud Firestore for relational document storage with Supabase Storage for media binary assets.
+OopsieEats utilizes a dual-cloud data persistence model combining Cloud Firestore for relational document storage with Supabase Storage for media binary assets.
 
 ```mermaid
 flowchart LR
@@ -18,8 +18,8 @@ flowchart LR
     end
 
     subgraph Supabase ["Supabase Storage (S3 API)"]
-        SProfile["/nutriview-media\n{uid}/profile/"]
-        SMeals["/nutriview-media\n{uid}/meals/"]
+        SProfile["/food-history-images\n{uid}/profile/"]
+        SMeals["/food-history-images\n{uid}/meals/"]
     end
 
     Forms -->|Capture Image| Detector
@@ -41,13 +41,13 @@ flowchart LR
 ```json
 {
   "id": 1042,
-  "email": "ahmad@nutriview.id",
+  "email": "ahmad@example.test",
   "full_name": "Ahmad Badawi",
   "role": "user",
   "is_active": true,
   "is_profile_complete": true,
   "photo_path": "uid_1042/profile/profile_1730971200000.jpg",
-  "photo_url": "https://<supabase-id>.supabase.co/storage/v1/object/sign/nutriview-media/...?token=...",
+  "photo_url": "https://<supabase-id>.supabase.co/storage/v1/object/sign/food-history-images/...?token=...",
   "avatar_preset": "chef_pro",
   "created_at": "2026-10-24T12:00:00Z",
   "updated_at": "2026-11-07T14:30:00Z"
@@ -75,7 +75,7 @@ flowchart LR
   "id": "meal_20261107_123045",
   "meal_type": "lunch",
   "image_path": "uid_1042/meals/meal_1730971845.jpg",
-  "image_url": "https://<supabase-id>.supabase.co/storage/v1/object/sign/nutriview-media/uid_1042/meals/meal_1730971845.jpg?token=...",
+  "image_url": "https://<supabase-id>.supabase.co/storage/v1/object/sign/food-history-images/uid_1042/meals/meal_1730971845.jpg?token=...",
   "logged_at": "2026-11-07T12:30:45Z",
   "foods": [
     {
@@ -111,12 +111,12 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     autonumber
-    participant App as NutriView App
+    participant App as OopsieEats App
     participant S3 as Supabase Storage Bucket
     participant FS as Firestore DB
 
     App->>App: Compress image to 512x512 JPEG (q: 85)
-    App->>S3: PUT /nutriview-media/{uid}/{type}/{filename}.jpg
+    App->>S3: PUT /food-history-images/{uid}/{type}/{filename}.jpg
     S3-->>App: HTTP 200 OK (path stored)
     App->>S3: POST /sign (expires_in: 3600 seconds)
     S3-->>App: Returns scoped signed URL

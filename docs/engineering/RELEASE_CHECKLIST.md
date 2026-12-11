@@ -1,6 +1,6 @@
-# GOOGLE PLAY PRODUCTION RELEASE CHECKLIST — NUTRIVIEW
+# GOOGLE PLAY PRODUCTION RELEASE CHECKLIST — OOPSIEEATS
 
-Checklist ini merupakan panduan operasional langkah-demi-langkah bagi pengembang dan tim rilis untuk mengajukan **NutriView** ke Google Play Store secara sukses dan tanpa hambatan penolakan (zero rejection).
+Checklist ini merupakan panduan operasional langkah-demi-langkah bagi pengembang dan tim rilis untuk mengajukan **OopsieEats** ke Google Play Store secara sukses dan tanpa hambatan penolakan (zero rejection).
 
 ---
 
@@ -26,16 +26,16 @@ Sebelum membuat build rilis final untuk Play Store, siapkan keystore produksi re
 
 1. Buat keystore produksi (jika belum ada):
    ```bash
-   keytool -genkey -v -keystore nutriview-release-key.jks \
+   keytool -genkey -v -keystore oopsieeats-release-key.jks \
      -keyalg RSA -keysize 2048 -validity 10000 \
-     -alias nutriview-key
+     -alias oopsieeats-key
    ```
 2. Buat file `frontend/android/key.properties` (jangan di-commit ke Git):
    ```properties
    storePassword=RAHASIA_KEYSTORE_PASSWORD
    keyPassword=RAHASIA_KEY_PASSWORD
-   keyAlias=nutriview-key
-   storeFile=../nutriview-release-key.jks
+   keyAlias=oopsieeats-key
+   storeFile=../oopsieeats-release-key.jks
    ```
 3. Bangun Android App Bundle (`.aab`):
    ```bash
@@ -55,7 +55,7 @@ Masuk ke [Google Play Console](https://play.google.com/console) dan selesaikan b
   - Masukkan tautan URL Privacy Policy publik (misal: halaman GitHub Pages atau dokumentasi web).
 - [ ] **Akses Aplikasi (App Access)**:
   - Berikan akun pengujian (*demo credentials*) untuk reviewer Google:
-    - *Email Pengujian*: `demo.tester@nutriview.app`
+    - *Email Pengujian*: `demo.tester@oopsieeats.app`
     - *Password*: (Kredensial akun penguji yang telah didaftarkan di Firebase Auth)
     - *Catatan untuk Reviewer*: Jelaskan bahwa aplikasi memerlukan login untuk menyimpan riwayat gizi, dan fitur kamera hanya memproses makanan secara lokal di perangkat.
 - [ ] **Iklan (Ads Declaration)**:
@@ -85,7 +85,7 @@ Masuk ke [Google Play Console](https://play.google.com/console) dan selesaikan b
   - Dapatkan sertifikat rating (umumnya rated **PEGI 3** / **Everyone**).
 
 ### 3. Listing Google Play Store (Main Store Listing)
-- [ ] **Nama Aplikasi**: `NutriView - Pemindai Gizi & Makanan`
+- [ ] **Nama Aplikasi**: `OopsieEats - Pemindai Gizi & Makanan`
 - [ ] **Deskripsi Singkat (Short Description)** (Maks 80 karakter):
   `Kenali makanan dan hitung nutrisi harianmu secara instan dengan AI on-device.`
 - [ ] **Deskripsi Lengkap (Full Description)**:

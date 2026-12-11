@@ -1,4 +1,4 @@
-# Kepatuhan Kebijakan Google Play Store — NutriView (`OopsieEats`)
+# Kepatuhan Kebijakan Google Play Store — OopsieEats
 
 Dokumen ini memetakan kesiapan teknis dan kepatuhan kebijakan Google Play Store untuk **OopsieEats (`com.oopsieeats.app`)**, termasuk panduan pengisian formulir **Data Safety**, **App Content**, **Target Audience**, **Health Apps Declaration**, dan **Account Deletion**.
 
@@ -67,7 +67,7 @@ Gunakan jawaban berikut saat mengisi formulir **App Content → Data Safety** di
 
 ## 4. Deklarasi Aplikasi Kesehatan (*Health Apps Declaration*)
 
-Pada bagian **App Content → Health apps** di Google Play Console, pilih kategori yang sesuai dengan fungsi NutriView / OopsieEats:
+Pada bagian **App Content → Health apps** di Google Play Console, pilih kategori yang sesuai dengan fungsi OopsieEats:
 - **Kategori:** *Nutrition and Weight Management* dan/atau *Fitness and Wellness* (Pelacakan asupan makanan, estimasi kalori/makronutrien berdasarkan Tabel Komposisi Pangan Indonesia, dan perhitungan kebutuhan kalori harian BMR/TDEE).
 - **Pernyataan Perangkat Medis:** Aplikasi **bukan** perangkat medis (*Not a medical device*) dan tidak memberikan diagnosis medis.
 

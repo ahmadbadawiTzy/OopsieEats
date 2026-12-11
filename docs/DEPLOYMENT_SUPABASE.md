@@ -13,9 +13,7 @@ Target produksi: `rnfvudxqcwcwilcyicow` (`nutriview-storage`, bucket privat `foo
 
 ## 1. Rancangan policy (satu sumber kebenaran)
 
-`scripts/supabase_storage_rls.sql` (artefak proposal untuk produksi) dan
-`scripts/local-supabase/migrations/20261128120000_oopsieeats_storage_rls.sql`
-(cerminan lokal, dijalankan hanya di Docker lokal) memakai desain yang sama:
+`scripts/supabase_storage_rls.sql` adalah satu-satunya skrip SQL operasional Storage RLS (file migration lokal di `scripts/local-supabase/migrations/` telah dibersihkan) dengan rancangan berikut:
 
 1. **Token**: JWT Firebase diverifikasi oleh Supabase (`[auth.third_party.firebase]`, project `nutriview-943cd`). Kepemilikan dibaca dari `(auth.jwt() ->> 'sub')` — **bukan `auth.uid()`**, karena UID Firebase bukan UUID (cast `auth.uid()` gagal).
 2. **`oopsieeats_is_firebase_owner(name)`**: wajib `iss` = `https://securetoken.google.com/nutriview-943cd`, `aud` = `nutriview-943cd`, `sub` non-kosong; objek harus berada di prefix `{sub}/...` **atau** `cms-media/{sub}/...`; menolak nama berisi `..` (guard path-traversal).

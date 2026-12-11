@@ -1,6 +1,6 @@
 # Integrasi Supabase Storage — Foto Inspeksi Makanan & Foto Profil Pengguna
 
-**OopsieEats (NutriView) Mobile Application (Flutter / Firebase / Supabase Storage)**
+**OopsieEats Mobile Application (Flutter / Firebase / Supabase Storage)**
 
 ---
 

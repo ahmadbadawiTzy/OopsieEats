@@ -16,7 +16,7 @@ flowchart TD
 
     AvatarSheet -->|Kamera / Galeri| ImageSelection["User Selects / Captures Image"]:::photoNode
     ImageSelection --> ClientCompress["Client-side Crop 1:1 &\nCompress to 512x512 JPEG"]:::photoNode
-    ClientCompress --> SupabaseUpload["Upload to Supabase Storage:\n/nutriview-media/{uid}/profile/profile_*.jpg"]:::photoNode
+    ClientCompress --> SupabaseUpload["Upload to Supabase Storage:\n/food-history-images/{uid}/profile/profile_*.jpg"]:::photoNode
     SupabaseUpload --> GenerateSignedURL["Generate Scoped Signed URL\n(expires_in: 3600 seconds)"]:::photoNode
     GenerateSignedURL --> UpdateFirestore["Update Firestore users/{uid}:\n- photo_path\n- photo_url"]:::photoNode
     UpdateFirestore --> RefreshAvatarState["ProfileProvider & AuthProvider Updated\nUI Immediately Rerenders Avatar"]:::photoNode

@@ -1,4 +1,4 @@
-# Catatan Revisi Redesain Diagram Teknis — NutriView Project Implementation Report
+# Catatan Revisi Redesain Diagram Teknis — OopsieEats Project Implementation Report
 
 **Tanggal:** 16 Oktober 2026  
 **Peran:** Senior Software Architect, Technical Illustrator & Academic Document Designer  
@@ -13,11 +13,11 @@
 
 ## 1. Ringkasan Eksekutif & Karakteristik Desain Baru
 
-Revisi ini berfokus pada peningkatan mutu visual, konsistensi teknis, keterbacaan, dan estetika akademik seluruh diagram teknis di dalam laporan implementasi proyek NutriView tanpa mengubah arsitektur aktual atau kode aplikasi.
+Revisi ini berfokus pada peningkatan mutu visual, konsistensi teknis, keterbacaan, dan estetika akademik seluruh diagram teknis di dalam laporan implementasi proyek OopsieEats tanpa mengubah arsitektur aktual atau kode aplikasi.
 
 Karakteristik desain yang diterapkan:
 1. **Palet Warna Terkendali & Konsisten:**
-   - Utama: NutriView Forest Green (`#166534`, `#14532D`) untuk aksen aplikasi.
+   - Utama: OopsieEats Forest Green (`#166534`, `#14532D`) untuk aksen aplikasi.
    - Struktur: Dark Slate (`#1E293B`, `#334155`) untuk kontras tinggi dan formalitas akademis.
    - Latar Komponen: Neutral Grays (`#FFFFFF`, `#F8FAFC`, `#F1F5F9`).
    - Batas/Garis: Slate Grays (`#CBD5E1`, `#94A3B8`).
@@ -36,7 +36,7 @@ Karakteristik desain yang diterapkan:
   - Memecah teks API Gateway menjadi 2 baris bersih: *"API Gateway & Route Handlers (/api/v1/\*)"* dan *"JWT Authentication & Exception Interceptors"*.
   - Menempatkan modul CV YOLO26n dalam subsistem in-process terpisah beraksen amber.
 
-### Gambar 1.2: Diagram Use Case Aplikasi NutriView
+### Gambar 1.2: Diagram Use Case Aplikasi OopsieEats
 - **File:** `fig2_use_case_diagram.png` (Halaman 13 Laporan PDF)
 - **Perbaikan:**
   - Menggantikan garis asosiasi menyebar dengan *Association Bus* vertikal ($x=20$) yang rapi dari aktor.

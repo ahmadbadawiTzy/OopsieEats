@@ -134,7 +134,7 @@ def sanitize_screenshot(slide_index, raw_img):
         draw.text((245, 974), "Pengguna OopsieEats", font=name_font, fill=INK)
         
     elif slide_index == 6:
-        # 1. Mask author 'Tim Gizi NutriView' -> 'Tim Gizi OopsieEats'
+        # 1. Mask author 'Tim Gizi OopsieEats' -> 'Tim Gizi OopsieEats'
         draw.rectangle([140, 1335, 480, 1390], fill=(255, 255, 255, 255))
         author_font = ImageFont.truetype(FONT_MEDIUM, 30)
         draw.text((150, 1344), "Tim Gizi OopsieEats", font=author_font, fill=(74, 74, 74, 255))

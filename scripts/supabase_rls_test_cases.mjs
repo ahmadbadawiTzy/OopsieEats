@@ -22,6 +22,8 @@
  * hidden by RLS). A 2xx on a forbidden operation is always a FAIL.
  */
 
+import { randomUUID } from 'node:crypto';
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function headers(token, anonKey, contentType) {
@@ -120,11 +122,14 @@ export async function runSupabaseRlsSuite(ctx) {
 
   const tokenA = ctx.tokenA();
   const tokenB = ctx.tokenB();
-  const canaryB = `${ctx.uidB}/e2e/canary-b.txt`;
-  const ownPath = `${ctx.uidA}/e2e/a-own.txt`;
-  const profilePath = `${ctx.uidA}/profile/a-profile.txt`;
-  const cmsOwn = `cms-media/${ctx.uidA}/a-doc.txt`;
-  const cmsOther = `cms-media/${ctx.uidB}/b-doc.txt`;
+  const runId = randomUUID();
+  const canaryB = `${ctx.uidB}/e2e/canary-b-${runId}.png`;
+  const ownPath = `${ctx.uidA}/e2e/a-own-${runId}.png`;
+  const profilePath = `${ctx.uidA}/profile/a-profile-${runId}.png`;
+  const cmsOwn = `cms-media/${ctx.uidA}/a-doc-${runId}.png`;
+  const cmsOther = `cms-media/${ctx.uidB}/b-doc-${runId}.png`;
+
+  const cmsOtherAsStaff = `cms-media/${ctx.uidB}/b-staff-${runId}.png`;
 
   if (!tokenA || !tokenB) {
     add('0', 'Tokens tersedia untuk user A & B', 'FAIL',
@@ -143,7 +148,7 @@ export async function runSupabaseRlsSuite(ctx) {
     add('1', 'Anon tanpa token: GET object ditolak', denied(r) || r.status === 401 ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
   {
-    const r = await upload(ctx, null, `${ctx.uidA}/e2e/anon-upload.txt`);
+    const r = await upload(ctx, null, `${ctx.uidA}/e2e/anon-upload-${runId}.txt`);
     add('2', 'Anon (role anon): upload ke prefix user manapun ditolak', denied(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
   {
@@ -177,13 +182,13 @@ export async function runSupabaseRlsSuite(ctx) {
     add('8', 'User A: upsert (update) object miliknya diterima', ok(res) ? 'PASS' : 'FAIL', `status=${res.status}`);
   }
   {
-    const r = await read(ctx, tokenA, `${ctx.uidA}/e2e/tidak-ada.txt`);
+    const r = await read(ctx, tokenA, `${ctx.uidA}/e2e/tidak-ada-${runId}.txt`);
     add('9', 'User A: read object yang tidak ada -> bukan 200', denied(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
 
   // ---- CROSS-USER ----
   {
-    const r = await upload(ctx, tokenA, `${ctx.uidB}/e2e/a-nyolong.txt`);
+    const r = await upload(ctx, tokenA, `${ctx.uidB}/e2e/a-nyolong-${runId}.txt`);
     add('10', 'User A: upload ke prefix {uidB}/... ditolak', denied(r) ? 'PASS' : 'FAIL', `status=${r.status}`);
   }
   {
@@ -224,12 +229,13 @@ export async function runSupabaseRlsSuite(ctx) {
   }
   if (ctx.serviceKey) {
     await setCmsStaff(ctx, ctx.uidB, true);
-    const upB = await upload(ctx, tokenB, cmsOther, 'cms-b-staff');
-    add('19a', 'Setelah User B jadi staf: upload cms-media/{uidB} & dibaca staf A diterima', ok(upB) && ok(await read(ctx, tokenA, cmsOther)) ? 'PASS' : 'FAIL', `up=${upB.status}`);
+    const upB = await upload(ctx, tokenB, cmsOtherAsStaff, 'cms-b-staff');
+    add('19a', 'Setelah User B jadi staf: upload cms-media/{uidB} & dibaca staf A diterima', ok(upB) && ok(await read(ctx, tokenA, cmsOtherAsStaff)) ? 'PASS' : 'FAIL', `up=${upB.status}`);
     await setCmsStaff(ctx, ctx.uidA, false);
-    const deniedNow = await read(ctx, tokenA, cmsOther);
+    const deniedNow = await read(ctx, tokenA, cmsOtherAsStaff);
     add('19b', 'Setelah A dicabut dari cms_staff: read cms-media milik B ditolak', denied(deniedNow) ? 'PASS' : 'FAIL', `status=${deniedNow.status}`);
     await setCmsStaff(ctx, ctx.uidA, true);
+    await remove(ctx, tokenB, cmsOtherAsStaff);
     await setCmsStaff(ctx, ctx.uidB, false);
   } else {
     add('19a', 'User B (staf): upload & read cms-media diterima', 'SKIP', 'serviceKey tidak tersedia');
@@ -264,7 +270,7 @@ export async function runSupabaseRlsSuite(ctx) {
 
   // ---- JWT NEGATIVE CLAIMS & SIGNATURE ----
   if (ctx.badTokens) {
-    const negPath = `${ctx.uidA}/e2e/neg-jwt.webp`;
+    const negPath = `${ctx.uidA}/e2e/neg-jwt-${runId}.webp`;
     add('23', 'Malformed JWT ditolak', denied(await upload(ctx, ctx.badTokens.malformed, negPath)) ? 'PASS' : 'FAIL');
     add('24', 'Invalid signature JWT ditolak', denied(await upload(ctx, ctx.badTokens.badSignature, negPath)) ? 'PASS' : 'FAIL');
     add('25', 'Expired JWT (exp masa lalu) ditolak', denied(await upload(ctx, ctx.badTokens.expired, negPath)) ? 'PASS' : 'FAIL');
@@ -277,12 +283,12 @@ export async function runSupabaseRlsSuite(ctx) {
 
   // ---- BUCKET CONSTRAINTS (MIME & FILE SIZE > 5 MB) ----
   {
-    const badMime = await upload(ctx, tokenA, `${ctx.uidA}/e2e/bad-mime.txt`, 'plain text', 'text/plain');
+    const badMime = await upload(ctx, tokenA, `${ctx.uidA}/e2e/bad-mime-${runId}.txt`, 'plain text', 'text/plain');
     add('29', 'Forbidden MIME (text/plain) ditolak bucket', denied(badMime) ? 'PASS' : 'FAIL', `status=${badMime.status}`);
   }
   {
     const oversized = new Uint8Array(5 * 1024 * 1024 + 1024); // 5 MB + 1 KB
-    const bigRes = await upload(ctx, tokenA, `${ctx.uidA}/e2e/too-big.webp`, oversized, 'image/webp');
+    const bigRes = await upload(ctx, tokenA, `${ctx.uidA}/e2e/too-big-${runId}.webp`, oversized, 'image/webp');
     add('30', 'File melebihi batas 5 MB ditolak bucket', denied(bigRes) ? 'PASS' : 'FAIL', `status=${bigRes.status}`);
   }
 

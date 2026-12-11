@@ -1,7 +1,7 @@
-# Laporan Kesiapan Rilis Google Play Store — NutriView (`OopsieEats`)
+# Laporan Kesiapan Rilis Google Play Store — OopsieEats
 
 **Tanggal Audit & Verifikasi:** 10 November 2026  
-**Nama Aplikasi (Store Branding):** OopsieEats (NutriView)  
+**Nama Aplikasi (Store Branding):** OopsieEats
 **Application ID / Namespace:** `com.oopsieeats.app`  
 **Versi Rilis:** `1.0.0+2002` (`versionName: "1.0.0"`, `versionCode: 2002`)  
 **Target SDK / Compile SDK / Min SDK:** `targetSdk = 36` (Android 16), `compileSdk = 36`, `minSdk = 24` (Android 7.0)  

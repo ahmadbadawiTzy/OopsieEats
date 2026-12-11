@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-NutriView Firestore Migration & Seed Script.
+OopsieEats Firestore Migration & Seed Script.
 Uploads seed foods, initial admin/users, categories, articles, and announcements
 to Cloud Firestore (or Firestore Local Emulator).
 
 Usage:
   # With Firestore Emulator:
   export FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"
-  export GCLOUD_PROJECT="nutriview-app"
+  export GCLOUD_PROJECT="oopsieeats-app"
   python scripts/migrate_to_firestore.py
 
   # With Live Firebase Service Account:
@@ -34,7 +34,7 @@ except ImportError:
 def init_firestore():
     if not firebase_admin._apps:
         cred_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
-        project_id = os.environ.get("GCLOUD_PROJECT", "nutriview-app")
+        project_id = os.environ.get("GCLOUD_PROJECT", "oopsieeats-app")
 
         if cred_path and os.path.exists(cred_path):
             cred = credentials.Certificate(cred_path)
@@ -105,8 +105,8 @@ def seed_users(db):
         {
             "uid": "admin_nutriview",
             "id": 1,
-            "email": "admin@nutriview.id",
-            "full_name": "Administrator NutriView",
+            "email": "admin@oopsieeats.id",
+            "full_name": "Administrator OopsieEats",
             "role": "admin",
             "is_active": True,
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -114,8 +114,8 @@ def seed_users(db):
         {
             "uid": "demo_user_nutriview",
             "id": 2,
-            "email": "user@nutriview.id",
-            "full_name": "Pengguna NutriView",
+            "email": "user@oopsieeats.id",
+            "full_name": "Pengguna OopsieEats",
             "role": "user",
             "is_active": True,
             "profile": {
@@ -207,8 +207,8 @@ Dengan mengetahui kebutuhan kalori harian yang akurat, Anda dapat merencanakan p
     announcements = [
         {
             "id": 1,
-            "title": "Selamat Datang di NutriView Firebase Engine!",
-            "message": "NutriView kini ditenagai oleh On-Device AI YOLO26n dan Firebase Cloud Firestore untuk pelacakan nutrisi instan tanpa internet.",
+            "title": "Selamat Datang di OopsieEats Firebase Engine!",
+            "message": "OopsieEats kini ditenagai oleh On-Device AI YOLO26n dan Firebase Cloud Firestore untuk pelacakan nutrisi instan tanpa internet.",
             "type": "info",
             "is_active": True,
             "created_at": datetime.now(timezone.utc).isoformat(),
@@ -233,7 +233,7 @@ Dengan mengetahui kebutuhan kalori harian yang akurat, Anda dapat merencanakan p
 
 def main():
     print("==================================================")
-    print("   NutriView Cloud Firestore Migration Tool       ")
+    print("   OopsieEats Cloud Firestore Migration Tool       ")
     print("==================================================")
     db = init_firestore()
     seed_foods(db)

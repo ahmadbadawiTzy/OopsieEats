@@ -1,6 +1,6 @@
-# OopsieEats (NutriView) — Panduan Pengembangan & Standar Rekayasa
+# OopsieEats — Panduan Pengembangan & Standar Rekayasa
 
-Dokumen ini memuat panduan komprehensif bagi developer mengenai konvensi kode, arsitektur perangkat lunak, sistem desain antarmuka, serta penanganan error pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *NutriView*).
+Dokumen ini memuat panduan komprehensif bagi developer mengenai konvensi kode, arsitektur perangkat lunak, sistem desain antarmuka, serta penanganan error pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *OopsieEats*).
 
 ---
 

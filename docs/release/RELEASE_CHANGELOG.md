@@ -1,4 +1,4 @@
-# Changelog Rilis Produksi — OopsieEats (NutriView)
+# Changelog Rilis Produksi — OopsieEats (OopsieEats)
 
 Seluruh perubahan teknis, pengerasan keamanan (*security hardening*), penyelarasan kebijakan Google Play 2026, dan optimasi performa didokumentasikan di bawah ini.
 

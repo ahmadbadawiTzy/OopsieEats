@@ -1,6 +1,6 @@
-# DEPENDENCY & SUPPLY CHAIN SECURITY AUDIT — NUTRIVIEW
+# DEPENDENCY & SUPPLY CHAIN SECURITY AUDIT — OOPSIEEATS
 
-**Aplikasi**: NutriView — Food Nutrition Recognition & Daily Tracking  
+**Aplikasi**: OopsieEats — Food Nutrition Recognition & Daily Tracking  
 **Target Platform**: Android (SDK 36, Min SDK 23)  
 **Tanggal Audit**: 7 November 2026  
 **Auditor**: Senior Mobile Security & Dependency Specialist  
@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-Audit dependensi ini mengevaluasi seluruh library pihak ketiga (direct dependencies dan transitive dependencies) pada proyek **NutriView** untuk memastikan:
+Audit dependensi ini mengevaluasi seluruh library pihak ketiga (direct dependencies dan transitive dependencies) pada proyek **OopsieEats** untuk memastikan:
 1. Tidak ada kerentanan keamanan (CVE) atau package berbahaya.
 2. Lisensi open-source kompatibel untuk distribusi di Google Play Store.
 3. Kestabilan pada Android 15/16 (Target SDK 36) dan Dart 3.13 / Flutter 3.47.
@@ -57,7 +57,7 @@ Berdasarkan eksekusi `flutter pub outdated`:
 
 ## 4. Evaluasi Lisensi Hukum (Legal & IP Compliance)
 
-Seluruh dependensi yang digunakan NutriView menggunakan lisensi open-source permisif:
+Seluruh dependensi yang digunakan OopsieEats menggunakan lisensi open-source permisif:
 - **MIT License**
 - **BSD-3-Clause**
 - **Apache-2.0**

@@ -1,4 +1,4 @@
-# Dokumen Bukti Verifikasi Rilis & Kepatuhan — OopsieEats (NutriView)
+# Dokumen Bukti Verifikasi Rilis & Kepatuhan — OopsieEats (OopsieEats)
 
 **Tanggal Eksekusi:** 13 November 2026  
 **Environment:** Linux (x86_64), Flutter 3.47.8, Dart 3.13.7, Android Gradle Plugin 9.1.0, Gradle 9.3.1, Kotlin 2.4.0  
@@ -154,7 +154,7 @@ VALIDATION SUMMARY: 22 PASSED, 0 FAILED
 
 | Berkas Aset | Path Berkas | Format & Dimensi Aktual | Status |
 | :--- | :--- | :--- | :--- |
-| **App Icon** | `docs/branding/nutriview_playstore_512.png` | PNG 512 x 512, 32-bit RGBA | `PASS` |
+| **App Icon** | `docs/branding/oopsieeats_playstore_512.png` | PNG 512 x 512, 32-bit RGBA | `PASS` |
 | **Feature Graphic** | `docs/play_store_assets/final/feature_graphic_1024x500.png` | PNG 1024 x 500, 24-bit RGB | `PASS` |
 | **Screenshot 01** | `docs/play_store_assets/final/01_hero.png` | PNG 1080 x 1920 (9:16) | `PASS` |
 | **Screenshot 02** | `docs/play_store_assets/final/02_ai_scanner.png` | PNG 1080 x 1920 (9:16) | `PASS` |

@@ -1,5 +1,5 @@
 """
-NutriView Academic Project Implementation Report Generator
+OopsieEats Academic Project Implementation Report Generator
 Generates docs/project-report/project-implementation-report.docx
 Adheres strictly to academic documentation standards and MyFinance_Project_Report structure.
 """
@@ -51,7 +51,7 @@ def add_page_number_to_section(section):
     footer = section.footer
     p = footer.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    run = p.add_run("NutriView Implementation Report  |  Halaman ")
+    run = p.add_run("OopsieEats Implementation Report  |  Halaman ")
     run.font.name = "Times New Roman"
     run.font.size = Pt(9)
     run.font.color.rgb = RGBColor(100, 116, 139)
@@ -61,7 +61,7 @@ def add_page_number_to_section(section):
     fldSimple.set(qn('w:instr'), 'PAGE')
     p._element.append(fldSimple)
 
-def add_header_to_section(section, text="NUTRIVIEW | PROJECT IMPLEMENTATION REPORT"):
+def add_header_to_section(section, text="OOPSIEEATS | PROJECT IMPLEMENTATION REPORT"):
     header = section.header
     p = header.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.LEFT

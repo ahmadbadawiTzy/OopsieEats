@@ -1,7 +1,7 @@
-# SECURITY AUDIT & HARDENING REPORT — NUTRIVIEW
+# SECURITY AUDIT & HARDENING REPORT — OOPSIEEATS
 
-**Aplikasi**: NutriView — Food Nutrition Recognition & Daily Tracking  
-**Package**: `com.nutriview.nutriview`  
+**Aplikasi**: OopsieEats — Food Nutrition Recognition & Daily Tracking  
+**Package**: `com.oopsieeats.oopsieeats`  
 **Tanggal Audit**: 7 November 2026  
 **Auditor**: Senior Android Security Engineer & Firebase Security Auditor  
 **Scope**: Flutter Client, Android Platform Configuration, Firebase Auth & Cloud Firestore Security Rules  
@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-Audit keamanan komprehensif ini dilakukan untuk mengidentifikasi, memitigasi, dan memverifikasi postur keamanan aplikasi **NutriView** sebelum rilis ke publik.
+Audit keamanan komprehensif ini dilakukan untuk mengidentifikasi, memitigasi, dan memverifikasi postur keamanan aplikasi **OopsieEats** sebelum rilis ke publik.
 
 ### Skor Keamanan Keseluruhan: **GRADE A (HARDENED PRODUCTION POSTURE)**
 - **Critical Vulnerabilities**: 0 Ditemukan
@@ -35,7 +35,7 @@ Audit keamanan komprehensif ini dilakukan untuk mengidentifikasi, memitigasi, da
 ## 3. Audit Keamanan Firebase & Cloud Firestore
 
 ### A. Evaluasi Firestore Security Rules (`firestore.rules`)
-Aturan keamanan Firestore di NutriView telah diaudit menggunakan prinsip **Least Privilege** dan **Defense-in-Depth**:
+Aturan keamanan Firestore di OopsieEats telah diaudit menggunakan prinsip **Least Privilege** dan **Defense-in-Depth**:
 
 1. **Autentikasi & Kepemilikan Dokumen**:
    ```javascript
@@ -127,7 +127,7 @@ Aturan keamanan Firestore di NutriView telah diaudit menggunakan prinsip **Least
 ## 5. Rekomendasi Pasca-Rilis & Penguatan Lanjutan
 
 1. **Google Cloud Console API Key Restrictions**:
-   - Pada Google Cloud Console project `nutriview-943cd`, batasi Android API Key agar hanya dapat dipanggil oleh package `com.nutriview.nutriview` dengan SHA-1 fingerprint signing key resmi (Release Keystore & Play App Signing Key).
+   - Pada Google Cloud Console project `nutriview-943cd`, batasi Android API Key agar hanya dapat dipanggil oleh package `com.oopsieeats.oopsieeats` dengan SHA-1 fingerprint signing key resmi (Release Keystore & Play App Signing Key).
 2. **Firebase App Check**:
    - Mengaktifkan Firebase App Check dengan provider Play Integrity di masa mendatang untuk memverifikasi bahwa hanya binary resmi dari Play Store yang dapat mengakses layanan backend Firestore.
 3. **Continuous Dependency Scanning**:
@@ -137,4 +137,4 @@ Aturan keamanan Firestore di NutriView telah diaudit menggunakan prinsip **Least
 
 ## 6. Kesimpulan Keamanan
 
-NutriView telah memenuhi standar keamanan aplikasi mobile kelas produksi (*production-grade mobile security*). Tidak terdapat kerentanan kritis atau celah arsitektural yang membahayakan privasi dan data pengguna.
+OopsieEats telah memenuhi standar keamanan aplikasi mobile kelas produksi (*production-grade mobile security*). Tidak terdapat kerentanan kritis atau celah arsitektural yang membahayakan privasi dan data pengguna.

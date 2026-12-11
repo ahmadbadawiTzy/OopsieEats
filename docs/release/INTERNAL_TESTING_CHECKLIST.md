@@ -1,4 +1,4 @@
-# Checklist Pengujian Internal Testing — OopsieEats (NutriView)
+# Checklist Pengujian Internal Testing — OopsieEats
 
 **Tujuan Dokumen:** Memastikan seluruh alur kritis, integritas data, dan kompatibilitas sistem berjalan sempurna saat aplikasi diuji melalui jalur **Internal Testing** Google Play Store sebelum dipromosikan ke Closed Testing atau Production.
 

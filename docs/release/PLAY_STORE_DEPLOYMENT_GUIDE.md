@@ -1,4 +1,4 @@
-# PANDUAN LENGKAP MANUAL DEPLOYMENT OOPSIEEATS (NUTRIVIEW) KE GOOGLE PLAY STORE
+# PANDUAN LENGKAP MANUAL DEPLOYMENT OOPSIEEATS KE GOOGLE PLAY STORE
 
 **Dokumen Operasional Tunggal — Dari Persiapan Akun Hingga Rilis Produksi**  
 **Penyusun:** Senior Android Release Engineer & Google Play Console Deployment Specialist  
@@ -176,7 +176,7 @@ Unggah berkas-berkas berikut pada halaman **Main store listing**:
 
 | Nama Aset Visual | Spesifikasi Play Store | Lokasi Berkas di Repositori Proyek | Status |
 | :--- | :--- | :--- | :---: |
-| **App Icon** | 512 x 512 px, 32-bit PNG (maks. 1 MB) | `docs/branding/nutriview_playstore_512.png` | **READY** |
+| **App Icon** | 512 x 512 px, 32-bit PNG (maks. 1 MB) | `docs/branding/oopsieeats_playstore_512.png` | **READY** |
 | **Feature Graphic** | 1024 x 500 px, 24-bit PNG/JPEG (tanpa alpha) | `docs/play_store_assets/final/feature_graphic_1024x500.png` | **READY** |
 | **Screenshot 1** | 1080 x 1920 px (Hero & Value Prop) | `docs/play_store_assets/final/01_hero.png` | **READY** |
 | **Screenshot 2** | 1080 x 1920 px (AI Scanner on-device) | `docs/play_store_assets/final/02_ai_scanner.png` | **READY** |
@@ -400,7 +400,7 @@ Google Play menyediakan jalur pengujian bertingkat untuk memastikan aplikasi tid
 3. **Menambahkan Daftar Email Tester:**
    - Klik tab **Testers**.
    - Pada bagian *Email lists*, klik **Create email list**.
-   - Beri nama list: `Tester NutriView`.
+   - Beri nama list: `Tester OopsieEats`.
    - Masukkan minimal **15–20 alamat email Google (Gmail) aktif** milik rekan, kolega, atau komunitas penguji Anda *(Disarankan menyiapkan lebih dari 12 email untuk mengantisipasi tester yang lupa opt-in)*.
    - Klik **Save changes**.
 4. **Membuat Rilis Closed Testing:**

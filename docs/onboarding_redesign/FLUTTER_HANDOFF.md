@@ -1,6 +1,6 @@
 # Prompt Tahap 2 — Implementasi Flutter Native
 
-Jalankan di Claude Code **dari folder project NutriView** (folder `docs/onboarding_redesign/` ini sudah harus ada di sana).
+Jalankan di Claude Code **dari folder project OopsieEats** (folder `docs/onboarding_redesign/` ini sudah harus ada di sana).
 
 ---
 

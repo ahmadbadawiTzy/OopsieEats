@@ -1,4 +1,4 @@
-# NutriView — Onboarding Redesign (Extreme Neo-Brutalism)
+# OopsieEats — Onboarding Redesign (Extreme Neo-Brutalism)
 
 > **Status:** Tahap 1 (aset + HTML prototype) dan Tahap 2 (implementasi Flutter native, audit project, `flutter analyze`, `flutter test`, integrasi FTUE) **selesai dan terverifikasi 100%**.
 > Lihat `IMPLEMENTATION_REPORT.md` untuk dokumentasi arsitektur dan laporan verifikasi lengkap.

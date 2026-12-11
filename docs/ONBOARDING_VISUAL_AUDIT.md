@@ -1,7 +1,7 @@
-# NutriView (OopsieEats) — Premium Onboarding Carousel Visual Audit & Redesign Report
+# OopsieEats — Premium Onboarding Carousel Visual Audit & Redesign Report
 
-**Design Direction:** Neo-Brutalism Overkill (Official NutriView Green, Mint, Yellow, Cream, Orange, Sky Blue & Lavender Identity)  
-**Authoritative Source of Truth:** [`frontend/lib/core/neo_tokens.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/neo_tokens.dart) & [`frontend/lib/core/theme.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/theme.dart)  
+**Design Direction:** Neo-Brutalism Overkill (Official OopsieEats Green, Mint, Yellow, Cream, Orange, Sky Blue & Lavender Identity)
+**Authoritative Source of Truth:** [`frontend/lib/core/neo_tokens.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/neo_tokens.dart) & [`frontend/lib/core/theme.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/theme.dart)
 **Target Platform:** Flutter Mobile (Android & iOS)  
 **Module Scope:** `frontend/lib/features/onboarding/**`, `frontend/assets/onboarding/**`, `frontend/test/onboarding_test.dart`  
 **Audit Status:** Production-Verified (Zero Lints · 100% Tests Passing · High-DPI Rendered Screenshot QA Passed)
@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-This report documents the end-to-end visual audit, high-resolution asset enhancement, design-system alignment, and pixel-perfect Flutter implementation of the **NutriView (`OopsieEats`) Onboarding Carousel**.
+This report documents the end-to-end visual audit, high-resolution asset enhancement, design-system alignment, and pixel-perfect Flutter implementation of the **OopsieEats Onboarding Carousel**.
 
 ### Key Outcomes
 1. **100% Alignment with Official `NeoTokens` & `AppTheme` Brand Identity**: Every color, border width, corner radius, shadow offset, and motion curve in the onboarding module derives directly from [`NeoTokens`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/neo_tokens.dart) and [`AppTheme`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/theme.dart)—featuring dominant `NeoTokens.primaryGreen` (`#16A34A`) and `NeoTokens.mintGreen` (`#CCFF00`) compositions, high-impact `NeoTokens.vividYellow` (`#FFD600`) accents, `NeoTokens.warmBackground` (`#FBF9F4`) editorial copy decks, and nutrition-coded accents (`NeoTokens.orangeCarb`, `NeoTokens.skyBlue`, `NeoTokens.lavender`, `NeoTokens.cyan`). Zero pink or invented brand colors exist anywhere in the implementation.
@@ -24,7 +24,7 @@ This report documents the end-to-end visual audit, high-resolution asset enhance
 
 | Area | Previous State | Issue / Deficiency |
 | :--- | :--- | :--- |
-| **Token Duplication** | `OnboardingTokens` hardcoded separate hex values (`#17C964`, `#7BF1A8`, `#FFF6E8`, `#0A0A0A`) instead of referencing `NeoTokens`. | Created drift between onboarding and the rest of the NutriView application (`lib/core/neo_tokens.dart` & `lib/core/theme.dart`). |
+| **Token Duplication** | `OnboardingTokens` hardcoded separate hex values (`#17C964`, `#7BF1A8`, `#FFF6E8`, `#0A0A0A`) instead of referencing `NeoTokens`. | Created drift between onboarding and the rest of the OopsieEats application (`lib/core/neo_tokens.dart` & `lib/core/theme.dart`). |
 | **Portrait Sticker 1 (`onboarding_1_sticker.png`)** | `1792×2400` PNG (`3.28 MB`) with `152,400` semi-transparent Gaussian blur shadow pixels. | Muddy soft drop shadow clashed with Neo-Brutalism's zero-blur hard shadow rules and bloated bundle memory. |
 | **Portrait Stickers 2 & 3 (`onboarding_2_sticker.png`, `onboarding_3_sticker.png`)** | Low-resolution `576×797` PNGs (`~485 KB`) with jagged 1–2px dark edges and no hard offset shadow; Slide 2 had a rectangular notch in the top-crown white border (`y=51..95, x=230..360`). | Noticeably softer than Slide 1 on 3x DPI mobile displays; top-crown sticker cut looked unfinished. |
 | **Unused Food Assets** | `ayam_goreng.png`, `rendang.png`, and `wortel.png` existed in `frontend/assets/onboarding/food/` but were never rendered or precached. | Left 3 high-resolution Indonesian food illustrations completely unused. |
@@ -47,7 +47,7 @@ All original portrait assets remain untouched in `docs/onboarding_redesign/asset
 
 ---
 
-## 4. Phase 3 — Official NutriView `NeoTokens` Design System & Slide Architecture
+## 4. Phase 3 — Official OopsieEats `NeoTokens` Design System & Slide Architecture
 
 ### 4.1 Authoritative Color System ([`neo_tokens.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/neo_tokens.dart) -> [`onboarding_tokens.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/features/onboarding/models/onboarding_tokens.dart))
 - **`NeoTokens.primaryGreen` (`#16A34A`)**: Primary brand color (Slide 1 Hero Stage, Slide 2 Outer Target Halo, Slide 3 Sunburst Core, `RIWAYAT MAKAN` Header, Active Pagination Pill, Final `MULAI SEKARANG` CTA Button, Kicker Hard Shadows)
@@ -78,7 +78,7 @@ Rendered screenshots were captured directly from the live Flutter widget tree at
 - **Slide 3 (`Healthy Habits`)**: [`docs/design/onboarding_screenshots/slide_3_healthy_habits.png`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/docs/design/onboarding_screenshots/slide_3_healthy_habits.png)
 
 ### Visual QA Checklist Results (12/12 Passed)
-1. **Official NutriView `NeoTokens` Identity**: Verified — dominant `primaryGreen` and `mintGreen` compositions with `vividYellow`, `orangeCarb`, `skyBlue`, `lavender`, and `warmBackground` accents; zero pink or non-brand colors.
+1. **Official OopsieEats `NeoTokens` Identity**: Verified — dominant `primaryGreen` and `mintGreen` compositions with `vividYellow`, `orangeCarb`, `skyBlue`, `lavender`, and `warmBackground` accents; zero pink or non-brand colors.
 2. **Portrait Sticker Crispness & Identity Preservation**: Verified — all 3 portrait stickers render with razor-sharp white die-cut borders, solid `#0A0A0A` outlines, and hard offset shadows; facial features and the real Nasi Goreng plate are 100% intact.
 3. **Face Safe Zone Protection**: Verified — zero overlap on Slide 1, Slide 2, and Slide 3 both visually and via automated bounding-box intersection tests.
 4. **Food Prominence & Framing**: Verified — all 13 Indonesian food illustrations are vibrant, crisp, and framed with brutalist stamp cards or telemetry callouts.

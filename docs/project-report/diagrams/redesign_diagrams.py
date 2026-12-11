@@ -1,5 +1,5 @@
 """
-Professional Technical Diagram Redesign for NutriView Project Implementation Report.
+Professional Technical Diagram Redesign for OopsieEats Project Implementation Report.
 Adheres strictly to software engineering documentation standards:
 - Professional, restrained palette (Forest Green #166534, Slate #1E293B, Neutral Grays #F8FAFC, #E2E8F0, #CBD5E1)
 - Crisp typography, balanced padding, zero text overlaps, zero line crossings
@@ -172,7 +172,7 @@ def render_fig2_use_case():
     sys_rect = patches.FancyBboxPatch((27, 4), 70, 67, boxstyle="round,pad=0.5",
                                       facecolor="#FCFDFD", edgecolor="#94A3B8", linewidth=1.4, linestyle="--")
     ax.add_patch(sys_rect)
-    ax.text(62.0, 68, "Batasan Sistem: NutriView (Mobile App & Backend Service)",
+    ax.text(62.0, 68, "Batasan Sistem: OopsieEats (Mobile App & Backend Service)",
             ha="center", va="center", fontsize=8.5, fontweight="bold", color="#475569")
 
     # UML Actor Icon (Clean line art)
@@ -373,7 +373,7 @@ def render_fig4_wireframes():
             "header": "Layar Login",
             "has_nav": False,
             "elements": [
-                ("logo", "NutriView", "Nutrisi Cerdas & Pelacak Harian"),
+                ("logo", "OopsieEats", "Nutrisi Cerdas & Pelacak Harian"),
                 ("field", "Email", "ahmad.badawi@binainsani.ac.id"),
                 ("field", "Kata Sandi", "••••••••••••"),
                 ("btn", "MASUK KE APLIKASI"),

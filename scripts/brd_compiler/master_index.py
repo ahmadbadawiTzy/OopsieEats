@@ -52,7 +52,7 @@ def build_master_index(chapter_metadata_list):
         caption="Tabel M.1: Kontrol Metadata Dokumen Resmi Proyek",
         headers=["Parameter Metadata", "Nilai Konfigurasi Resmi", "Keterangan Audit"],
         rows=[
-            ["Nama Aplikasi Resmi", "OopsieEats", "Evolusi dari riset arsitektur awal NutriView"],
+            ["Nama Aplikasi Resmi", "OopsieEats", "Evolusi dari riset arsitektur awal OopsieEats"],
             ["Application Package ID", "com.oopsieeats.app", "Kunci identitas unik Google Play Store & Android Ecosystem"],
             ["Nomor Versi / Build", "1.0.0+2002 (Target SDK 36, compileSdk 36)", "Kepatuhan penuh standar Google Play API 2026"],
             ["Target Platform", "Android (minSdk 23) & iOS (iOS 13.0+)", "Cakupan 99.2% perangkat seluler aktif global"],

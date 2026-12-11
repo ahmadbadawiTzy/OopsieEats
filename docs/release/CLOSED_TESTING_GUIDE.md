@@ -1,4 +1,4 @@
-# Panduan Closed Testing Google Play (12 Testers / 14 Hari) — NutriView (`OopsieEats`)
+# Panduan Closed Testing Google Play (12 Testers / 14 Hari) — OopsieEats
 
 Untuk akun developer personal Google Play yang dibuat setelah 13 November 2023, Google Play mewajibkan **Closed Testing** dengan minimal **12 tester yang melakukan opt-in selama 14 hari berturut-turut** sebelum tombol **Apply for production** dibuka.
 

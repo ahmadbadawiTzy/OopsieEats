@@ -2,7 +2,7 @@
 
 ## 1. Role-Based Access Control (RBAC) Architecture
 
-NutriView implements strict multi-tiered RBAC enforced at both the client-side Route Guard and the server-side Cloud Firestore Security Rules.
+OopsieEats implements strict multi-tiered RBAC enforced at both the client-side Route Guard and the server-side Cloud Firestore Security Rules.
 
 ```mermaid
 graph TD

@@ -1,4 +1,4 @@
-# Panduan Build Rilis Android App Bundle (`.aab`) — NutriView (`OopsieEats`)
+# Panduan Build Rilis Android App Bundle (`.aab`) — OopsieEats
 
 Dokumen ini menjelaskan langkah-langkah terstandarisasi untuk membangun, memvalidasi, dan memelihara artifact rilis produksi **OopsieEats (`com.oopsieeats.app`)**.
 

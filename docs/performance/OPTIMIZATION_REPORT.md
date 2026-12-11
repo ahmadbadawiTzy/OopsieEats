@@ -1,4 +1,4 @@
-# NutriView — Comprehensive Performance Optimization & Production Audit Report
+# OopsieEats — Comprehensive Performance Optimization & Production Audit Report
 
 **Date of Completion:** 2026-10-28
 **Audit & Engineering Lead:** Senior Flutter Performance Engineer, Dart Runtime Specialist, Firebase Architect, On-Device ML Specialist
@@ -9,7 +9,7 @@
 
 ## 1. Executive Summary
 
-NutriView underwent an extreme, reproduction-backed performance optimization sprint. Prior to optimization, the application suffered from a severe 5.18-second cold startup delay caused by eager on-device YOLO model loading in `main()`, high idle memory consumption (370 MB PSS), unthrottled repetitive Firestore queries on keystroke food searches and date switching, and UI jank during food scanning due to image decoding on the main isolate.
+OopsieEats underwent an extreme, reproduction-backed performance optimization sprint. Prior to optimization, the application suffered from a severe 5.18-second cold startup delay caused by eager on-device YOLO model loading in `main()`, high idle memory consumption (370 MB PSS), unthrottled repetitive Firestore queries on keystroke food searches and date switching, and UI jank during food scanning due to image decoding on the main isolate.
 
 By systematically applying Dart background isolate offloading, asynchronous model warmup, in-memory repository caching with TTL and invalidation hooks, Firestore bounded caching (100MB), R8 minification, and symbol stripping, the app achieved:
 - **78.0% faster cold startup:** Dropped from **5,176 ms to 1,139 ms** on a physical Android 15 device.
@@ -78,14 +78,14 @@ By systematically applying Dart background isolate offloading, asynchronous mode
 
 | File | Nature of Change |
 | :--- | :--- |
-| [`frontend/lib/main.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/main.dart) | Asynchronous model warmup, 100MB bounded Firestore cache, onLogout repository cache invalidation |
-| [`frontend/lib/core/ml/yolo_detector.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/core/ml/yolo_detector.dart) | Isolate offloading (`Isolate.run`), 4-thread execution, hoisted output array parsing |
-| [`frontend/lib/data/repositories/food_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/data/repositories/food_repository.dart) | 10-minute in-memory cache, cache invalidation |
-| [`frontend/lib/data/repositories/meal_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/data/repositories/meal_repository.dart) | Direct single-day filtered query (`consumed_date`) |
-| [`frontend/lib/data/repositories/dashboard_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/data/repositories/dashboard_repository.dart) | 15-minute user target caching, cache invalidation |
-| [`frontend/lib/data/repositories/article_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/data/repositories/article_repository.dart) | 5-minute memory caching for categories and announcements |
-| [`frontend/lib/features/scanner/screens/food_search_modal.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/features/scanner/screens/food_search_modal.dart) | 250ms debouncer timer for food search input |
-| [`frontend/lib/features/auth/providers/auth_provider.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/lib/features/auth/providers/auth_provider.dart) | `onLogout` hook to purge repository caches on session termination |
-| [`frontend/android/app/build.gradle.kts`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/android/app/build.gradle.kts) | Enabled `isMinifyEnabled`, `isShrinkResources`, and ProGuard configuration |
-| [`frontend/android/app/proguard-rules.pro`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/android/app/proguard-rules.pro) | Added keep rules for Flutter, TFLite, Firebase, and Play Core |
-| [`frontend/test/scanner_benchmark_test.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/NutriView/frontend/test/scanner_benchmark_test.dart) | Regression benchmark test for isolate offloading and consecutive inferences |
+| [`frontend/lib/main.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/main.dart) | Asynchronous model warmup, 100MB bounded Firestore cache, onLogout repository cache invalidation |
+| [`frontend/lib/core/ml/yolo_detector.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/ml/yolo_detector.dart) | Isolate offloading (`Isolate.run`), 4-thread execution, hoisted output array parsing |
+| [`frontend/lib/data/repositories/food_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/data/repositories/food_repository.dart) | 10-minute in-memory cache, cache invalidation |
+| [`frontend/lib/data/repositories/meal_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/data/repositories/meal_repository.dart) | Direct single-day filtered query (`consumed_date`) |
+| [`frontend/lib/data/repositories/dashboard_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/data/repositories/dashboard_repository.dart) | 15-minute user target caching, cache invalidation |
+| [`frontend/lib/data/repositories/article_repository.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/data/repositories/article_repository.dart) | 5-minute memory caching for categories and announcements |
+| [`frontend/lib/features/scanner/screens/food_search_modal.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/features/scanner/screens/food_search_modal.dart) | 250ms debouncer timer for food search input |
+| [`frontend/lib/features/auth/providers/auth_provider.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/features/auth/providers/auth_provider.dart) | `onLogout` hook to purge repository caches on session termination |
+| [`frontend/android/app/build.gradle.kts`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/android/app/build.gradle.kts) | Enabled `isMinifyEnabled`, `isShrinkResources`, and ProGuard configuration |
+| [`frontend/android/app/proguard-rules.pro`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/android/app/proguard-rules.pro) | Added keep rules for Flutter, TFLite, Firebase, and Play Core |
+| [`frontend/test/scanner_benchmark_test.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/test/scanner_benchmark_test.dart) | Regression benchmark test for isolate offloading and consecutive inferences |

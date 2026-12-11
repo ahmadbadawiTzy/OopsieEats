@@ -1,7 +1,7 @@
-# GOOGLE PLAY READINESS AUDIT — NUTRIVIEW
+# GOOGLE PLAY READINESS AUDIT — OOPSIEEATS
 
-**Aplikasi**: NutriView — Food Nutrition Recognition & Daily Tracking  
-**Package Name / Application ID**: `com.nutriview.nutriview`  
+**Aplikasi**: OopsieEats — Food Nutrition Recognition & Daily Tracking  
+**Package Name / Application ID**: `com.oopsieeats.oopsieeats`  
 **Versi Rilis**: `1.0.0+2002`  
 **Flutter SDK**: `3.47.8` (channel stable) | **Dart SDK**: `3.13.7`  
 **Target SDK**: `36` (Android 16 preview / Android 15+) | **Compile SDK**: `36` | **Min SDK**: `23` (Android 6.0 Marshmallow)  
@@ -12,7 +12,7 @@
 
 ## 1. Executive Summary
 
-Audit kesiapan rilis Google Play Store ini mengevaluasi kepatuhan teknis, administratif, dan kebijakan privasi aplikasi **NutriView** terhadap standar Google Play Developer Policy terbaru.
+Audit kesiapan rilis Google Play Store ini mengevaluasi kepatuhan teknis, administratif, dan kebijakan privasi aplikasi **OopsieEats** terhadap standar Google Play Developer Policy terbaru.
 
 ### Status Kesiapan Keseluruhan: **READY FOR STORE SUBMISSION (WITH PRE-FLIGHT CONSOLE CHECKLIST)**
 - **Technical Compliance**: 100% Memenuhi (Target SDK 36 > persyaratan minimum Play Store API 34).
@@ -24,7 +24,7 @@ Audit kesiapan rilis Google Play Store ini mengevaluasi kepatuhan teknis, admini
 
 ## 2. Technical Compliance Matrix
 
-| Parameter Kebijakan Google Play | Target / Persyaratan Google Play | Status NutriView Aktual | Evaluasi Teknis |
+| Parameter Kebijakan Google Play | Target / Persyaratan Google Play | Status OopsieEats Aktual | Evaluasi Teknis |
 | :--- | :--- | :--- | :--- |
 | **Target SDK Level** | Minimum API 34 (Android 14) untuk rilis/update baru | **API 36** (`targetSdk = 36`) | **PASS** — Melebihi standar minimum Google Play. |
 | **Compile SDK Level** | Kompatibel dengan Android Gradle Plugin | **API 36** (`compileSdk = 36`) | **PASS** — Menggunakan API level platform terbaru. |
@@ -92,12 +92,12 @@ Developer wajib mengisi kuesioner Data Safety di Google Play Console dengan rinc
   - Melakukan cascading purge: menghapus batch dokumen `users/{uid}/meals`, dokumen `users/{uid}`, dan akun `firebase_auth`.
   - Terverifikasi 100% melalui `test/account_deletion_test.dart`.
 - **Implementasi URL Eksternal**:
-  - URL formulir web penghapusan data harus didaftarkan di Play Console (misal: `https://github.com/ahmadbadawiTzy/NutriView#account-deletion` atau halaman support resmi).
+  - URL formulir web penghapusan data harus didaftarkan di Play Console (misal: `https://github.com/ahmadbadawiTzy/OopsieEats#account-deletion` atau halaman support resmi).
 
 ### C. Content Rating & Target Audience
 - **Target Audience**: 13 tahun ke atas (General Public / Health & Fitness).
-- **Anak di Bawah Umur (Families Policy)**: NutriView **TIDAK** menargetkan anak-anak di bawah 13 tahun sebagai audiens utama, sehingga tidak terikat kepatuhan Google Play Families Policy yang ketat.
-- **Iklan (Ads Policy)**: NutriView versi saat ini bersih dari SDK periklanan (AdMob, UnityAds, dll.), sehingga wajib dideklarasikan: *"Tidak, aplikasi saya tidak berisi iklan"* pada form deklarasi iklan.
+- **Anak di Bawah Umur (Families Policy)**: OopsieEats **TIDAK** menargetkan anak-anak di bawah 13 tahun sebagai audiens utama, sehingga tidak terikat kepatuhan Google Play Families Policy yang ketat.
+- **Iklan (Ads Policy)**: OopsieEats versi saat ini bersih dari SDK periklanan (AdMob, UnityAds, dll.), sehingga wajib dideklarasikan: *"Tidak, aplikasi saya tidak berisi iklan"* pada form deklarasi iklan.
 
 ---
 
@@ -128,4 +128,4 @@ Developer wajib mengisi kuesioner Data Safety di Google Play Console dengan rinc
 
 ## 6. Kesimpulan Audit
 
-Aplikasi **NutriView** memiliki integritas arsitektur dan kepatuhan yang luar biasa untuk distribusi Google Play Store. Seluruh parameter teknis telah divalidasi, pengerasan AndroidManifest telah diselesaikan, dan mekanisme privasi pengguna telah terpenuhi sepenuhnya.
+Aplikasi **OopsieEats** memiliki integritas arsitektur dan kepatuhan yang luar biasa untuk distribusi Google Play Store. Seluruh parameter teknis telah divalidasi, pengerasan AndroidManifest telah diselesaikan, dan mekanisme privasi pengguna telah terpenuhi sepenuhnya.

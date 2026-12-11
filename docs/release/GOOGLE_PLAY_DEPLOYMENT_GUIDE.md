@@ -1,4 +1,4 @@
-# Panduan Lengkap Deployment Google Play Console — OopsieEats (NutriView)
+# Panduan Lengkap Deployment Google Play Console — OopsieEats
 
 **Versi Target:** `1.0.0+2002` (`versionName: "1.0.0"`, `versionCode: 2002`)  
 **Package Name / Application ID:** `com.oopsieeats.app`  
@@ -60,7 +60,7 @@ Setelah rilis pertama diunggah:
 | **App Name** | Maks 30 karakter | `OopsieEats: Pindai & Cek Gizi` | Siap |
 | **Short Description** | Maks 80 karakter | `Kenali makananmu dari foto, cek kalori & gizi harian akurat berbasis TKPI.` *(74 karakter)* | Siap |
 | **Full Description** | Maks 4.000 karakter | Gunakan teks draf lengkap pada `docs/release/PLAY_STORE_LISTING_CHECKLIST.md` (bagian 2) | Siap |
-| **App Icon** | 512 x 512 px, PNG 32-bit | `docs/branding/nutriview_playstore_512.png` *(512x512 RGBA)* | `PASS` (Tersedia) |
+| **App Icon** | 512 x 512 px, PNG 32-bit | `docs/branding/oopsieeats_playstore_512.png` *(512x512 RGBA)* | `PASS` (Tersedia) |
 | **Feature Graphic** | 1024 x 500 px, PNG 24-bit/RGB | `docs/play_store_assets/final/feature_graphic_1024x500.png` *(1024x500 RGB)* | `PASS` (Tersedia) |
 | **Phone Screenshots** | 1080 x 1920 px, 6 file PNG | `docs/play_store_assets/final/01_hero.png`<br>`docs/play_store_assets/final/02_ai_scanner.png`<br>`docs/play_store_assets/final/03_nutrition_analysis.png`<br>`docs/play_store_assets/final/04_meal_history.png`<br>`docs/play_store_assets/final/05_personal_profile.png`<br>`docs/play_store_assets/final/06_nutrition_articles.png` | `PASS` (Tersedia) |
 | **Category** | Dropdown | **Health & Fitness** | Siap |
@@ -95,7 +95,7 @@ Lengkapi seluruh formulir kebijakan berikut:
 - **Pilihan:** **"All or some functionality in my app is restricted"**
 - **Instruksi untuk Reviewer Google Play:**
   - Tambahkan 1 set kredensial akun uji coba aktif:
-    - *Email:* Sediakan akun uji (misal: `reviewer.nutriview@gmail.com`)
+    - *Email:* Sediakan akun uji (misal: `reviewer@example.test`)
     - *Password:* Masukkan password akun uji tersebut
     - *Instructions:* "Sign in using Email & Password. Biodata is pre-filled with normal physical metrics. Access Home, Scan tab, and Meal History to test food scanning and calorie calculation."
 

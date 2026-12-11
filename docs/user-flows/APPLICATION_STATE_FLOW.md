@@ -2,7 +2,7 @@
 
 ## 1. Multi-Provider State Architecture
 
-NutriView utilizes Provider (`ChangeNotifier`) for reactive state management, maintaining clear state boundaries and decoupled lifecycle domains across the application.
+OopsieEats utilizes Provider (`ChangeNotifier`) for reactive state management, maintaining clear state boundaries and decoupled lifecycle domains across the application.
 
 ```mermaid
 graph TD

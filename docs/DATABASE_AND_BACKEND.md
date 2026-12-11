@@ -1,6 +1,6 @@
-# OopsieEats (NutriView) — Arsitektur Basis Data & Layanan Backend
+# OopsieEats — Arsitektur Basis Data & Layanan Backend
 
-Dokumen ini mendokumentasikan spesifikasi teknis dan implementasi aktual basis data serta layanan backend pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *NutriView*).
+Dokumen ini mendokumentasikan spesifikasi teknis dan implementasi aktual basis data serta layanan backend pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *OopsieEats*).
 
 ---
 

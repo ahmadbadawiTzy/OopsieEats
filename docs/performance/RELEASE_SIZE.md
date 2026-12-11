@@ -1,4 +1,4 @@
-# NutriView — Release Package Size Analysis & Optimization Report
+# OopsieEats — Release Package Size Analysis & Optimization Report
 
 **Date:** 2026-10-28
 **Framework:** Flutter 3.47.5 / Dart 3.13.4

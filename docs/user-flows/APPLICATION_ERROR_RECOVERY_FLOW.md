@@ -2,7 +2,7 @@
 
 ## 1. System Resilience & Error Handling Architecture
 
-NutriView enforces structured error handling through `ErrorHandler`, `ApiException`, and transactional state rollbacks across all user interaction paths.
+OopsieEats enforces structured error handling through `ErrorHandler`, `ApiException`, and transactional state rollbacks across all user interaction paths.
 
 ```mermaid
 flowchart TD

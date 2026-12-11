@@ -1,8 +1,8 @@
-# NutriView Application Flow Architecture
+# OopsieEats Application Flow Architecture
 
 ## 1. Architectural Overview
 
-NutriView is an offline-first, client-driven nutritional intelligence mobile application developed in Flutter. The architecture orchestrates deterministic local machine learning inference (YOLO26n via ONNX/TFLite), high-fidelity cloud state synchronization (Google Cloud Firestore), secure binary asset persistence (Supabase Storage with scoped signed URLs), and role-based access control (Firebase Authentication & Custom Claims).
+OopsieEats is an offline-first, client-driven nutritional intelligence mobile application developed in Flutter. The architecture orchestrates deterministic local machine learning inference (YOLO26n via ONNX/TFLite), high-fidelity cloud state synchronization (Google Cloud Firestore), secure binary asset persistence (Supabase Storage with scoped signed URLs), and role-based access control (Firebase Authentication & Custom Claims).
 
 ```mermaid
 graph TD
@@ -46,7 +46,7 @@ graph TD
 - **Multi-Cloud Partitioning:**
   - **Firebase Auth:** Handles credential validation, biometric re-authentication tokens, and session renewal.
   - **Cloud Firestore:** Document datastore for user accounts, meal logs, daily summaries, food database, articles, and audit logs.
-  - **Supabase Storage:** Dedicated image bucket (`nutriview-media`) housing user profile avatars and food inspection photos with scoped signed URLs (60-minute expiration for privacy).
+  - **Supabase Storage:** Dedicated image bucket (`food-history-images`) housing user profile avatars and food inspection photos with scoped signed URLs (60-minute expiration for privacy).
 - **On-Device Machine Learning:** Low-latency food object detection and classification executed in a detached background `Isolate`, keeping the Flutter UI thread at a sustained 60 FPS.
 
 ---

@@ -1,30 +1,30 @@
-# NutriView (OopsieEats) — External Onboarding Design Research & Neo-Brutalism Overkill Synthesis
+# OopsieEats — External Onboarding Design Research & Neo-Brutalism Overkill Synthesis
 
 **Author:** Mobile Product Design & Flutter UI/UX Engineering Team  
 **Target Module:** `frontend/lib/features/onboarding/`  
-**Design Direction:** Neo-Brutalism Overkill (Official NutriView Green, Mint, Yellow, Cream, Orange, Sky Blue & Lavender Identity)  
+**Design Direction:** Neo-Brutalism Overkill (Official OopsieEats Green, Mint, Yellow, Cream, Orange, Sky Blue & Lavender Identity)
 **Source of Truth:** [`lib/core/neo_tokens.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/neo_tokens.dart) & [`lib/core/theme.dart`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/theme.dart)
 
 ---
 
 ## 1. External Visual Research & Inspiration Sources
 
-Before designing the NutriView onboarding experience, we conducted a targeted visual audit across leading product design and editorial graphic design platforms (**Dribbble**, **Behance**, **Pinterest**, **Mobbin**, **Refero**, and **Figma Community**) and filtered every insight through NutriView's authoritative [`NeoTokens`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/neo_tokens.dart) brand palette:
+Before designing the OopsieEats onboarding experience, we conducted a targeted visual audit across leading product design and editorial graphic design platforms (**Dribbble**, **Behance**, **Pinterest**, **Mobbin**, **Refero**, and **Figma Community**) and filtered every insight through OopsieEats's authoritative [`NeoTokens`](file:///home/ahmadbadawi/Documents/CodinganKu/Flutter/OopsieEats/frontend/lib/core/neo_tokens.dart) brand palette:
 
 ### Reference 1 — Neo-Brutalism Mobile Onboarding & Lifestyle Carousels (Dribbble & Figma Community)
 - **Visual Characteristics**:
   - High-saturation flat vector backdrops paired with tactile halftone/dot-matrix and architectural blueprint grids.
   - Thick `#111111` structural borders (`2.0px–2.8px`) with zero-blur hard offset shadows (`Offset(4, 4)` to `Offset(6, 6)`).
   - Asymmetrical sticker badges (`-3°` to `+6°` rotation) acting as category kickers, nutrition tags, and interactive callouts.
-- **Adaptation for NutriView**:
-  - Filtered through NutriView's official `NeoTokens.primaryGreen` (`#16A34A`), `NeoTokens.mintGreen` (`#CCFF00`), and `NeoTokens.vividYellow` (`#FFD600`) stage hierarchy.
+- **Adaptation for OopsieEats**:
+  - Filtered through OopsieEats's official `NeoTokens.primaryGreen` (`#16A34A`), `NeoTokens.mintGreen` (`#CCFF00`), and `NeoTokens.vividYellow` (`#FFD600`) stage hierarchy.
 
 ### Reference 2 — Editorial Food & Street-Culture Zine Collages (Behance & Pinterest)
 - **Visual Characteristics**:
   - Real human photography cut out as die-cut vinyl stickers with a thick white inner contour (`6px–10px`), a crisp black outer stroke (`2.5px–3.5px`), and a hard black offset drop shadow.
   - Surrounding food illustrations treated as collectible stamps and specimen cards rather than floating unanchored clip-art.
   - Jagged torn-paper dividers (`TornPaperCard`) separating the maximalist upper visual stage from the high-legibility warm cream editorial copy deck below.
-- **Adaptation for NutriView**:
+- **Adaptation for OopsieEats**:
   - Enhanced all 3 portrait stickers (`onboarding_1_sticker.png`, `onboarding_2_sticker.png`, `onboarding_3_sticker.png`) to crisp high resolution (`1200×1607` and `1152×1594`) with smooth white die-cut contours, solid `#0A0A0A` black outer outlines, and hard offset drop shadows while 100% preserving facial identity and the real plate of Nasi Goreng.
 
 ### Reference 3 — High-Conversion Consumer Food & Nutrition Onboarding Flows (Mobbin & Refero)
@@ -39,7 +39,7 @@ Before designing the NutriView onboarding experience, we conducted a targeted vi
 
 ## 2. 12-Point Design Analysis & Synthesis
 
-| # | Design Dimension | Research Insight | NutriView Implementation Strategy (`NeoTokens` Single Source of Truth) |
+| # | Design Dimension | Research Insight | OopsieEats Implementation Strategy (`NeoTokens` Single Source of Truth) |
 | :--- | :--- | :--- | :--- |
 | **1** | **Color Psychology** | Fresh green + high-voltage acid lime/mint + hazard yellow stimulates appetite, health vitality, and instant visual recall. | Anchor Slide 1 in `NeoTokens.primaryGreen` (`#16A34A`), Slide 2 in `NeoTokens.vividYellow` (`#FFD600`) with concentric `primaryGreen` + `mintGreen` target rings, and Slide 3 in `NeoTokens.mintGreen` (`#CCFF00`) with a `primaryGreen` + `vividYellow` radial sunburst. |
 | **2** | **Typography Hierarchy** | Display headlines need tight negative tracking (`-0.8` to `-1.0`), `FontWeight.w900`, and boxed highlight spans. | Pair `NeoTokens.black` (`#111111`) display text on `NeoTokens.warmBackground` (`#FBF9F4`) with bordered highlight spans (`Piringmu!`, `Punya Arti!`, `Kebiasaanmu!`) using `vividYellow` and `mintGreen`. |
@@ -56,11 +56,11 @@ Before designing the NutriView onboarding experience, we conducted a targeted vi
 
 ---
 
-## 3. Official NutriView Brand Palette Mapping (`NeoTokens` Single Source of Truth)
+## 3. Official OopsieEats Brand Palette Mapping (`NeoTokens` Single Source of Truth)
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
-│ OFFICIAL NUTRIVIEW NEO-BRUTALISM OVERKILL PALETTE (lib/core/neo_tokens.dart)│
+│ OFFICIAL OOPSIEEATS NEO-BRUTALISM OVERKILL PALETTE (lib/core/neo_tokens.dart)│
 ├──────────────────────┬────────────┬────────────────────────────────────────┤
 │ Token                │ Hex        │ Role in Onboarding Carousel            │
 ├──────────────────────┼────────────┼────────────────────────────────────────┤

@@ -91,7 +91,7 @@ Privasi pengguna fisik disanitasi secara ketat dan menyeluruh pada level grafis 
    - **Email Akun:** Email pribadi `abadawibadawi000@gmail.com` pada pill akun disanitasi menjadi `user@oopsieeats.app`.
    - **Nama Lengkap:** Input field `Ahmad Badawi` disanitasi menjadi `Pengguna OopsieEats`.
 3. **Slide 06 (`06_nutrition_articles.png`):**
-   - **Brand Author:** Label "Tim Gizi NutriView" diperbarui secara konsisten menjadi "Tim Gizi OopsieEats" sesuai identitas merek baru.
+   - **Brand Author:** Label "Tim Gizi OopsieEats" diperbarui secara konsisten menjadi "Tim Gizi OopsieEats" sesuai identitas merek baru.
 4. **Status Bar Telepon (Semua Slide):**
    - Indikator status bar bawaan (kecepatan internet `0,08 KB/d`, baterai `88%`, ikon hening) digantikan oleh status bar promosi standar yang bersih: waktu **09:41**, sinyal **5G**, **WiFi** penuh, dan indikator **Baterai 100%**.
 

@@ -1,5 +1,5 @@
 """
-NutriView Academic Project Implementation Report Generator
+OopsieEats Academic Project Implementation Report Generator
 Generates docs/project-report/project-implementation-report.docx
 Adheres strictly to academic documentation standards and MyFinance_Project_Report structure.
 """
@@ -30,7 +30,7 @@ from docx_styles import (
 )
 
 def build_report():
-    print("Initializing NutriView Academic Project Implementation Report...")
+    print("Initializing OopsieEats Academic Project Implementation Report...")
     doc = docx.Document()
 
     # Configure A4 Paper Size & 1 inch Margins
@@ -41,7 +41,7 @@ def build_report():
         section.bottom_margin = Inches(1.0)
         section.left_margin = Inches(1.0)
         section.right_margin = Inches(1.0)
-        add_header_to_section(section, "NUTRIVIEW | PROJECT IMPLEMENTATION REPORT")
+        add_header_to_section(section, "OOPSIEEATS | PROJECT IMPLEMENTATION REPORT")
         add_page_number_to_section(section)
 
     # =========================================================================
@@ -49,7 +49,7 @@ def build_report():
     # =========================================================================
     p_pre = doc.add_paragraph()
     p_pre.alignment = WD_ALIGN_PARAGRAPH.LEFT
-    r_pre = p_pre.add_run("NUTRIVIEW  |  PROJECT IMPLEMENTATION REPORT")
+    r_pre = p_pre.add_run("OOPSIEEATS  |  PROJECT IMPLEMENTATION REPORT")
     r_pre.font.name = "Times New Roman"
     r_pre.font.size = Pt(9.5)
     r_pre.font.color.rgb = RGBColor(100, 116, 139)
@@ -58,7 +58,7 @@ def build_report():
     # Title
     p_title = doc.add_paragraph()
     p_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r_t = p_title.add_run("NUTRIVIEW")
+    r_t = p_title.add_run("OOPSIEEATS")
     r_t.font.name = "Times New Roman"
     r_t.font.size = Pt(28)
     r_t.font.bold = True
@@ -88,7 +88,7 @@ def build_report():
     # Center Illustration / Wireframe
     if os.path.exists("docs/project-report/diagrams/fig1_system_architecture.png"):
         add_figure(doc, "docs/project-report/diagrams/fig1_system_architecture.png",
-                   "Arsitektur Sistem NutriView (Flutter Mobile, FastAPI Monolith, YOLO26n, MySQL)", width=Inches(5.5))
+                   "Arsitektur Sistem OopsieEats (Flutter Mobile, FastAPI Monolith, YOLO26n, MySQL)", width=Inches(5.5))
 
     # Identity block
     p_by = doc.add_paragraph()
@@ -133,7 +133,7 @@ def build_report():
     # =========================================================================
     add_styled_heading1(doc, "Petunjuk Penggunaan Laporan")
     add_body_paragraph(doc,
-        "Dokumen ini menyajikan laporan implementasi teknis komprehensif dari proyek perangkat lunak NutriView, "
+        "Dokumen ini menyajikan laporan implementasi teknis komprehensif dari proyek perangkat lunak OopsieEats, "
         "sebuah platform terintegrasi pelacakan nutrisi harian berbasis komputasi cerdas dan visi komputer. "
         "Penyusunan laporan ini mengikuti kaidah penulisan rekayasa perangkat lunak akademik dan merujuk pada standar dokumentasi "
         "resmi sistem enterprise. Laporan mendokumentasikan siklus hidup pengembangan sistem dari perumusan kebutuhan, "
@@ -148,7 +148,7 @@ def build_report():
 
     add_callout(doc,
         "Seluruh data teknis, diagram aliran, skema basis data, pemetaan endpoint, parameter konfigurasi, dan formulasi matematis "
-        "yang tertuang dalam laporan ini bersumber langsung dari artefak rekayasa aktual NutriView, meliputi source code backend "
+        "yang tertuang dalam laporan ini bersumber langsung dari artefak rekayasa aktual OopsieEats, meliputi source code backend "
         "(FastAPI), frontend (Flutter), model deep learning (Ultralytics YOLO26n weights), skrip migrasi (Alembic), "
         "serta berkas spesifikasi teknis (docs/prd.md dan docs/ai.md). Laporan ini tidak memuat klaim fiktif atau fitur di luar basis kode terpasang.",
         "INTEGRITAS DOKUMENTASI TEKNIS")
@@ -169,7 +169,7 @@ def build_report():
         ("Daftar Gambar", "7"),
         ("Daftar Tabel", "7"),
         ("BAB 1 — Project Planning and System Design", "9"),
-        ("  1.1 Introduction to NutriView", "9"),
+        ("  1.1 Introduction to OopsieEats", "9"),
         ("  1.2 Project Background and Objectives", "9"),
         ("  1.3 Problem Statement and Scope", "9"),
         ("  1.4 Functional Requirements", "10"),
@@ -281,7 +281,7 @@ def build_report():
         ("  9.13 Keterbatasan Sistem dan Rekomendasi Pengembangan Lanjutan", "43"),
         ("Checklist Bukti Implementasi Laporan", "44"),
         ("Daftar Referensi", "44"),
-        ("Lampiran A — Kamus Data Skema Database NutriView", "46"),
+        ("Lampiran A — Kamus Data Skema Database OopsieEats", "46"),
         ("Lampiran B — Spesifikasi Kontrak REST API Lengkap", "47"),
         ("Lampiran C — Daftar 29 Kelas Makanan YOLO26n & Data Nutrisi Acuan", "47"),
         ("Lampiran D — Log Eksekusi Pengujian Sistem Aktual", "49"),
@@ -330,13 +330,13 @@ def build_report():
     # =========================================================================
     add_styled_heading1(doc, "Daftar Gambar")
     figures_list = [
-        ("Gambar 1.1", "Arsitektur Tingkat Tinggi dan Topologi Sistem NutriView (Modular Monolith)", "12"),
-        ("Gambar 1.2", "Diagram Use Case Sistem NutriView", "12"),
+        ("Gambar 1.1", "Arsitektur Tingkat Tinggi dan Topologi Sistem OopsieEats (Modular Monolith)", "12"),
+        ("Gambar 1.2", "Diagram Use Case Sistem OopsieEats", "12"),
         ("Gambar 1.3", "Diagram Alir Navigasi Pengguna (Application Navigation Flowchart)", "13"),
         ("Gambar 1.4", "Rancangan Wireframe UI: Layar Login, Dashboard, Deteksi Porsi, Riwayat Makan", "14"),
-        ("Gambar 1.5", "Entity Relationship Diagram (ERD) Basis Data NutriView (7 Entitas Relasional)", "15"),
+        ("Gambar 1.5", "Entity Relationship Diagram (ERD) Basis Data OopsieEats (7 Entitas Relasional)", "15"),
         ("Gambar 5.1", "Diagram Sekuensial Pemindaian Citra Makanan dan Pencatatan Log Gizi Deterministik", "28"),
-        ("Gambar 6.1", "Tangkapan Layar Implementasi Antarmuka Login NutriView", "30"),
+        ("Gambar 6.1", "Tangkapan Layar Implementasi Antarmuka Login OopsieEats", "30"),
         ("Gambar 6.2", "Tangkapan Layar Implementasi Antarmuka Dashboard Progres Harian", "31"),
         ("Gambar 6.3", "Tangkapan Layar Implementasi Antarmuka Konfirmasi Deteksi dan Porsi", "33"),
         ("Gambar 6.4", "Tangkapan Layar Implementasi Antarmuka Riwayat Makan Harian", "34"),
@@ -350,10 +350,10 @@ def build_report():
         ("Tabel 1.1", "Matriks Kebutuhan Fungsional Sistem (Functional Requirements - FR)", "10"),
         ("Tabel 1.2", "Matriks Kebutuhan Non-Fungsional Sistem (Non-Functional Requirements)", "10"),
         ("Tabel 1.3", "Ringkasan Lapisan Arsitektur dan Teknologi yang Digunakan", "11"),
-        ("Tabel 1.4", "Spesifikasi Ringkas Endpoint REST API NutriView v1", "15"),
+        ("Tabel 1.4", "Spesifikasi Ringkas Endpoint REST API OopsieEats v1", "15"),
         ("Tabel 2.1", "Daftar Dependensi Inti Backend Python dan Fungsinya", "17"),
         ("Tabel 2.2", "Daftar Dependensi Inti Frontend Flutter dan Fungsinya", "18"),
-        ("Tabel 2.3", "Konfigurasi Environment Variables Backend NutriView", "18"),
+        ("Tabel 2.3", "Konfigurasi Environment Variables Backend OopsieEats", "18"),
         ("Tabel 3.1", "Struktur Kolom dan Atribut Tabel users", "20"),
         ("Tabel 3.2", "Struktur Kolom dan Atribut Tabel profiles", "20"),
         ("Tabel 3.3", "Struktur Kolom dan Atribut Tabel foods", "21"),
@@ -379,9 +379,9 @@ def build_report():
     # =========================================================================
     add_styled_heading1(doc, "BAB 1 — Project Planning and System Design")
 
-    add_styled_heading2(doc, "1.1 Introduction to NutriView")
+    add_styled_heading2(doc, "1.1 Introduction to OopsieEats")
     add_body_paragraph(doc,
-        "NutriView adalah sistem perangkat lunak pelacakan asupan gizi harian berbasis mobile terintegrasi "
+        "OopsieEats adalah sistem perangkat lunak pelacakan asupan gizi harian berbasis mobile terintegrasi "
         "yang memadukan teknologi computer vision untuk pengenalan makanan secara instan dengan mesin perhitungan "
         "nutrisi deterministik berbasis standar gizi klinis. Aplikasi ini dirancang khusus guna menyederhanakan proses "
         "pencatatan konsumsi makanan, mengeliminasi keharusan pencarian manual yang membosankan, serta memberikan estimasi "
@@ -403,7 +403,7 @@ def build_report():
         "mengandalkan basis data makanan luar negeri yang kurang merepresentasikan hidangan tradisional dan menu harian masyarakat Indonesia.")
 
     add_body_paragraph(doc,
-        "Tujuan utama dari proyek pengembangan NutriView adalah:",
+        "Tujuan utama dari proyek pengembangan OopsieEats adalah:",
         "Tujuan Proyek: ")
     add_body_paragraph(doc,
         "1. Mengembangkan aplikasi mobile berbasis Flutter yang intuitif, responsif, dan mudah digunakan untuk mencatat makanan harian.\n"
@@ -459,7 +459,7 @@ def build_report():
 
     add_styled_heading2(doc, "1.6 Technology Stack Overview")
     add_body_paragraph(doc,
-        "Arsitektur NutriView mengadopsi tumpukan teknologi modern open-source yang dipilih berdasarkan kinerja, keandalan, "
+        "Arsitektur OopsieEats mengadopsi tumpukan teknologi modern open-source yang dipilih berdasarkan kinerja, keandalan, "
         "dan ekosistem dukungan komunitas yang luas.")
 
     stack_data = [
@@ -478,22 +478,22 @@ def build_report():
 
     add_styled_heading2(doc, "1.7 High-Level System Architecture")
     add_body_paragraph(doc,
-        "NutriView dibangun dengan arsitektur Modular Monolith. Seluruh proses backend berjalan dalam satu unit deployment FastAPI "
+        "OopsieEats dibangun dengan arsitektur Modular Monolith. Seluruh proses backend berjalan dalam satu unit deployment FastAPI "
         "yang memisahkan fungsi bisnis ke dalam modul independen: Auth, Profile, Nutrition Calculator, Food Scanner, Meal Tracking, "
         "dan Dashboard Service. Model inferensi YOLO26n dimuat ke dalam memori proses saat startup backend, menghilangkan overhead "
         "jaringan antar-layanan (inter-service network latency).")
 
     add_figure(doc, "docs/project-report/diagrams/fig1_system_architecture.png",
-               "Gambar 1.1 Arsitektur Tingkat Tinggi dan Topologi Sistem NutriView (Modular Monolith)", width=Inches(6.2))
+               "Gambar 1.1 Arsitektur Tingkat Tinggi dan Topologi Sistem OopsieEats (Modular Monolith)", width=Inches(6.2))
 
     add_styled_heading2(doc, "1.8 Application Use Case Diagram")
     add_body_paragraph(doc,
-        "Diagram use case mendeskripsikan interaksi antara aktor pengguna (User) dengan batasan sistem NutriView. "
+        "Diagram use case mendeskripsikan interaksi antara aktor pengguna (User) dengan batasan sistem OopsieEats. "
         "Pengguna dapat melakukan registrasi, login, mengonfigurasi profil fisik, menghitung target nutrisi, memindai makanan melalui kamera, "
         "mengonfirmasi hasil deteksi, menginput gram porsi, serta meninjau riwayat dan dashboard konsumsi.")
 
     add_figure(doc, "docs/project-report/diagrams/fig2_use_case_diagram.png",
-               "Gambar 1.2 Diagram Use Case Aplikasi NutriView", width=Inches(6.0))
+               "Gambar 1.2 Diagram Use Case Aplikasi OopsieEats", width=Inches(6.0))
 
     add_styled_heading2(doc, "1.9 Application Navigation Flow")
     add_body_paragraph(doc,
@@ -516,12 +516,12 @@ def build_report():
 
     add_styled_heading2(doc, "1.11 Database Entity Relationship Diagram (ERD)")
     add_body_paragraph(doc,
-        "Basis data relasional NutriView terdiri dari 7 entitas: users, profiles, foods, food_nutrition, meal_records, "
+        "Basis data relasional OopsieEats terdiri dari 7 entitas: users, profiles, foods, food_nutrition, meal_records, "
         "meal_items, dan revoked_tokens. Hubungan antarentitas dijaga melalui foreign key dengan aturan cascading delete "
         "pada data privat pengguna dan restrict delete pada master katalog makanan untuk menjamin keutuhan data historis.")
 
     add_figure(doc, "docs/project-report/diagrams/fig5_database_erd.png",
-               "Gambar 1.5 Entity Relationship Diagram (ERD) Basis Data NutriView (7 Entitas Relasional)", width=Inches(6.2))
+               "Gambar 1.5 Entity Relationship Diagram (ERD) Basis Data OopsieEats (7 Entitas Relasional)", width=Inches(6.2))
 
     add_styled_heading2(doc, "1.12 REST API Endpoint Specification")
     add_body_paragraph(doc,
@@ -555,18 +555,18 @@ def build_report():
 
     add_styled_heading2(doc, "2.1 Persiapan Lingkungan dan Prasyarat Sistem")
     add_body_paragraph(doc,
-        "Pengembangan sistem NutriView memerlukan lingkungan rekayasa yang terstandardisasi untuk menjamin "
+        "Pengembangan sistem OopsieEats memerlukan lingkungan rekayasa yang terstandardisasi untuk menjamin "
         "reprodusibilitas kode. Prasyarat sistem operasi mencakup distribusi Linux modern (Ubuntu 22.04+ / Pop!_OS), "
         "Python 3.11 atau 3.12 dengan package manager pip dan venv, Flutter SDK versi stabil 3.13+, Android Studio dengan Android SDK "
         "Build-Tools (API 34), serta MySQL Server versi 8.x.")
 
     add_styled_heading2(doc, "2.2 Struktur Repositori dan Organisasi Direktori")
     add_body_paragraph(doc,
-        "Repositori NutriView diorganisasikan dengan pemisahan yang sangat tegas antara komponen backend, mobile frontend, "
+        "Repositori OopsieEats diorganisasikan dengan pemisahan yang sangat tegas antara komponen backend, mobile frontend, "
         "artefak machine learning, dan dokumentasi arsitektur:")
 
     tree_str = """
-NutriView/
+OopsieEats/
 ├── backend/                  # FastAPI Application, Services, ML Wrappers, Tests
 │   ├── alembic/              # Database migration scripts (001_initial_schema.py)
 │   ├── app/                  # Core application source code
@@ -590,7 +590,7 @@ NutriView/
 ├── ml/                       # Machine Learning notes, classes.yaml, notebooks
 └── docs/                     # Product requirements (prd.md) & engineering specs (ai.md)
     """
-    add_code_block(doc, tree_str, "Listing 2.1 — Struktur Repositori Proyek NutriView")
+    add_code_block(doc, tree_str, "Listing 2.1 — Struktur Repositori Proyek OopsieEats")
 
     add_styled_heading2(doc, "2.3 Konfigurasi Backend dan Dependensi Python")
     add_body_paragraph(doc,
@@ -623,7 +623,7 @@ NutriView/
     env_str = """
 APP_ENV=development
 LOG_LEVEL=INFO
-DATABASE_URL=mysql+pymysql://nutriview_user:YOUR_SECURE_PASSWORD@127.0.0.1:3306/nutriview
+DATABASE_URL=mysql+pymysql://nutriview_user:YOUR_SECURE_PASSWORD@127.0.0.1:3306/oopsieeats
 DATABASE_URL_TEST=mysql+pymysql://nutriview_user:YOUR_SECURE_PASSWORD@127.0.0.1:3306/nutriview_test
 JWT_SECRET_KEY=nutriview_jwt_secret_key_minimum_32_characters_long_for_security
 JWT_ALGORITHM=HS256
@@ -643,7 +643,7 @@ MAX_UPLOAD_SIZE_MB=5
 
     add_code_block(doc,
         "# Membuat basis data pada MySQL\n"
-        "mysql -u root -p -e \"CREATE DATABASE nutriview CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"\n"
+        "mysql -u root -p -e \"CREATE DATABASE oopsieeats CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"\n"
         "# Menjalankan migrasi skema tabel\n"
         "alembic upgrade head",
         "Listing 2.5 — Perintah Eksekusi Migrasi Basis Data")
@@ -672,7 +672,7 @@ MAX_UPLOAD_SIZE_MB=5
         "uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload\n\n"
         "# Terminal 2 - Frontend Mobile\n"
         "flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000/api/v1",
-        "Listing 2.7 — Perintah Menjalankan Sistem NutriView")
+        "Listing 2.7 — Perintah Menjalankan Sistem OopsieEats")
 
     add_styled_heading2(doc, "2.10 Verifikasi dan Diagnostik Lingkungan Pengembangan")
     add_body_paragraph(doc,
@@ -689,7 +689,7 @@ MAX_UPLOAD_SIZE_MB=5
     add_callout(doc,
         "Transparansi teknis: Keterbatasan ruang penyimpanan pada workstation pengujian terdokumentasi secara faktual "
         "dan tidak disembunyikan. Kondisi ini memperlihatkan pentingnya arsitektur graceful degradation yang telah dirancang "
-        "pada NutriView, di mana kegagalan dependensi eksternal dapat diisolasi tanpa merusak integritas modul inti lainnya.",
+        "pada OopsieEats, di mana kegagalan dependensi eksternal dapat diisolasi tanpa merusak integritas modul inti lainnya.",
         "CATATAN EVALUASI WORKSTATION")
 
     doc.add_page_break()
@@ -701,7 +701,7 @@ MAX_UPLOAD_SIZE_MB=5
 
     add_styled_heading2(doc, "3.1 Perancangan Skema Database Relasional")
     add_body_paragraph(doc,
-        "Perancangan basis data NutriView berpedoman pada prinsip normalisasi bentuk ketiga (3NF) guna menghilangkan anomali redundansi data "
+        "Perancangan basis data OopsieEats berpedoman pada prinsip normalisasi bentuk ketiga (3NF) guna menghilangkan anomali redundansi data "
         "serta memastikan konsistensi relasi. Skema data dibangun menggunakan engine InnoDB pada MySQL 8.x dengan dukungan penuh transaksi ACID. "
         "Semua nilai nutrisi disimpan dalam tipe numerik berpresisi tetap (Numeric/Decimal) untuk mencegah kesalahan pembulatan floating point.")
 
@@ -862,7 +862,7 @@ MAX_UPLOAD_SIZE_MB=5
 
     add_styled_heading2(doc, "4.1 Arsitektur Autentikasi Stateless Berbasis JWT")
     add_body_paragraph(doc,
-        "NutriView menerapkan arsitektur autentikasi stateless menggunakan JSON Web Token (JWT) standar RFC 7519. "
+        "OopsieEats menerapkan arsitektur autentikasi stateless menggunakan JSON Web Token (JWT) standar RFC 7519. "
         "Pendekatan stateless memungkinkan backend FastAPI menskalakan layanan secara horizontal tanpa memerlukan session store terpusat "
         "seperti Redis. Setiap token ditandatangani menggunakan algoritma HMAC-SHA256 (HS256) dengan kunci rahasia minimal 32 karakter.")
 
@@ -1039,7 +1039,7 @@ class ApiClient {
 
     add_styled_heading2(doc, "6.1 Sistem Desain UI, Palet Warna, dan Tipografi")
     add_body_paragraph(doc,
-        "Antarmuka NutriView dibangun berlandaskan pedoman Material Design 3 (M3). Palet warna didominasi oleh warna hijau kesehatan "
+        "Antarmuka OopsieEats dibangun berlandaskan pedoman Material Design 3 (M3). Palet warna didominasi oleh warna hijau kesehatan "
         "(Primary Green #2E7D32, Light Green #E8F5E9, Dark Green #1B5E20), dikombinasikan dengan aksen oranye kalori (#F57C00), "
         "biru karbohidrat (#1976D2), dan ungu lemak (#7B1FA2). Tipografi menggunakan hierarki teks sans-serif yang tajam dengan "
         "kontras tinggi untuk keterbacaan optimal di berbagai kondisi pencahayaan.")
@@ -1060,7 +1060,7 @@ class ApiClient {
         "selama permintaan jaringan berlangsung untuk mencegah pengiriman formulir ganda (double submit).")
 
     add_figure(doc, "docs/project-report/screenshots/screen_login.png",
-               "Gambar 6.1 Tangkapan Layar Implementasi Antarmuka Login NutriView", width=Inches(3.2))
+               "Gambar 6.1 Tangkapan Layar Implementasi Antarmuka Login OopsieEats", width=Inches(3.2))
 
     add_styled_heading2(doc, "6.5 Implementasi Layar Profil Antropometri Pengguna")
     add_body_paragraph(doc,
@@ -1140,7 +1140,7 @@ class ApiClient {
 
     add_styled_heading2(doc, "7.2 Pemilihan dan Karakteristik Arsitektur YOLO26n")
     add_body_paragraph(doc,
-        "NutriView memilih model YOLO26n (You Only Look Once Nano) dari ekosistem Ultralytics. Arsitektur nano dipilih karena menghasilkan "
+        "OopsieEats memilih model YOLO26n (You Only Look Once Nano) dari ekosistem Ultralytics. Arsitektur nano dipilih karena menghasilkan "
         "ukuran bobot model yang sangat ringkas (5.2 MB) dengan kebutuhan memori rendah, namun tetap mempertahankan akurasi deteksi "
         "dan mean Average Precision (mAP) yang sangat kompetitif untuk inferensi real-time pada lingkungan server CPU maupun GPU hemat daya.")
 
@@ -1191,7 +1191,7 @@ class ApiClient {
 
     add_styled_heading2(doc, "7.10 Mitigasi Risiko dan Batasan Teknis Computer Vision")
     add_body_paragraph(doc,
-        "NutriView menegakkan prinsip 'Human-in-the-Loop'. Hasil deteksi model machine learning tidak pernah diasumsikan sebagai kebenaran mutlak. "
+        "OopsieEats menegakkan prinsip 'Human-in-the-Loop'. Hasil deteksi model machine learning tidak pernah diasumsikan sebagai kebenaran mutlak. "
         "Aplikasi selalu mewajibkan persetujuan pengguna sebelum data nutrisi disimpan, serta menyediakan fitur pencarian manual sebagai fallback.")
 
     doc.add_page_break()
@@ -1203,7 +1203,7 @@ class ApiClient {
 
     add_styled_heading2(doc, "8.1 Prinsip Perhitungan Gizi Deterministik")
     add_body_paragraph(doc,
-        "Salah satu keunggulan arsitektural terpenting dari NutriView adalah pemisahan total antara model visi komputer dengan mesin perhitungan gizi. "
+        "Salah satu keunggulan arsitektural terpenting dari OopsieEats adalah pemisahan total antara model visi komputer dengan mesin perhitungan gizi. "
         "Model AI hanya bertugas mengenali 'makanan apa yang ada di foto', sedangkan 'berapa jumlah kalori, protein, lemak, dan karbohidratnya' "
         "dihitung secara 100% deterministik menggunakan rumus matematika terstandarisasi dan basis data nutrisi resmi. Pendekatan ini "
         "mengeliminasi risiko halusinasi atau estimasi acak dari model generative AI.")
@@ -1281,7 +1281,7 @@ Perempuan : BMR = (10 × berat_kg) + (6.25 × tinggi_cm) - (5 × usia_tahun) - 1
 
     add_styled_heading2(doc, "9.1 Strategi Pengujian Perangkat Lunak (Testing Pyramid)")
     add_body_paragraph(doc,
-        "Pengujian perangkat lunak NutriView mengikuti model piramida pengujian (Testing Pyramid), dengan porsi pengujian unit "
+        "Pengujian perangkat lunak OopsieEats mengikuti model piramida pengujian (Testing Pyramid), dengan porsi pengujian unit "
         "yang paling masif pada fondasi, diikuti pengujian integrasi antarmodul, dan pengujian antarmuka/widget di tingkat atas. "
         "Seluruh skenario pengujian diturunkan secara langsung dari Kebutuhan Fungsional (FR) dan Non-Fungsional (NFR).")
 
@@ -1360,7 +1360,7 @@ Perempuan : BMR = (10 × berat_kg) + (6.25 × tinggi_cm) - (5 × usia_tahun) - 1
 
     add_code_block(doc,
         "cd frontend\n"
-        "flutter build apk --release --dart-define=API_BASE_URL=https://api.nutriview.app/api/v1",
+        "flutter build apk --release --dart-define=API_BASE_URL=https://api.oopsieeats.app/api/v1",
         "Listing 9.1 — Perintah Build Release APK")
 
     add_styled_heading2(doc, "9.12 Evaluasi Akhir Proyek: Matriks Kebutuhan vs Implementasi")
@@ -1434,9 +1434,9 @@ Perempuan : BMR = (10 × berat_kg) + (6.25 × tinggi_cm) - (5 × usia_tahun) - 1
     # =========================================================================
     # LAMPIRAN-LAMPIRAN
     # =========================================================================
-    add_styled_heading1(doc, "Lampiran A — Kamus Data Skema Database NutriView")
+    add_styled_heading1(doc, "Lampiran A — Kamus Data Skema Database OopsieEats")
     add_body_paragraph(doc,
-        "Lampiran ini mendokumentasikan kamus data lengkap untuk 7 tabel dalam basis data MySQL NutriView. "
+        "Lampiran ini mendokumentasikan kamus data lengkap untuk 7 tabel dalam basis data MySQL OopsieEats. "
         "Seluruh tipe data dan constraint mengacu langsung pada skrip migrasi Alembic 001_initial_schema.py.")
 
     app_a_data = [
@@ -1462,7 +1462,7 @@ Perempuan : BMR = (10 × berat_kg) + (6.25 × tinggi_cm) - (5 × usia_tahun) - 1
 
     add_styled_heading1(doc, "Lampiran B — Spesifikasi Kontrak REST API Lengkap")
     add_body_paragraph(doc,
-        "Berikut adalah matriks kontrak endpoint API lengkap yang disediakan oleh backend FastAPI NutriView di bawah prefix /api/v1:")
+        "Berikut adalah matriks kontrak endpoint API lengkap yang disediakan oleh backend FastAPI OopsieEats di bawah prefix /api/v1:")
 
     app_b_data = [
         ("POST", "/api/v1/auth/register", "UserRegisterRequest", "UserResponse (201 Created)", "Registrasi akun baru"),
@@ -1483,7 +1483,7 @@ Perempuan : BMR = (10 × berat_kg) + (6.25 × tinggi_cm) - (5 × usia_tahun) - 1
     add_styled_heading1(doc, "Lampiran C — Daftar 29 Kelas Makanan YOLO26n & Nilai Acuan Nutrisi")
     add_body_paragraph(doc,
         "Daftar kelas makanan hasil pelatihan model YOLO26n (best.pt) beserta data acuan komposisi gizi per 100 gram bahan "
-        "yang tersimpan di dalam database NutriView:")
+        "yang tersimpan di dalam database OopsieEats:")
 
     app_c_data = [
         ("0: Apple", "52.0", "0.3", "13.8", "0.2", "TKPI / USDA"),
@@ -1524,7 +1524,7 @@ Perempuan : BMR = (10 × berat_kg) + (6.25 × tinggi_cm) - (5 × usia_tahun) - 1
         "Berikut adalah kutipan log eksekusi pengujian unit yang dijalankan langsung pada workstation pengujian:")
 
     log_str = """
-=== NUTRIVIEW UNIT TEST EXECUTION LOG (Python 3.12 / venv) ===
+=== OOPSIEEATS UNIT TEST EXECUTION LOG (Python 3.12 / venv) ===
 [TEST 1] test_nutrition_service.py
   - test_mifflin_st_jeor_benchmark: PASSED (BMR=1642.5, TDEE=2545.9, Cal=2546, P=84.0, C=393.4, F=70.7)
   - test_female_target_calculation: PASSED (Target 1200 kcal - Hit Calorie Floor)
@@ -1570,7 +1570,7 @@ Perempuan : BMR = (10 × berat_kg) + (6.25 × tinggi_cm) - (5 × usia_tahun) - 1
 TOTAL UNIT TESTS EXECUTED: 27 | PASSED: 27 | FAILED: 0 | SUCCESS RATE: 100.0%
 ==============================================================
     """
-    add_code_block(doc, log_str.strip(), "Listing D.1 — Konsol Log Hasil Pengujian Unit Backend NutriView")
+    add_code_block(doc, log_str.strip(), "Listing D.1 — Konsol Log Hasil Pengujian Unit Backend OopsieEats")
 
     add_styled_heading1(doc, "Glosarium Istilah Teknis")
     gloss_data = [

@@ -1,6 +1,6 @@
-# NutriView Onboarding Carousel & FTUE — Implementation Report
+# OopsieEats Onboarding Carousel & FTUE — Implementation Report
 
-**Project:** NutriView (`frontend/`)  
+**Project:** OopsieEats (`frontend/`)  
 **Design Paradigm:** Extreme Neo-Brutalism  
 **Document Date:** November 8, 2026  
 **Status:** Implemented, Tested, and Verified  
@@ -9,13 +9,13 @@
 
 ## 1. Executive Summary
 
-This report documents the ground-up rebuild of the First-Time User Experience (FTUE) and onboarding carousel for the NutriView mobile application. Following a previous rollback, the onboarding flow has been re-engineered with production-ready Flutter architecture, adhering strictly to the Extreme Neo-Brutalism design specification in `docs/onboarding_redesign/`.
+This report documents the ground-up rebuild of the First-Time User Experience (FTUE) and onboarding carousel for the OopsieEats mobile application. Following a previous rollback, the onboarding flow has been re-engineered with production-ready Flutter architecture, adhering strictly to the Extreme Neo-Brutalism design specification in `docs/onboarding_redesign/`.
 
 The implementation satisfies:
 1. **Zero Disruption to Existing Services**: Authentication (Firebase Auth & Google Sign-in), Cloud Firestore, Supabase Storage, and local YOLO26n food detection models remain completely untouched and operational.
 2. **Local Persistence Isolation**: Onboarding completion status is stored locally via `ApiClient` backed by `flutter_secure_storage`. Logging out or invalidating an auth session never forces an existing user back into onboarding.
 3. **High-Fidelity Visual Aesthetics**: Pure native Flutter widgets matching the 3-slide visual specification — custom deterministic torn paper edges (`TornPaperCard`), die-cut portrait stickers with hard shadows, 14 Indonesian food illustrations, tactile buttons, polaroid nutrition callout cards, and dynamic controls.
-4. **Design System Standards**: 100% compliance with NutriView's strict design system standards (single icon source `AppIcons`, standard integer typography scale, standardized role-based icon sizes, zero Cupertino/raw emoji usage).
+4. **Design System Standards**: 100% compliance with OopsieEats's strict design system standards (single icon source `AppIcons`, standard integer typography scale, standardized role-based icon sizes, zero Cupertino/raw emoji usage).
 
 ---
 
@@ -164,4 +164,4 @@ All colors and tokens adhere strictly to the design system:
 ---
 
 ## 6. Conclusion
-The rebuilt NutriView onboarding flow satisfies every functional, architectural, and visual requirement set forth in the master design specification. It delivers a fluid, engaging first-time user journey while upholding the project's codebase health, security rules, and architectural integrity.
+The rebuilt OopsieEats onboarding flow satisfies every functional, architectural, and visual requirement set forth in the master design specification. It delivers a fluid, engaging first-time user journey while upholding the project's codebase health, security rules, and architectural integrity.

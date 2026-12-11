@@ -2,7 +2,7 @@
 
 ## 1. Declarative Navigation Architecture
 
-NutriView uses Flutter's native declarative routing map coupled with an assertive runtime Route Guard evaluated at application launch, state mutations, and route transitions.
+OopsieEats uses Flutter's native declarative routing map coupled with an assertive runtime Route Guard evaluated at application launch, state mutations, and route transitions.
 
 ```mermaid
 stateDiagram-v2

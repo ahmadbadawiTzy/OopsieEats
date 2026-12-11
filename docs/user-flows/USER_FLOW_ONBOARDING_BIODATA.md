@@ -37,7 +37,7 @@ flowchart TD
 
 ## 2. Parity Comparison: Onboarding vs Edit Mode
 
-NutriView uses a single unified form (`UnifiedBiodataForm`) to ensure 100% UI and validation parity across both onboarding and profile management.
+OopsieEats uses a single unified form (`UnifiedBiodataForm`) to ensure 100% UI and validation parity across both onboarding and profile management.
 
 | Aspect | Onboarding Mode (`CompleteProfileScreen`) | Edit Mode (`BiodataScreen`) |
 | :--- | :--- | :--- |

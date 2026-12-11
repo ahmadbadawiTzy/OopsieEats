@@ -1,4 +1,4 @@
-# Checklist Listing Google Play Store — NutriView (`OopsieEats`)
+# Checklist Listing Google Play Store — OopsieEats
 
 Gunakan daftar periksa dan draf teks siap pakai berikut saat melengkapi **Store settings** dan **Main store listing** di Google Play Console.
 

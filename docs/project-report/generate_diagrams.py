@@ -1,5 +1,5 @@
 """
-Script to generate all technical diagrams for NutriView Academic Project Implementation Report.
+Script to generate all technical diagrams for OopsieEats Academic Project Implementation Report.
 Produces clean, publication-grade diagrams using Matplotlib.
 """
 
@@ -23,7 +23,7 @@ def generate_system_architecture():
     ax.axis("off")
 
     # Title Banner
-    ax.text(50, 66, "NutriView — High-Level System Architecture & Deployment Topology", 
+    ax.text(50, 66, "OopsieEats — High-Level System Architecture & Deployment Topology", 
             ha="center", va="center", fontsize=13, fontweight="bold", color="#1E293B")
 
     # Layer 1: Client
@@ -121,14 +121,14 @@ def generate_use_case_diagram():
     ax.set_ylim(0, 75)
     ax.axis("off")
 
-    ax.text(50, 71, "NutriView — Use Case Diagram", ha="center", va="center",
+    ax.text(50, 71, "OopsieEats — Use Case Diagram", ha="center", va="center",
             fontsize=13, fontweight="bold", color="#1E293B")
 
     # System Boundary Box
     boundary = patches.Rectangle((30, 6), 65, 61, linewidth=1.5, edgecolor="#94A3B8",
                                  facecolor="#FAFAFA", linestyle="--")
     ax.add_patch(boundary)
-    ax.text(32, 65, "Sistem Aplikasi NutriView (Mobile & Backend)", fontsize=9,
+    ax.text(32, 65, "Sistem Aplikasi OopsieEats (Mobile & Backend)", fontsize=9,
             fontweight="bold", color="#475569")
 
     # Actor: User
@@ -186,7 +186,7 @@ def generate_navigation_flow():
     ax.set_ylim(0, 75)
     ax.axis("off")
 
-    ax.text(50, 71, "NutriView — Application Navigation Flowchart", ha="center", va="center",
+    ax.text(50, 71, "OopsieEats — Application Navigation Flowchart", ha="center", va="center",
             fontsize=13, fontweight="bold", color="#1E293B")
 
     # Step 1: Splash / Auth Gate
@@ -272,7 +272,7 @@ def generate_ui_wireframes():
 
     screens = [
         ("1. Layar Login", [
-            ("title", "NutriView"),
+            ("title", "OopsieEats"),
             ("subtitle", "Masuk ke Akun Anda"),
             ("input", "Email (pengguna@contoh.com)"),
             ("input", "Kata Sandi (••••••••)"),
@@ -420,7 +420,7 @@ def generate_database_erd():
     ax.set_ylim(0, 80)
     ax.axis("off")
 
-    ax.text(50, 77, "NutriView — Database Entity Relationship Diagram (ERD)", ha="center", va="center",
+    ax.text(50, 77, "OopsieEats — Database Entity Relationship Diagram (ERD)", ha="center", va="center",
             fontsize=13, fontweight="bold", color="#1E293B")
 
     # Table specifications
@@ -555,7 +555,7 @@ def generate_scan_sequence():
     ax.set_ylim(0, 80)
     ax.axis("off")
 
-    ax.text(50, 77, "NutriView — Food Detection & Meal Logging Sequence Diagram",
+    ax.text(50, 77, "OopsieEats — Food Detection & Meal Logging Sequence Diagram",
             ha="center", va="center", fontsize=12, fontweight="bold", color="#1E293B")
 
     lifelines = [
@@ -618,7 +618,7 @@ def generate_nutrition_calc_pipeline():
     ax.set_ylim(0, 70)
     ax.axis("off")
 
-    ax.text(50, 66, "NutriView — Deterministic Nutrition & Calorie Calculation Pipeline",
+    ax.text(50, 66, "OopsieEats — Deterministic Nutrition & Calorie Calculation Pipeline",
             ha="center", va="center", fontsize=12, fontweight="bold", color="#1E293B")
 
     # Step 1: Input anthropometry

@@ -1,6 +1,6 @@
-# OopsieEats (NutriView) — Arsitektur Machine Learning & Formulasi Gizi
+# OopsieEats — Arsitektur Machine Learning & Formulasi Gizi
 
-Dokumen ini mendokumentasikan spesifikasi teknis model kecerdasan buatan (*Computer Vision*), alur pra-pemrosesan citra, inferensi *on-device*, serta integrasi formulasi gizi deterministik pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *NutriView*).
+Dokumen ini mendokumentasikan spesifikasi teknis model kecerdasan buatan (*Computer Vision*), alur pra-pemrosesan citra, inferensi *on-device*, serta integrasi formulasi gizi deterministik pada aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis: *OopsieEats*).
 
 ---
 

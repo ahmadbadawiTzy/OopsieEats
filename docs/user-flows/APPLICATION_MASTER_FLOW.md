@@ -2,7 +2,7 @@
 
 ## 1. Executive Master Flow
 
-The Master Flow maps the complete lifecycle of a NutriView session from cold launch, authentication check, mandatory onboarding guard, primary dashboard interactions, food scanning inference, meal persistence, and administrative delegation.
+The Master Flow maps the complete lifecycle of a OopsieEats session from cold launch, authentication check, mandatory onboarding guard, primary dashboard interactions, food scanning inference, meal persistence, and administrative delegation.
 
 ```mermaid
 flowchart TD

@@ -1,6 +1,6 @@
-# OopsieEats (NutriView) — Arsitektur Sistem & Spesifikasi Teknis Perangkat Lunak
+# OopsieEats — Arsitektur Sistem & Spesifikasi Teknis Perangkat Lunak
 
-Dokumen ini mendokumentasikan arsitektur teknis menyeluruh aplikasi **OopsieEats** (`com.oopsieeats.app`, nama historis repositori: *NutriView*) berdasarkan implementasi kode aktual (*single source of truth*).
+Dokumen ini mendokumentasikan arsitektur teknis menyeluruh aplikasi **OopsieEats** (`com.oopsieeats.app`) berdasarkan implementasi kode aktual (*single source of truth*).
 
 ---
 

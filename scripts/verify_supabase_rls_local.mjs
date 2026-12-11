@@ -64,6 +64,8 @@ function syntheticToken(uid) {
     sub: uid,
     user_id: uid,
     role: 'authenticated',
+    email_verified: true,
+    auth_time: now,
     iat: now,
     exp: now + 3600,
   });
@@ -106,6 +108,8 @@ function customSyntheticToken(overrides = {}, secret = JWT_SECRET) {
     sub: UID_A,
     user_id: UID_A,
     role: 'authenticated',
+    email_verified: true,
+    auth_time: now,
     iat: now,
     exp: now + 3600,
     ...overrides,
