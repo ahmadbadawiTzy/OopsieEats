@@ -1143,7 +1143,7 @@ export const ContentPage: React.FC = () => {
 
                   <div className="neo-field">
                     <label className="neo-label" htmlFor="article-scheduled-at">
-                      Jadwal Terbit (Opsional)
+                      Rencana Waktu Terbit
                     </label>
                     <input
                       id="article-scheduled-at"
@@ -1156,7 +1156,7 @@ export const ContentPage: React.FC = () => {
                       }}
                     />
                     <FieldHelp>
-                      Catatan editorial jadwal terbit; penerbitan tetap memerlukan persetujuan izin <code>articles:publish</code>.
+                      Tanggal ini disimpan sebagai catatan editorial. Gunakan tombol Terbitkan untuk menerbitkan artikel.
                     </FieldHelp>
                   </div>
 

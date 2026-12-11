@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { CmsModuleKey, useAuth } from '../context/AuthContext';
 import { AccountStatusBadge, RoleBadge, UserAvatar } from './NeoComponents';
-import { ConfirmDialog, ReauthModal, ToastBanner } from './NeoPrimitives';
+import { ConfirmDialog, containDialogFocus, ReauthModal, ToastBanner } from './NeoPrimitives';
 import { OopsieEatsLogo } from './OopsieEatsLogo';
 import { AccountSettingsModal } from './AccountSettingsModal';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
@@ -46,6 +46,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     clearToast,
     isDirty,
     setIsDirty,
+    pendingHashModule,
+    clearPendingHashModule,
     reauthState,
     submitReauth,
     submitGoogleReauth,
@@ -58,7 +60,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [showHelpCenter, setShowHelpCenter] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [pendingNavTarget, setPendingNavTarget] = useState<CmsModuleKey | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeMenuRef = useRef<HTMLButtonElement>(null);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === '1';
@@ -69,15 +75,26 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
+    const workspace = workspaceRef.current;
+    const sidebar = sidebarRef.current;
+    const mobile = window.matchMedia('(max-width: 960px)');
+    const closeOnDesktop = () => {
+      if (!mobile.matches) setMobileMenuOpen(false);
+    };
+    mobile.addEventListener('change', closeOnDesktop);
+    closeMenuRef.current?.focus();
+    workspace?.setAttribute('inert', '');
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileMenuOpen(false);
-      }
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+      if (sidebar) containDialogFocus(e, sidebar);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      workspace?.removeAttribute('inert');
+      if (mobile.matches) menuButtonRef.current?.focus();
+      mobile.removeEventListener('change', closeOnDesktop);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
@@ -164,14 +181,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const handleNavSelect = (key: CmsModuleKey) => {
     setMobileMenuOpen(false);
     if (key === activeModule) return;
-    if (isDirty) {
-      setPendingNavTarget(key);
-      return;
-    }
-    setActiveModule(key);
+    navigateSafely(() => setActiveModule(key));
   };
 
-  const handleResetOnboarding = () => {
+  const navigateSafely = (navigate: () => void) => {
+    if (isDirty) setPendingNavigation(() => navigate);
+    else navigate();
+  };
+
+  const resetOnboarding = () => {
     try {
       sessionStorage.removeItem(getOnboardingStorageKey(actor.id));
       window.dispatchEvent(new CustomEvent('oopsieeats:onboarding-reset'));
@@ -186,7 +204,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
   return (
     <div className="neo-shell">
-      <a href="#cms-main-content" className="neo-skip-link">
+      <a href="#cms-main-content" className="neo-skip-link" tabIndex={mobileMenuOpen ? -1 : undefined}>
         Lewati ke konten utama
       </a>
 
@@ -199,7 +217,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Sidebar Navigasi */}
       <aside
+        ref={sidebarRef}
+        id="cms-navigation"
         data-testid="cms-sidebar"
+        role={mobileMenuOpen ? 'dialog' : undefined}
+        aria-modal={mobileMenuOpen || undefined}
         className={`neo-sidebar ${isCollapsedView ? 'collapsed' : ''} ${mobileMenuOpen ? 'open' : ''}`}
         aria-label="Navigasi Utama CMS"
       >
@@ -216,6 +238,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               className="neo-btn neo-btn-sm neo-mobile-menu-btn"
               onClick={() => setMobileMenuOpen(false)}
+              ref={closeMenuRef}
               aria-label="Tutup menu navigasi"
             >
               <X size={16} aria-hidden="true" />
@@ -353,13 +376,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </aside>
 
       {/* Main Workspace */}
-      <div className="neo-main">
+      <div className="neo-main" ref={workspaceRef}>
         <header className="neo-topbar">
           <div className="neo-topbar-left">
             <button
               type="button"
               className="neo-btn neo-btn-sm neo-mobile-menu-btn"
               onClick={() => setMobileMenuOpen(true)}
+              ref={menuButtonRef}
+              aria-controls="cms-navigation"
+              aria-expanded={mobileMenuOpen}
               aria-label="Buka menu navigasi"
             >
               <Menu size={18} aria-hidden="true" />
@@ -377,7 +403,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           <div className="neo-topbar-right">
             {isDirty && (
-              <span className="neo-badge neo-badge-hazard">Ada perubahan belum disimpan</span>
+              <span className="neo-badge neo-badge-hazard">Belum disimpan</span>
             )}
             {checkPermission('articles:publish') && actor.role === 'content_editor' && (
               <span className="neo-badge neo-badge-lime">Izin Terbit</span>
@@ -385,11 +411,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <button
               type="button"
               data-testid="btn-open-help"
+              aria-label="Panduan"
               className="neo-btn neo-btn-sm"
               onClick={() => setShowHelpCenter(true)}
             >
               <HelpCircle size={15} aria-hidden="true" />
-              <span>Panduan</span>
+              <span className="neo-topbar-help-label">Panduan</span>
             </button>
           </div>
         </header>
@@ -415,26 +442,32 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Unsaved Changes Navigation Guard */}
       <ConfirmDialog
-        open={pendingNavTarget !== null}
+        open={pendingNavigation !== null || pendingHashModule !== null}
         title="Perubahan Belum Disimpan"
         message="Formulir yang sedang Anda edit memiliki perubahan yang belum disimpan. Jika berpindah halaman sekarang, perubahan tersebut akan hilang."
         confirmLabel="Pindah Halaman"
         cancelLabel="Tetap di Sini"
         tone="warning"
         onConfirm={() => {
-          const target = pendingNavTarget;
-          setPendingNavTarget(null);
+          setPendingNavigation(null);
           setIsDirty(false);
-          if (target) setActiveModule(target);
+          if (pendingHashModule) setActiveModule(pendingHashModule);
+          else pendingNavigation?.();
         }}
-        onCancel={() => setPendingNavTarget(null)}
+        onCancel={() => {
+          setPendingNavigation(null);
+          clearPendingHashModule();
+        }}
       />
 
       {/* Pusat Panduan */}
       <HelpCenterModal
         open={showHelpCenter}
         onClose={() => setShowHelpCenter(false)}
-        onResetOnboarding={handleResetOnboarding}
+        onResetOnboarding={checkPermission('dashboard:view') ? () => {
+          if (activeModule === 'dashboard') resetOnboarding();
+          else navigateSafely(resetOnboarding);
+        } : undefined}
       />
 
       {/* Pengaturan Akun */}

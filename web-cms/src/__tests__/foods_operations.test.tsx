@@ -42,7 +42,9 @@ describe('OopsieEats CMS 2.0 — Food Database Operations', () => {
       expect(screen.getByText('Nasi Goreng Kampung')).toBeInTheDocument();
     });
 
-    // Default form must be empty (not prefilled chicken breast)
+    fireEvent.click(screen.getByRole('button', { name: 'Tambah Makanan' }));
+
+    // A new form starts empty.
     const nameInput = screen.getByLabelText(/Nama Makanan \(ID\)/i) as HTMLInputElement;
     expect(nameInput.value).toBe('');
 

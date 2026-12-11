@@ -312,9 +312,10 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
 
       // Navigate to Food Management & test Live Atwater Simulator
       fireEvent.click(screen.getByTestId('nav-foods'));
-      await waitFor(() => {
-        expect(screen.getByTestId('atwater-status-badge')).toHaveTextContent(/VALID/i);
-      });
+      fireEvent.click(await screen.findByRole('button', { name: 'Tambah Makanan' }));
+      fireEvent.change(screen.getByLabelText(/Protein \(g\)/i), { target: { value: '25' } });
+      fireEvent.change(screen.getByTestId('input-food-calories'), { target: { value: '100' } });
+      expect(screen.getByTestId('atwater-status-badge')).toHaveTextContent(/^Atwater Valid/i);
 
       fireEvent.change(screen.getByTestId('input-food-calories'), {
         target: { value: '800' },
@@ -325,7 +326,7 @@ describe('OopsieEats Web CMS — RBAC, Security, Atwater & UI Suite', () => {
       fireEvent.click(screen.getByTestId('nav-staff'));
       fireEvent.click(screen.getByRole('button', { name: 'Pindah Halaman' }));
       await waitFor(() => {
-        expect(screen.getByText(/Otorisasi Role & Granular Permission/i)).toBeInTheDocument();
+        expect(screen.getByRole('heading', { name: 'Peran dan izin akun' })).toBeInTheDocument();
       });
     });
 

@@ -4,7 +4,6 @@ import {
   Download,
   PenLine,
   Plus,
-  RotateCcw,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -82,6 +81,7 @@ export const FoodsPage: React.FC = () => {
   const [maxDeviation, setMaxDeviation] = useState<number>(30);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<FoodFormState>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -243,12 +243,14 @@ export const FoodsPage: React.FC = () => {
   };
 
   const resetForm = () => {
+    setFormOpen(false);
     setForm(EMPTY_FORM);
     setFormError(null);
     setIsDirty(false);
   };
 
   const startEdit = (food: CmsFoodRecord) => {
+    setFormOpen(true);
     setForm({
       id: food.id,
       name: food.name,
@@ -420,8 +422,18 @@ export const FoodsPage: React.FC = () => {
       <PageHeader
         title="Katalog Makanan"
         subtitle={`Kelola nutrisi per 100g dan pemetaan 29 kelas YOLO. Toleransi Atwater aktif: ${maxDeviation}%.`}
-        actions={
+        actions={!formOpen && (
           <>
+            {canWrite && (
+              <button
+                type="button"
+                className="neo-btn neo-btn-lime"
+                onClick={() => setFormOpen(true)}
+              >
+                <Plus size={16} aria-hidden="true" />
+                <span>Tambah Makanan</span>
+              </button>
+            )}
             {canWrite && (
               <button
                 type="button"
@@ -444,22 +456,17 @@ export const FoodsPage: React.FC = () => {
               </button>
             )}
           </>
-        }
+        )}
       />
 
       {/* Food Editor Form */}
-      {canWrite && (
+      {canWrite && formOpen && (
         <section className="neo-card" aria-label="Formulir Data Makanan">
           <div className="neo-row-between" style={{ marginBottom: 14 }}>
             <h2 className="neo-section-title" style={{ margin: 0 }}>
               {form.id ? `Edit Makanan: ${form.name}` : 'Tambah Makanan Baru'}
             </h2>
-            {form.id && (
-              <button type="button" className="neo-btn neo-btn-sm" onClick={resetForm}>
-                <RotateCcw size={14} aria-hidden="true" />
-                <span>Batal Edit</span>
-              </button>
-            )}
+
           </div>
 
           <form className="neo-stack" onSubmit={(e) => void handleSave(e)}>
@@ -679,11 +686,9 @@ export const FoodsPage: React.FC = () => {
               </label>
 
               <div className="neo-row">
-                {form.id && (
-                  <button type="button" className="neo-btn" onClick={resetForm}>
-                    Batal
-                  </button>
-                )}
+                <button type="button" className="neo-btn" onClick={resetForm} disabled={saving}>
+                  Batal
+                </button>
                 <button
                   type="submit"
                   data-testid="btn-save-food"
@@ -700,6 +705,7 @@ export const FoodsPage: React.FC = () => {
       )}
 
       {/* Filter Bar & Catalog Table */}
+      {!formOpen && (
       <section className="neo-card neo-stack" aria-label="Daftar Katalog Makanan">
         <div className="neo-filter-bar">
           <div style={{ flex: '1 1 220px' }}>
@@ -976,6 +982,7 @@ export const FoodsPage: React.FC = () => {
           </>
         )}
       </section>
+      )}
 
       {/* Permanent Delete Confirmation */}
       <ConfirmDialog

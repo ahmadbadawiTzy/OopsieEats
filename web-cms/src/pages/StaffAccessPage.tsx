@@ -3,7 +3,7 @@ import { Download, History, KeyRound, Settings2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ALL_STAFF_ROLES, canChangeRoleOrPermissions, getRoleBasePermissions } from '../core/rbac';
 import { buildSafeCsv, formatWibDateTime } from '../core/security';
-import { AccountStatusBadge, RoleBadge, UserAvatar, useIsMobileViewport } from '../components/NeoComponents';
+import { AccountStatusBadge, PaginationBar, RoleBadge, UserAvatar, useIsMobileViewport } from '../components/NeoComponents';
 import {
   ConfirmDialog,
   EmptyState,
@@ -14,6 +14,45 @@ import {
 } from '../components/NeoPrimitives';
 import { CmsAuditLogRecord, CmsSystemConfig, CmsUserRecord } from '../types/models';
 import { PermissionKey, UserRole } from '../types/rbac';
+
+const AUDIT_PAGE_SIZE = 20;
+
+const permissionGroups = {
+  'Ruang kerja': {
+    'cms:access': 'Masuk CMS',
+    'dashboard:view': 'Lihat ringkasan',
+  },
+  'Akun dan administrasi': {
+    'users:read': 'Lihat akun',
+    'users:suspend': 'Tangguhkan akun',
+    'users:profile_photo.read': 'Lihat foto profil privat',
+    'staff:manage': 'Kelola staf',
+    'permissions:manage': 'Kelola izin',
+    'system_config:manage': 'Kelola konfigurasi',
+    'audit_logs:read': 'Lihat jejak audit',
+  },
+  'Katalog makanan': {
+    'foods:read': 'Lihat katalog',
+    'foods:write': 'Edit katalog',
+    'foods:delete': 'Hapus makanan',
+  },
+  Editorial: {
+    'categories:write': 'Kelola kategori',
+    'articles:write_draft': 'Tulis draf artikel',
+    'articles:submit_review': 'Ajukan tinjauan',
+    'articles:publish': 'Terbitkan artikel',
+    'articles:archive': 'Arsipkan artikel',
+    'articles:delete': 'Hapus artikel',
+    'announcements:write': 'Kelola pengumuman',
+    'media:upload': 'Unggah media',
+    'media:delete': 'Hapus media',
+  },
+} satisfies Record<string, Partial<Record<PermissionKey, string>>>;
+
+const rolePermissions = ALL_STAFF_ROLES.map((role) => ({
+  role,
+  defaults: getRoleBasePermissions(role),
+}));
 
 type StaffTab = 'team' | 'audit' | 'config';
 
@@ -27,14 +66,16 @@ export const StaffAccessPage: React.FC = () => {
     moduleFilter,
     clearModuleFilter,
   } = useAuth();
-  const isMobile = useIsMobileViewport();
+  const isMobile = useIsMobileViewport(900);
 
   const [activeTab, setActiveTab] = useState<StaffTab>('team');
   const [users, setUsers] = useState<CmsUserRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<CmsAuditLogRecord[]>([]);
+  const [configError, setConfigError] = useState(false);
   const [config, setConfig] = useState<CmsSystemConfig | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const [auditPage, setAuditPage] = useState(1);
   const [auditSearch, setAuditSearch] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('all');
 
@@ -61,11 +102,15 @@ export const StaffAccessPage: React.FC = () => {
   const loadAll = useCallback(async () => {
     if (!actor) return;
     setLoading(true);
+    setConfigError(false);
     try {
       const [userList, logs, sysCfg] = await Promise.all([
         checkPermission('users:read') ? service.listUsers(actor) : Promise.resolve([] as CmsUserRecord[]),
         checkPermission('audit_logs:read') ? service.listAuditLogs(actor) : Promise.resolve([] as CmsAuditLogRecord[]),
-        service.getSystemConfig(actor).catch(() => null),
+        service.getSystemConfig(actor).catch(() => {
+          setConfigError(true);
+          return null;
+        }),
       ]);
       setUsers(userList);
       setAuditLogs(logs);
@@ -104,6 +149,13 @@ export const StaffAccessPage: React.FC = () => {
       );
     });
   }, [auditLogs, auditSearch, auditActionFilter]);
+
+  const auditTotalPages = Math.max(1, Math.ceil(filteredLogs.length / AUDIT_PAGE_SIZE));
+  const currentAuditPage = Math.min(auditPage, auditTotalPages);
+  const visibleLogs = filteredLogs.slice(
+    (currentAuditPage - 1) * AUDIT_PAGE_SIZE,
+    currentAuditPage * AUDIT_PAGE_SIZE,
+  );
 
   if (!actor) return null;
 
@@ -237,7 +289,7 @@ export const StaffAccessPage: React.FC = () => {
     <div className="neo-stack">
       <PageHeader
         title="Tim & Audit"
-        subtitle="Kelola peran tim internal, tinjau jejak audit permanen, dan atur parameter validasi CMS."
+        subtitle="Kelola akses staf, tinjau jejak audit, dan atur validasi katalog."
       />
 
       <div className="neo-tabs" role="tablist" aria-label="Menu Tim dan Audit">
@@ -275,9 +327,9 @@ export const StaffAccessPage: React.FC = () => {
 
       {/* TAB 1: TIM STAF INTERNAL */}
       {activeTab === 'team' && (
-        <section className="neo-card neo-stack" aria-label="Otorisasi Role & Granular Permission">
+        <section className="neo-card neo-stack" aria-label="Peran dan izin akun">
           <h2 className="neo-section-title" style={{ margin: 0 }}>
-            Otorisasi Role & Granular Permission
+            Peran dan izin akun
           </h2>
           {!canManageStaff && (
             <div data-testid="staff-mutation-locked">
@@ -449,39 +501,41 @@ export const StaffAccessPage: React.FC = () => {
             </>
           )}
 
-          <div className="neo-section-divider neo-stack-sm" data-testid="rbac-permission-matrix">
-            <h3 style={{ margin: 0, fontSize: '0.94rem' }}>Matriks Izin Standar Peran (Least Privilege)</h3>
-            <div className="neo-table-wrap">
-              <table className="neo-table">
+          <details className="neo-section-divider" data-testid="rbac-permission-matrix">
+            <summary className="neo-permission-summary">Matriks izin peran</summary>
+            <p className="neo-muted-sm">Izin bawaan berlaku sesuai peran. Izin delegasi diberikan per akun.</p>
+            <div className="neo-table-wrap" tabIndex={0} role="region" aria-label="Matriks izin peran">
+              <table className="neo-table neo-permission-table">
                 <thead>
                   <tr>
-                    <th>Peran</th>
-                    <th>Izin Bawaan</th>
-                    <th>Delegasi Opsional</th>
+                    <th scope="col">Izin</th>
+                    {rolePermissions.map(({ role }) => (
+                      <th key={role} scope="col"><RoleBadge role={role} /></th>
+                    ))}
                   </tr>
                 </thead>
-                <tbody>
-                  {ALL_STAFF_ROLES.map((roleKey) => (
-                    <tr key={roleKey}>
-                      <td>
-                        <RoleBadge role={roleKey} />
-                      </td>
-                      <td style={{ fontSize: '0.78rem' }}>
-                        <span className="neo-mono">{getRoleBasePermissions(roleKey).join(', ')}</span>
-                      </td>
-                      <td style={{ fontSize: '0.78rem', color: 'var(--neo-ink-secondary)' }}>
-                        {roleKey === 'content_editor'
-                          ? 'articles:publish'
-                          : roleKey === 'admin'
-                            ? 'users:profile_photo.read'
-                            : '-'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
+                {Object.entries(permissionGroups).map(([group, permissions]) => (
+                  <tbody key={group}>
+                    <tr><th scope="rowgroup" colSpan={5}>{group}</th></tr>
+                    {Object.entries(permissions).map(([permission, label]) => (
+                      <tr key={permission}>
+                        <th scope="row">{label}</th>
+                        {rolePermissions.map(({ role, defaults }) => {
+                          const delegated = (role === 'admin' && permission === 'users:profile_photo.read')
+                            || (role === 'content_editor' && permission === 'articles:publish');
+                          return (
+                            <td key={role}>
+                              {defaults.includes(permission as PermissionKey) ? 'Bawaan' : delegated ? 'Delegasi' : '—'}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
               </table>
             </div>
-          </div>
+          </details>
         </section>
       )}
 
@@ -511,14 +565,20 @@ export const StaffAccessPage: React.FC = () => {
               style={{ flex: '1 1 220px' }}
               placeholder="Cari aksi, pelaku, target email, atau rincian..."
               value={auditSearch}
-              onChange={(e) => setAuditSearch(e.target.value)}
+              onChange={(e) => {
+                setAuditSearch(e.target.value);
+                setAuditPage(1);
+              }}
             />
             <select
               aria-label="Filter jenis aksi audit"
               className="neo-select"
               style={{ width: 'auto', minWidth: 200 }}
               value={auditActionFilter}
-              onChange={(e) => setAuditActionFilter(e.target.value)}
+              onChange={(e) => {
+                setAuditActionFilter(e.target.value);
+                setAuditPage(1);
+              }}
             >
               <option value="all">Semua Aksi ({auditLogs.length})</option>
               {auditActionOptions.map((act) => (
@@ -549,7 +609,7 @@ export const StaffAccessPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredLogs.map((log) => (
+                  {visibleLogs.map((log) => (
                     <tr key={log.id} data-testid={`audit-row-${log.action}`}>
                       <td style={{ whiteSpace: 'nowrap', fontSize: '0.8rem' }}>
                         {formatWibDateTime(log.created_at)}
@@ -562,7 +622,7 @@ export const StaffAccessPage: React.FC = () => {
                           <span className="neo-mono" style={{ fontSize: '0.78rem' }}>
                             {log.performed_by}
                           </span>
-                          <RoleBadge role={log.actor_role ?? 'admin'} />
+                          {log.actor_role && <RoleBadge role={log.actor_role} />}
                         </div>
                       </td>
                       <td style={{ fontSize: '0.82rem' }}>{log.user_email || log.entity_id}</td>
@@ -576,7 +636,7 @@ export const StaffAccessPage: React.FC = () => {
             </div>
             ) : (
             <div className="neo-mobile-cards" aria-label="Jejak Audit Mobile">
-              {filteredLogs.map((log) => (
+              {visibleLogs.map((log) => (
                 <article key={`m-log-${log.id}`} className="neo-mobile-card-item">
                   <div className="neo-mobile-card-head">
                     <span className="neo-badge neo-badge-recess">{log.action}</span>
@@ -587,13 +647,21 @@ export const StaffAccessPage: React.FC = () => {
                   </div>
                   <div className="neo-muted-sm">{log.details}</div>
                   <div className="neo-mobile-card-meta">
-                    <RoleBadge role={log.actor_role ?? 'admin'} />
+                    {log.actor_role && <RoleBadge role={log.actor_role} />}
                     <span className="neo-mono">{log.performed_by}</span>
                   </div>
                 </article>
               ))}
             </div>
             )}
+            <PaginationBar
+              page={currentAuditPage}
+              pageSize={AUDIT_PAGE_SIZE}
+              totalItems={filteredLogs.length}
+              totalPages={auditTotalPages}
+              itemLabel="catatan audit"
+              onPageChange={setAuditPage}
+            />
             </>
           )}
         </section>
@@ -606,78 +674,88 @@ export const StaffAccessPage: React.FC = () => {
             Pengaturan Global CMS
           </h2>
 
-          <InlineAlert tone="info" title="Cakupan Konfigurasi">
-            Batas deviasi Atwater langsung berlaku pada validasi formulir Katalog Makanan di CMS.
-            Mode Pemeliharaan dan Pesan Banner saat ini bersifat internal CMS dan belum dibaca oleh aplikasi mobile.
-          </InlineAlert>
-
-          <form className="neo-stack" onSubmit={(e) => void handleSaveConfig(e)}>
-            <div className="neo-grid-2">
-              <div className="neo-field">
-                <label className="neo-label" htmlFor="cfg-atwater">
-                  Batas Toleransi Deviasi Atwater (%)
-                </label>
-                <input
-                  id="cfg-atwater"
-                  type="number"
-                  min={5}
-                  max={50}
-                  className="neo-input"
-                  value={atwaterInput}
-                  disabled={!canManageConfig}
-                  onChange={(e) => setAtwaterInput(e.target.value)}
-                />
-                <FieldHelp>
-                  Rentang yang diizinkan: 5% hingga 50% (rekomendasi 30% sesuai validasi aplikasi mobile).
-                </FieldHelp>
-              </div>
-
-              <div className="neo-field">
-                <label className="neo-label" htmlFor="cfg-banner">
-                  Catatan Banner Internal CMS
-                </label>
-                <input
-                  id="cfg-banner"
-                  className="neo-input"
-                  value={bannerInput}
-                  disabled={!canManageConfig}
-                  onChange={(e) => setBannerInput(e.target.value)}
-                />
-              </div>
+          {configError && (
+            <div className="neo-stack-sm">
+              <InlineAlert tone="error">Pengaturan CMS gagal dimuat.</InlineAlert>
+              <button type="button" className="neo-btn neo-btn-sm" onClick={() => void loadAll()}>
+                Muat Ulang Pengaturan
+              </button>
             </div>
+          )}
+          {!config && loading && <SkeletonBlock height={92} />}
+          {config && !configError && (
+            <>
+            <p className="neo-muted-sm">Status pemeliharaan dan catatan banner belum dibaca oleh aplikasi mobile.</p>
 
-            <div className="neo-row-between">
-              <div className="neo-row">
-                <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Mode Pemeliharaan CMS:</span>
-                <span
-                  className={`neo-badge ${config?.maintenance_mode ? 'neo-badge-alert' : 'neo-badge-green'}`}
-                >
-                  {config?.maintenance_mode ? 'Aktif' : 'Normal'}
-                </span>
-              </div>
-
-              {canManageConfig && (
-                <div className="neo-row">
-                  <button
-                    type="button"
-                    data-testid="btn-toggle-maintenance"
-                    className="neo-btn neo-btn-hazard"
-                    onClick={handleToggleMaintenance}
-                  >
-                    {config?.maintenance_mode ? 'Matikan Pemeliharaan' : 'Aktifkan Pemeliharaan'}
-                  </button>
-                  <button
-                    type="submit"
-                    data-testid="btn-save-config"
-                    className="neo-btn neo-btn-lime"
-                    disabled={savingConfig}
-                  >
-                    {savingConfig ? 'Menyimpan...' : 'Simpan Pengaturan'}
-                  </button>
+            <form className="neo-stack neo-settings-form" onSubmit={(e) => void handleSaveConfig(e)}>
+              <div className="neo-grid-2">
+                <div className="neo-field">
+                  <label className="neo-label" htmlFor="cfg-atwater">
+                    Batas Toleransi Deviasi Atwater (%)
+                  </label>
+                  <input
+                    id="cfg-atwater"
+                    type="number"
+                    min={5}
+                    max={50}
+                    className="neo-input"
+                    value={atwaterInput}
+                    disabled={!canManageConfig}
+                    onChange={(e) => setAtwaterInput(e.target.value)}
+                  />
+                  <FieldHelp>
+                    Rentang yang diizinkan: 5% hingga 50% (rekomendasi 30% sesuai validasi aplikasi mobile).
+                  </FieldHelp>
                 </div>
-              )}
-            </div>
-          </form>
+
+                <div className="neo-field">
+                  <label className="neo-label" htmlFor="cfg-banner">
+                    Catatan Banner Internal CMS
+                  </label>
+                  <input
+                    id="cfg-banner"
+                    className="neo-input"
+                    value={bannerInput}
+                    disabled={!canManageConfig}
+                    onChange={(e) => setBannerInput(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="neo-row-between">
+                <div className="neo-row">
+                  <span style={{ fontWeight: 700, fontSize: '0.9rem' }}>Mode Pemeliharaan CMS:</span>
+                  <span
+                    className={`neo-badge ${config?.maintenance_mode ? 'neo-badge-alert' : 'neo-badge-green'}`}
+                  >
+                    {config?.maintenance_mode ? 'Aktif' : 'Normal'}
+                  </span>
+                </div>
+
+                {canManageConfig && (
+                  <div className="neo-row">
+                    <button
+                      type="button"
+                      data-testid="btn-toggle-maintenance"
+                      className="neo-btn neo-btn-hazard"
+                      onClick={handleToggleMaintenance}
+                    >
+                      {config?.maintenance_mode ? 'Matikan Pemeliharaan' : 'Aktifkan Pemeliharaan'}
+                    </button>
+                    <button
+                      type="submit"
+                      data-testid="btn-save-config"
+                      className="neo-btn neo-btn-lime"
+                      disabled={savingConfig}
+                    >
+                      {savingConfig ? 'Menyimpan...' : 'Simpan Pengaturan'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </form>
+            </>
+          )}
         </section>
       )}
 

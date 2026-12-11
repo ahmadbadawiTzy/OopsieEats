@@ -182,7 +182,7 @@ export const DashboardPage: React.FC = () => {
       id: 'users-pending',
       label: 'Pengguna belum melengkapi profil',
       count: summary.users.pending_profile,
-      detail: 'Akun terdaftar di aplikasi mobile dengan profil belum lengkap.',
+      detail: 'Akun terdaftar yang masih perlu melengkapi profil.',
       targetModule: 'users',
       filter: 'pending_profile',
     });
@@ -192,13 +192,13 @@ export const DashboardPage: React.FC = () => {
       id: 'users-suspended',
       label: 'Akun pengguna ditangguhkan',
       count: summary.users.suspended,
-      detail: 'Akun berstatus nonaktif karena penangguhan operasional.',
+      detail: 'Akun yang dinonaktifkan melalui penangguhan.',
       targetModule: 'users',
       filter: 'suspended',
     });
   }
 
-  const userTotalDisplay = summary.users.capped ? '200+' : summary.users.total;
+  const userTotalDisplay = summary.users.capped ? '≥200' : summary.users.total;
 
   return (
     <div className="neo-stack">
@@ -217,6 +217,12 @@ export const DashboardPage: React.FC = () => {
           </button>
         }
       />
+
+      {sessionInfo?.mode === 'firebase' && (
+        <p className="neo-muted-sm">
+          Ringkasan mencakup hingga 200 akun, makanan, dan artikel per jenis, serta 100 pengumuman dan aset media per jenis.
+        </p>
+      )}
 
       {/* KPI Grid (Role-Scoped, Clickable Drill-Down) */}
       <section aria-label="Metrik Utama" className="neo-grid-4">
@@ -286,7 +292,7 @@ export const DashboardPage: React.FC = () => {
         {(actor.role === 'super_admin' || actor.role === 'admin') && (
           <>
             <StatCard
-              label="Pengguna Aplikasi"
+              label="Akun Terdaftar"
               value={userTotalDisplay}
               subtitle={`${summary.users.active} aktif · ${summary.users.staff_count} staf`}
               accent="lime"
@@ -410,7 +416,7 @@ export const DashboardPage: React.FC = () => {
                               <span className="neo-mono" style={{ fontSize: '0.78rem' }}>
                                 {log.performed_by}
                               </span>
-                              <RoleBadge role={log.actor_role ?? 'admin'} />
+                              {log.actor_role && <RoleBadge role={log.actor_role} />}
                             </div>
                           </td>
                           <td style={{ fontSize: '0.82rem' }}>

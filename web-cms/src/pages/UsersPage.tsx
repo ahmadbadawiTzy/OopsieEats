@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ban, Camera, CheckCircle2, Eye, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canManageTargetUser } from '../core/rbac';
@@ -27,7 +27,7 @@ export const UsersPage: React.FC = () => {
     moduleFilter,
     clearModuleFilter,
   } = useAuth();
-  const isMobile = useIsMobileViewport();
+  const isMobile = useIsMobileViewport(900);
 
   const [users, setUsers] = useState<CmsUserRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +37,7 @@ export const UsersPage: React.FC = () => {
   const [page, setPage] = useState(1);
 
   const [inspectTarget, setInspectTarget] = useState<CmsUserRecord | null>(null);
+  const photoRequest = useRef(0);
   const [photoState, setPhotoState] = useState<{
     loading: boolean;
     url: string | null;
@@ -140,9 +141,11 @@ export const UsersPage: React.FC = () => {
   const loadInspectPhoto = useCallback(
     async (target: CmsUserRecord) => {
       if (!actor) return;
+      const request = ++photoRequest.current;
       setPhotoState({ loading: true, url: null, expiresAt: null, source: null, error: null, empty: false });
       try {
         const res = await service.getUserProfilePhotoUrl(actor, target.id);
+        if (request !== photoRequest.current) return;
         if (!res) {
           setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: true });
         } else {
@@ -156,6 +159,7 @@ export const UsersPage: React.FC = () => {
           });
         }
       } catch (err) {
+        if (request !== photoRequest.current) return;
         setPhotoState({
           loading: false,
           url: null,
@@ -170,14 +174,15 @@ export const UsersPage: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!inspectTarget) {
-      setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
-      return;
-    }
-    if (canReadPhotos) {
-      void loadInspectPhoto(inspectTarget);
-    }
+    if (inspectTarget && canReadPhotos) void loadInspectPhoto(inspectTarget);
+    return () => { photoRequest.current += 1; };
   }, [inspectTarget, canReadPhotos, loadInspectPhoto]);
+
+  const closeProfile = () => {
+    photoRequest.current += 1;
+    setInspectTarget(null);
+    setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
+  };
 
   if (!actor) return null;
 
@@ -465,10 +470,7 @@ export const UsersPage: React.FC = () => {
       <NeoModal
         open={inspectTarget !== null}
         title="Detail Akun Pengguna"
-        onClose={() => {
-          setInspectTarget(null);
-          setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
-        }}
+        onClose={closeProfile}
       >
         {inspectTarget && (
           <div className="neo-stack">
@@ -510,7 +512,7 @@ export const UsersPage: React.FC = () => {
               {!checkPermission('users:profile_photo.read') ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: 'var(--neo-ink-secondary)' }}>
                   <Lock size={14} aria-hidden="true" />
-                  <span>Izin `users:profile_photo.read` diperlukan untuk melihat foto profil privat pengguna.</span>
+                  <span>Akun Anda memerlukan izin melihat foto profil privat.</span>
                 </div>
               ) : photoState.url ? (
                 <div className="neo-row" style={{ alignItems: 'center', gap: 14 }}>
@@ -566,10 +568,7 @@ export const UsersPage: React.FC = () => {
                 type="button"
                 data-testid="btn-close-user-modal"
                 className="neo-btn"
-                onClick={() => {
-                  setInspectTarget(null);
-                  setPhotoState({ loading: false, url: null, expiresAt: null, source: null, error: null, empty: false });
-                }}
+                onClick={closeProfile}
               >
                 Tutup
               </button>

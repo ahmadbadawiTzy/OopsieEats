@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
 import { AuthProvider } from '../context/AuthContext';
 import { hasPermission } from '../core/rbac';
@@ -159,8 +159,14 @@ describe('OopsieEats CMS 3.0 — UI Modernization, RBAC & Security Hardening', (
     );
 
     const matrix = await screen.findByTestId('rbac-permission-matrix');
-    expect(matrix.textContent).toContain('users:profile_photo.read');
-    expect(matrix.textContent).toContain('articles:publish');
+    fireEvent.click(within(matrix).getByText('Matriks izin peran'));
+    for (const [label, expected] of [
+      ['Lihat foto profil privat', ['Bawaan', 'Delegasi', '—', '—']],
+      ['Terbitkan artikel', ['Bawaan', 'Bawaan', 'Delegasi', '—']],
+    ] as const) {
+      const row = within(matrix).getByRole('row', { name: new RegExp(label) });
+      expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(expected);
+    }
 
     expect(validateLoginCredentials('bad', '123456')).toContain('Format alamat email');
     expect(validateLoginCredentials('staf@oopsieeats.com', '123')).toContain('6 hingga 128');
