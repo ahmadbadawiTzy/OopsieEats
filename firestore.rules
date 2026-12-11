@@ -668,7 +668,8 @@ service cloud.firestore {
         (isOwner(userId) && isValidUserUpdateByOwner(userId)) ||
         (isAdminOrAbove() && isAuditedAccountChange(getUserData(), userId))
       );
-      allow delete: if isOwner(userId) && resource.data.role == 'user' &&
+      allow delete: if isOwner(userId) &&
+        resource.data.role in ['user', 'staff', 'content_editor'] &&
         isActiveAccount(resource.data);
 
       // User Meals Subcollection (strict active-owner isolation + schema validation)
