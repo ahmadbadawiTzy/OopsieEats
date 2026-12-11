@@ -27,10 +27,6 @@ class OopsieEatsLogoMark extends StatelessWidget {
   }
 }
 
-/// Backwards-compatible aliases
-typedef NutriViewLogoMark = OopsieEatsLogoMark;
-typedef NeoSplashBadge = OopsieEatsLogoMark;
-
 class _AppleLogoPainter extends CustomPainter {
   final double leafAngle;
 

@@ -136,7 +136,7 @@ void main() {
     test(
       'detectFood runs on-device model and maps to food nutrition',
       () async {
-        final tempDir = Directory.systemTemp.createTempSync('nutriview_test_');
+        final tempDir = Directory.systemTemp.createTempSync('oopsieeats_test_');
         final testFile = File('${tempDir.path}/test_detect.jpg');
 
         final imgObj = img.Image(width: 100, height: 100);

@@ -21,6 +21,7 @@ import 'package:oopsieeats/data/repositories/dashboard_repository.dart';
 import 'package:oopsieeats/data/repositories/food_repository.dart';
 import 'package:oopsieeats/data/repositories/meal_repository.dart';
 import 'package:oopsieeats/data/repositories/profile_repository.dart';
+import 'package:oopsieeats/data/services/supabase_client_registry.dart';
 import 'package:oopsieeats/data/services/supabase_storage_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:oopsieeats/features/article/screens/article_detail_screen.dart';
@@ -34,7 +35,9 @@ import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
 import 'package:oopsieeats/features/meals/screens/meal_detail_screen.dart';
 import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
 import 'package:oopsieeats/features/profile/screens/about_screen.dart';
+import 'package:oopsieeats/features/profile/screens/account_settings_screen.dart';
 import 'package:oopsieeats/features/profile/screens/biodata_screen.dart';
+import 'package:oopsieeats/features/profile/screens/delete_account_screen.dart';
 import 'package:oopsieeats/features/scanner/providers/scan_flow_provider.dart';
 import 'package:oopsieeats/features/scanner/screens/detection_confirmation_screen.dart';
 import 'package:oopsieeats/features/scanner/screens/meal_result_screen.dart';
@@ -108,16 +111,6 @@ void main() async {
           await Supabase.initialize(
             url: SupabaseConfig.url,
             publishableKey: SupabaseConfig.anonKey,
-            // Bridge Firebase Auth ID token into Supabase Storage requests
-            // for server-side Third-Party Auth RLS enforcement.
-            accessToken: () async {
-              try {
-                if (Firebase.apps.isEmpty) return null;
-                return await fb.FirebaseAuth.instance.currentUser?.getIdToken();
-              } catch (_) {
-                return null;
-              }
-            },
           );
         } catch (e) {
           if (kDebugMode) {
@@ -128,10 +121,39 @@ void main() async {
     }(),
   ]);
 
+  Future<String?> firebaseTokenProvider({bool forceRefresh = false}) async {
+    if (Firebase.apps.isEmpty) return null;
+    final user = fb.FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+    return user.getIdToken(forceRefresh);
+  }
+
+  SupabaseClientRegistry? supabaseRegistry;
+  if (SupabaseConfig.isConfigured) {
+    SupabaseClient? legacyClient;
+    try {
+      legacyClient = Supabase.instance.client;
+    } catch (_) {
+      legacyClient = null;
+    }
+    if (legacyClient != null) {
+      supabaseRegistry = SupabaseClientRegistry.create(
+        url: SupabaseConfig.url,
+        anonKey: SupabaseConfig.anonKey,
+        legacyClient: legacyClient,
+        firebaseTokenProvider: firebaseTokenProvider,
+      );
+    }
+  }
+
   // Lazy-initialized on first scanner invocation (avoids ~9.6 MB native load during Splash/Auth/Admin)
   final yoloDetector = YoloDetector();
 
-  final storageService = SupabaseStorageService();
+  final storageService = SupabaseStorageService(
+    registry: supabaseRegistry,
+    authMode: SupabaseConfig.activeAuthMode,
+    firebaseTokenProvider: firebaseTokenProvider,
+  );
   final apiClient = ApiClient();
   final authRepository = AuthRepository(
     apiClient,
@@ -225,9 +247,6 @@ void main() async {
   );
 }
 
-/// Backward-compatible alias
-typedef NutriViewApp = OopsieEatsApp;
-
 class OopsieEatsApp extends StatelessWidget {
   const OopsieEatsApp({super.key});
 
@@ -313,7 +332,8 @@ class OopsieEatsApp extends StatelessWidget {
                   const DashboardScreen(initialTab: NeoNavTab.history),
             );
           case AppRoutes.mealDetail:
-            final mealId = settings.arguments as int? ?? 0;
+            final args = settings.arguments;
+            final mealId = args is int ? args : 0;
             return MaterialPageRoute(
               builder: (_) => MealDetailScreen(mealId: mealId),
             );
@@ -330,6 +350,14 @@ class OopsieEatsApp extends StatelessWidget {
             );
           case AppRoutes.biodata:
             return MaterialPageRoute(builder: (_) => const BiodataScreen());
+          case AppRoutes.accountSettings:
+            return MaterialPageRoute(
+              builder: (_) => const AccountSettingsScreen(),
+            );
+          case AppRoutes.deleteAccount:
+            return MaterialPageRoute(
+              builder: (_) => const DeleteAccountScreen(),
+            );
           case AppRoutes.about:
             return MaterialPageRoute(builder: (_) => const AboutScreen());
           default:

@@ -11,7 +11,7 @@ import 'package:oopsieeats/features/onboarding/widgets/slide_healthy_habits.dart
 import 'package:oopsieeats/features/onboarding/widgets/slide_nutrition_awareness.dart';
 import 'package:provider/provider.dart';
 
-/// Main NutriView Onboarding Screen featuring a 3-slide Neo-Brutalist
+/// Main OopsieEats Onboarding Screen featuring a 3-slide Neo-Brutalist
 /// editorial poster carousel, top brand badge + skip button, and bottom
 /// pagination indicator + CTA controls using the official [NeoTokens] palette.
 class OnboardingScreen extends StatefulWidget {

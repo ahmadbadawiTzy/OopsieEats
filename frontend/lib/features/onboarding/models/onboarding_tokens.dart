@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
 
-/// Design tokens for the NutriView Onboarding Carousel.
+/// Design tokens for the OopsieEats Onboarding Carousel.
 /// Strictly derived from the authoritative [NeoTokens] brand palette:
 /// - [NeoTokens.primaryGreen] (`#16A34A`) — Primary brand color
 /// - [NeoTokens.mintGreen] (`#CCFF00`) — Secondary brand & highlight
@@ -16,7 +16,7 @@ import 'package:oopsieeats/core/neo_tokens.dart';
 class OnboardingTokens {
   OnboardingTokens._();
 
-  // Official NutriView Brand Palette (Single Source of Truth from NeoTokens)
+  // Official OopsieEats Brand Palette (Single Source of Truth from NeoTokens)
   static const Color primaryGreen = NeoTokens.primaryGreen;
   static const Color mintGreen = NeoTokens.mintGreen;
   static const Color vividYellow = NeoTokens.vividYellow;

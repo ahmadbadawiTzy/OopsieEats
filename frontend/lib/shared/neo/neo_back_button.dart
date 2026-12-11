@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:oopsieeats/core/app_icons.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
 
-/// Standard NutriView back control for every `AppBar`.
+/// Standard OopsieEats back control for every `AppBar`.
 ///
 /// Material's built-in `BackButton` always draws the default sharp-styled
 /// back arrow, which breaks the app-wide Rounded-family rule kept in

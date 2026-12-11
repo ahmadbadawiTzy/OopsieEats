@@ -77,7 +77,6 @@ class FoodRepository {
   }) async {
     if (!forceRefresh &&
         _cachedAllFoods != null &&
-        _cachedAllFoods!.isNotEmpty &&
         _foodsCacheTime != null &&
         DateTime.now().difference(_foodsCacheTime!) < _foodsCacheTtl) {
       return _cachedAllFoods!;
@@ -90,17 +89,15 @@ class FoodRepository {
             .collection('foods')
             .where('is_active', isEqualTo: true)
             .get();
-        if (snapshot.docs.isNotEmpty) {
-          _cachedAllFoods = snapshot.docs.map((doc) {
-            final data = Map<String, dynamic>.from(doc.data());
-            if (!data.containsKey('id')) {
-              data['id'] = int.tryParse(doc.id) ?? doc.id.hashCode.abs();
-            }
-            return data;
-          }).toList();
-          _foodsCacheTime = DateTime.now();
-          return _cachedAllFoods!;
-        }
+        _cachedAllFoods = snapshot.docs.map((doc) {
+          final data = Map<String, dynamic>.from(doc.data());
+          if (!data.containsKey('id')) {
+            data['id'] = int.tryParse(doc.id) ?? doc.id.hashCode.abs();
+          }
+          return data;
+        }).toList();
+        _foodsCacheTime = DateTime.now();
+        return _cachedAllFoods!;
       } catch (_) {
         // Fallback to local seeds if Firestore is unavailable
       }

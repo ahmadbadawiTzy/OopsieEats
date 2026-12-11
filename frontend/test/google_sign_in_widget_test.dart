@@ -187,7 +187,7 @@ void main() {
     ) async {
       final fakeAdmin = User(
         id: 1,
-        email: 'admin@nutriview.id',
+        email: 'admin@example.test',
         fullName: 'Administrator',
         role: 'admin',
         isActive: true,

@@ -1,11 +1,11 @@
 {
-    "name": "nutriview",
-    "short_name": "nutriview",
+    "name": "OopsieEats",
+    "short_name": "OopsieEats",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FBF9F4",
+    "theme_color": "#FBF9F4",
+    "description": "OopsieEats membantu mengenali makanan dan mencatat asupan gizi harian.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

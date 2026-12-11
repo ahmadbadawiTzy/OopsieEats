@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-/// Central design tokens for the NutriView Neo-Brutalism Design System.
-/// Follows genuine Neo-Brutalist principles:
-/// - Crisp, thick near-black borders (2.5px)
-/// - Hard offset shadows without blur (Offset(4, 4))
-/// - Flat, high-contrast surfaces (Warm off-white, Vivid Yellow, Mint Green, Coral, Sky Blue, Lilac)
+/// Central design tokens for the OopsieEats Neo-Brutalism Design System.
+/// Follows mature Editorial Neo-Brutalist principles:
+/// - Crisp, thick near-black borders (2.0px default)
+/// - Hard offset shadows without blur (Offset(3, 3) default)
+/// - Flat, high-contrast surfaces (Warm off-white, Lime, Hazard Yellow, Cobalt, Tangerine, Lilac)
 /// - Expressive typography and tactile micro-interactions
 class NeoTokens {
   NeoTokens._();
@@ -14,7 +14,11 @@ class NeoTokens {
   static const Color paper = Color(0xFFFFFFFF); // Sterile white surface
   static const Color hud = Color(0xFF121212); // Deep dark HUD
   static const Color recess = Color(0xFFF0ECE1); // Recessed container
-  static const Color surfaceDark = Color(0xFF181818);
+  static const Color surfaceDark = Color(0xFF1A1A1A); // Dark primary card
+  static const Color surfaceDarkElevated = Color(0xFF242424); // Dark inputs/sheets
+  static const Color inkOnDark = Color(0xFFF5F3EC); // Warm off-white text on dark
+  static const Color inkMutedOnDark = Color(0xFFA8A69E); // Secondary text on dark
+  static const Color barrierScrim = Color(0x8A000000); // Modal barrier scrim
 
   // Backward-compatible surface aliases
   static const Color warmBackground = canvas;
@@ -147,7 +151,7 @@ class NeoTokens {
   static const double sidebarWidth = 260.0;
 }
 
-/// Central motion tokens and animation utilities for the NutriView Neo-Brutalism Design System.
+/// Central motion tokens and animation utilities for the OopsieEats Neo-Brutalism Design System.
 /// Built according to standard animation principles:
 /// - Crisp, responsive micro-interactions (fast tactile feedback for button presses)
 /// - Predictable durations with distinct hierarchy (fast, short, medium, long)
@@ -180,4 +184,85 @@ class NeoMotion {
   static Duration getDuration(BuildContext context, Duration baseDuration) {
     return isAnimationDisabled(context) ? Duration.zero : baseDuration;
   }
+}
+
+/// Centralized semantic typography scale for the OopsieEats Neo-Brutalism Design System.
+/// Designed for strong editorial hierarchy, readability, and accessibility compliance.
+class NeoTypography {
+  NeoTypography._();
+
+  static const TextStyle display = TextStyle(
+    fontSize: 34,
+    fontWeight: FontWeight.w800,
+    height: 1.15,
+    letterSpacing: -0.8,
+  );
+
+  static const TextStyle headline = TextStyle(
+    fontSize: 24,
+    fontWeight: FontWeight.w800,
+    height: 1.2,
+    letterSpacing: -0.5,
+  );
+
+  static const TextStyle title = TextStyle(
+    fontSize: 18,
+    fontWeight: FontWeight.w700,
+    height: 1.3,
+    letterSpacing: -0.25,
+  );
+
+  static const TextStyle titleSmall = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w700,
+    height: 1.3,
+    letterSpacing: -0.15,
+  );
+
+  static const TextStyle body = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w500,
+    height: 1.45,
+  );
+
+  static const TextStyle bodyStrong = TextStyle(
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    height: 1.45,
+  );
+
+  static const TextStyle label = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w700,
+    height: 1.2,
+    letterSpacing: -0.1,
+  );
+
+  static const TextStyle caption = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    height: 1.3,
+  );
+
+  static TextTheme _buildTextTheme(Color primary, Color secondary) {
+    return TextTheme(
+      displaySmall: display.copyWith(color: primary),
+      headlineMedium: headline.copyWith(color: primary),
+      headlineSmall: headline.copyWith(fontSize: 20, color: primary),
+      titleLarge: title.copyWith(color: primary),
+      titleMedium: titleSmall.copyWith(color: primary),
+      bodyLarge: body.copyWith(fontSize: 15, color: primary),
+      bodyMedium: body.copyWith(color: primary),
+      bodySmall: caption.copyWith(color: secondary),
+      labelLarge: label.copyWith(fontSize: 14, color: primary),
+      labelMedium: label.copyWith(color: primary),
+      labelSmall: caption.copyWith(fontWeight: FontWeight.w700, color: secondary),
+    );
+  }
+
+  static TextTheme get lightTextTheme =>
+      _buildTextTheme(NeoTokens.ink, NeoTokens.inkSecondary);
+
+  static TextTheme get darkTextTheme =>
+      _buildTextTheme(NeoTokens.inkOnDark, NeoTokens.inkMutedOnDark);
 }

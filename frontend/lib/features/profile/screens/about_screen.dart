@@ -6,7 +6,7 @@ import 'package:oopsieeats/shared/neo/neo.dart';
 import 'package:oopsieeats/core/app_icons.dart';
 import 'package:oopsieeats/features/splash/widgets/neo_splash_badge.dart';
 
-/// Dedicated "Tentang Aplikasi" screen showcasing NutriView consumer identity
+/// Dedicated "Tentang Aplikasi" screen showcasing OopsieEats consumer identity
 /// and the authentic creator profile for Ahmad Badawi.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
@@ -357,7 +357,7 @@ class AboutScreen extends StatelessWidget {
                   _buildLinkButton(
                     context,
                     label: 'Kebijakan Privasi',
-                    value: 'nutriview-943cd.web.app/privacy',
+                    value: 'Salin tautan',
                     fullUrl: CreatorConfig.privacyPolicyUrl,
                     icon: AppIcons.shield,
                     color: NeoTokens.paper,
@@ -366,7 +366,7 @@ class AboutScreen extends StatelessWidget {
                   _buildLinkButton(
                     context,
                     label: 'Penghapusan Akun (Web)',
-                    value: 'nutriview-943cd.web.app/delete-account',
+                    value: 'Salin tautan',
                     fullUrl: CreatorConfig.deleteAccountUrl,
                     icon: AppIcons.deleteForever,
                     color: NeoTokens.paper,

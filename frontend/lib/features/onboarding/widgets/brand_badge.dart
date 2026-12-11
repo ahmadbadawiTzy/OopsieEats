@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
 import 'package:oopsieeats/features/onboarding/models/onboarding_tokens.dart';
 
-/// Editorial OopsieEats / NutriView brand badge with thick black border,
+/// Editorial OopsieEats brand badge with thick black border,
 /// primaryGreen & mintGreen/vividYellow accents, and hard offset shadow.
 class BrandBadge extends StatelessWidget {
   const BrandBadge({super.key});

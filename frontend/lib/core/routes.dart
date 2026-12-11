@@ -20,5 +20,7 @@ class AppRoutes {
   // Biodata & Creator Profile
   static const String completeProfile = '/complete-profile';
   static const String biodata = '/profile/biodata';
+  static const String accountSettings = '/profile/settings/account';
+  static const String deleteAccount = '/profile/settings/account/delete';
   static const String about = '/about';
 }

@@ -19,12 +19,17 @@ import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
 import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
 import 'package:oopsieeats/features/dashboard/screens/dashboard_screen.dart';
 import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
+import 'package:oopsieeats/features/profile/screens/account_settings_screen.dart';
+import 'package:oopsieeats/features/profile/screens/delete_account_screen.dart';
 import 'package:oopsieeats/features/profile/screens/profile_screen.dart';
+import 'package:oopsieeats/features/scanner/providers/scan_flow_provider.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:oopsieeats/shared/neo/neo.dart';
 
 import 'package:oopsieeats/data/repositories/meal_repository.dart';
 import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
+
+class MockScanFlowProvider extends Mock implements ScanFlowProvider {}
 
 class MockAuthRepository extends Mock implements AuthRepository {}
 
@@ -54,7 +59,7 @@ void main() {
   final sampleArticles = [
     ArticleItem(
       id: 1,
-      title: 'Panduan Gizi Seimbang NutriView',
+      title: 'Panduan Gizi Seimbang OopsieEats',
       slug: 'panduan-gizi-seimbang',
       excerpt: 'Mengenal porsi makronutrien ideal untuk aktivitas harian.',
       coverImageUrl: null, // Test null cover image
@@ -74,7 +79,7 @@ void main() {
           'https://images.unsplash.com/photo-1548839140-29a749e1bc4e',
       categoryId: 20,
       categoryName: 'Hidrasi',
-      authorName: 'Tim NutriView',
+      authorName: 'Tim OopsieEats',
       status: 'published',
       contentMarkdown: '# Hidrasi Sehat\n\nMinumlah 2 liter air per hari.',
       publishedAt: '2026-10-23T14:30:00Z',
@@ -101,6 +106,9 @@ void main() {
     when(() => mockAuthRepo.logout()).thenAnswer((_) async {});
     when(() => mockAuthRepo.deleteAccount(password: any(named: 'password')))
         .thenAnswer((_) async {});
+    when(() => mockAuthRepo.getSignInProviders()).thenReturn(['password']);
+    when(() => mockAuthRepo.hasPasswordProvider()).thenReturn(true);
+    when(() => mockAuthRepo.hasGoogleProvider()).thenReturn(false);
 
     when(() => mockArticleRepo.getCategories())
         .thenAnswer((_) async => sampleCategories);
@@ -194,6 +202,8 @@ void main() {
   });
 
   Widget buildTestApp({Widget? home, String? initialRoute}) {
+    final mockScan = MockScanFlowProvider();
+    when(() => mockScan.reset()).thenReturn(null);
     return MultiProvider(
       providers: [
         Provider<ArticleRepository>.value(value: mockArticleRepo),
@@ -207,11 +217,14 @@ void main() {
         ChangeNotifierProvider<MealHistoryProvider>.value(
           value: mealHistoryProvider,
         ),
+        ChangeNotifierProvider<ScanFlowProvider>.value(value: mockScan),
       ],
       child: MaterialApp(
         theme: AppTheme.lightTheme,
         initialRoute: initialRoute,
         routes: {
+          AppRoutes.accountSettings: (_) => const AccountSettingsScreen(),
+          AppRoutes.deleteAccount: (_) => const DeleteAccountScreen(),
           AppRoutes.articleDetail: (ctx) {
             final art = ModalRoute.of(ctx)!.settings.arguments as ArticleItem;
             return ArticleDetailScreen(article: art);
@@ -273,7 +286,7 @@ void main() {
 
         // Verify header and articles
         expect(find.text('Artikel Nutrisi'), findsOneWidget);
-        expect(find.text('Panduan Gizi Seimbang NutriView'), findsOneWidget);
+        expect(find.text('Panduan Gizi Seimbang OopsieEats'), findsOneWidget);
         expect(find.text('Manfaat Hidrasi Optimal'), findsOneWidget);
 
         // Verify Category pills
@@ -287,7 +300,7 @@ void main() {
         expect(find.text('Baca Artikel'), findsWidgets);
 
         // Tap an article to open ArticleDetailScreen
-        await tester.tap(find.text('Panduan Gizi Seimbang NutriView'));
+        await tester.tap(find.text('Panduan Gizi Seimbang OopsieEats'));
         await tester.pumpAndSettle();
 
         // Check detail screen opened
@@ -310,7 +323,7 @@ void main() {
         // Greeting and identity (decluttered header without redundant uppercase pill)
         expect(find.textContaining('Halo, Ahmad Badawi'), findsOneWidget);
         expect(find.text('CATATAN GIZI HARIAN'), findsNothing);
-        expect(find.text('NUTRIVIEW // PROTOKOL GIZI'), findsNothing);
+        expect(find.text('OOPSIEEATS // PROTOKOL GIZI'), findsNothing);
         expect(find.byType(NeoAvatar), findsWidgets);
 
         // Verify NO logout icon in the AppBar
@@ -401,7 +414,7 @@ void main() {
     );
 
     testWidgets(
-      'ProfileScreen delete account button displays confirmation dialog; Batal preserves session; Hapus Akun triggers delete and redirects to login',
+      'ProfileScreen navigates to Account Settings -> Delete Account; Batal preserves session; confirm triggers delete and redirects to login',
       (tester) async {
         await authProvider.checkAuthStatus();
 
@@ -411,39 +424,49 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        // Scroll down to Delete Account button in ProfileScreen
-        final deleteButton = find.text('Hapus Akun & Data');
-        await tester.ensureVisible(deleteButton);
+        // Ensure duplicate delete button on ProfileScreen does NOT exist
+        expect(find.text('Hapus Akun & Data'), findsNothing);
+
+        // 1. Open Account Settings
+        final settingsTile = find.text('Pengaturan Akun');
+        await tester.ensureVisible(settingsTile);
         await tester.pumpAndSettle();
-        expect(deleteButton, findsOneWidget);
-
-        // 1. Click Delete Account button -> NeoDialog must appear
-        await tester.tap(deleteButton);
+        await tester.tap(settingsTile);
         await tester.pumpAndSettle();
 
-        expect(find.text('Hapus Akun & Data?'), findsOneWidget);
-        expect(find.text('Batal'), findsOneWidget);
-        expect(find.text('Hapus Akun'), findsOneWidget);
+        // 2. Open Delete Account screen
+        expect(find.text('Lanjutkan ke Penghapusan Akun'), findsOneWidget);
+        await tester.tap(find.text('Lanjutkan ke Penghapusan Akun'));
+        await tester.pumpAndSettle();
+        expect(find.text('Hapus Akun Secara Permanen'), findsOneWidget);
 
-        // 2. Click "Batal"
+        // 3. Click "Batal" -> back to AccountSettingsScreen & session preserved
+        await tester.ensureVisible(find.text('Batal'));
         await tester.tap(find.text('Batal'));
         await tester.pumpAndSettle();
-
-        // Verify dialog dismissed and user remains logged in
-        expect(find.text('Hapus Akun & Data?'), findsNothing);
         expect(authProvider.isLoggedIn, isTrue);
         verifyNever(
           () => mockAuthRepo.deleteAccount(password: any(named: 'password')),
         );
 
-        // 3. Click Delete Account again -> Confirm "Hapus Akun"
-        await tester.tap(deleteButton);
+        // 4. Open Delete Account again -> check checkbox + type HAPUS -> confirm
+        await tester.tap(find.text('Lanjutkan ke Penghapusan Akun'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Hapus Akun'));
+        await tester.ensureVisible(find.byType(Checkbox));
+        await tester.tap(find.byType(Checkbox));
+        await tester.pump();
+
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Ketik HAPUS'),
+          'HAPUS',
+        );
+        await tester.pump();
+
+        await tester.ensureVisible(find.text('Hapus Akun Secara Permanen'));
+        await tester.tap(find.text('Hapus Akun Secara Permanen'));
         await tester.pumpAndSettle();
 
-        // Verify deleteAccount repository called and redirected to Login
         verify(
           () => mockAuthRepo.deleteAccount(password: any(named: 'password')),
         ).called(1);

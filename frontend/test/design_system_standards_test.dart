@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oopsieeats/core/app_icons.dart';
 
-/// Machine-checked version of the NutriView design-system rules documented in
+/// Machine-checked version of the OopsieEats design-system rules documented in
 /// `lib/core/app_icons.dart`. These fail the build when a second icon family,
 /// an off-scale icon size or a random font size is reintroduced on any screen
 /// (user or admin).
@@ -100,7 +100,7 @@ void main() {
       }
       if (hasEmoji(src)) emoji.add(path);
     });
-    expect(cupertino, isEmpty, reason: 'NutriView uses Material Icons only');
+    expect(cupertino, isEmpty, reason: 'OopsieEats uses Material Icons only');
     expect(emoji, isEmpty, reason: 'Zero-emoji policy: $emoji');
   });
 

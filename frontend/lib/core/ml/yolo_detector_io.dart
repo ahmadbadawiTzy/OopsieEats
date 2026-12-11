@@ -4,10 +4,92 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:tflite_flutter/tflite_flutter.dart';
 import 'package:oopsieeats/data/models/food.dart';
+
+/// Deterministic aspect-ratio-preserving letterbox transform for YOLO models.
+/// Maintains 1:1 compatibility for square inputs while eliminating aspect-ratio
+/// distortion for portrait/landscape camera photos (4:3, 16:9).
+class YoloLetterboxTransform {
+  final int origWidth;
+  final int origHeight;
+  final int targetSize;
+  final double scale;
+  final int resizedWidth;
+  final int resizedHeight;
+  final int padLeft;
+  final int padTop;
+
+  const YoloLetterboxTransform({
+    required this.origWidth,
+    required this.origHeight,
+    required this.targetSize,
+    required this.scale,
+    required this.resizedWidth,
+    required this.resizedHeight,
+    required this.padLeft,
+    required this.padTop,
+  });
+
+  factory YoloLetterboxTransform.compute(
+    int origWidth,
+    int origHeight, {
+    int targetSize = YoloDetector.inputSize,
+  }) {
+    if (origWidth <= 0 || origHeight <= 0) {
+      throw ArgumentError('Image dimensions must be positive.');
+    }
+    final scale = min(targetSize / origWidth, targetSize / origHeight);
+    final resizedWidth = (origWidth * scale).round().clamp(1, targetSize);
+    final resizedHeight = (origHeight * scale).round().clamp(1, targetSize);
+    final padLeft = (targetSize - resizedWidth) ~/ 2;
+    final padTop = (targetSize - resizedHeight) ~/ 2;
+
+    return YoloLetterboxTransform(
+      origWidth: origWidth,
+      origHeight: origHeight,
+      targetSize: targetSize,
+      scale: scale,
+      resizedWidth: resizedWidth,
+      resizedHeight: resizedHeight,
+      padLeft: padLeft,
+      padTop: padTop,
+    );
+  }
+
+  /// Maps normalized YOLO output coordinates (cx, cy, w, h in 0..1 on the
+  /// letterboxed canvas) back to original image pixel coordinates.
+  BoundingBox mapNormalizedBoxToOriginal(
+    double cx,
+    double cy,
+    double w,
+    double h,
+  ) {
+    final cxCanvas = cx * targetSize;
+    final cyCanvas = cy * targetSize;
+    final wCanvas = w * targetSize;
+    final hCanvas = h * targetSize;
+
+    final x1 = ((cxCanvas - (wCanvas / 2.0) - padLeft) / scale)
+        .clamp(0.0, origWidth.toDouble());
+    final y1 = ((cyCanvas - (hCanvas / 2.0) - padTop) / scale)
+        .clamp(0.0, origHeight.toDouble());
+    final x2 = ((cxCanvas + (wCanvas / 2.0) - padLeft) / scale)
+        .clamp(0.0, origWidth.toDouble());
+    final y2 = ((cyCanvas + (hCanvas / 2.0) - padTop) / scale)
+        .clamp(0.0, origHeight.toDouble());
+
+    return BoundingBox(
+      x1: x1.toInt(),
+      y1: y1.toInt(),
+      x2: x2.toInt(),
+      y2: y2.toInt(),
+    );
+  }
+}
 
 class RawDetection {
   final int classId;
@@ -48,8 +130,9 @@ class _InferenceParams {
 }
 
 /// Standalone top-level function executed inside background isolate.
-/// Handles decoding, resizing, tensor creation, inference, and NMS
-/// completely off the main thread with zero inter-isolate array copying.
+/// Handles decoding, aspect-ratio-preserving letterboxing, flat Float32List
+/// tensor creation, inference, inverse coordinate mapping, and NMS
+/// completely off the main thread with zero nested Dart List allocations.
 List<RawDetection> _runInferencePipeline(_InferenceParams params) {
   img.Image? decoded = img.decodeImage(params.imageBytes);
   if (decoded == null) {
@@ -58,76 +141,70 @@ List<RawDetection> _runInferencePipeline(_InferenceParams params) {
 
   // Handle EXIF orientation
   decoded = img.bakeOrientation(decoded);
-  final origW = decoded.width;
-  final origH = decoded.height;
+  final transform = YoloLetterboxTransform.compute(
+    decoded.width,
+    decoded.height,
+    targetSize: YoloDetector.inputSize,
+  );
 
-  // Resize to 640x640
+  // Aspect-ratio-preserving resize
   final resized = img.copyResize(
     decoded,
-    width: YoloDetector.inputSize,
-    height: YoloDetector.inputSize,
+    width: transform.resizedWidth,
+    height: transform.resizedHeight,
     interpolation: img.Interpolation.linear,
   );
 
-  // Prepare input tensor: [1, 3, 640, 640] float32
-  final input = List.generate(
-    1,
-    (_) => List.generate(
-      3,
-      (_) => List.generate(
-        YoloDetector.inputSize,
-        (_) => Float32List(YoloDetector.inputSize),
-      ),
-    ),
-  );
+  // Flat NCHW Float32List buffer: [1, 3, 640, 640] filled with YOLO pad value (114/255)
+  const int size = YoloDetector.inputSize;
+  const int planeSize = size * size;
+  const double padValue = 114.0 / 255.0;
+  final inputBuffer = Float32List(3 * planeSize);
+  inputBuffer.fillRange(0, inputBuffer.length, padValue);
 
-  for (int y = 0; y < YoloDetector.inputSize; y++) {
-    for (int x = 0; x < YoloDetector.inputSize; x++) {
+  final int padLeft = transform.padLeft;
+  final int padTop = transform.padTop;
+  final int resW = transform.resizedWidth;
+  final int resH = transform.resizedHeight;
+  const double inv255 = 1.0 / 255.0;
+
+  for (int y = 0; y < resH; y++) {
+    final int rowBase = (padTop + y) * size + padLeft;
+    for (int x = 0; x < resW; x++) {
       final pixel = resized.getPixel(x, y);
-      // Channels first: 0=R, 1=G, 2=B, normalized 0.0 to 1.0
-      input[0][0][y][x] = pixel.r / 255.0;
-      input[0][1][y][x] = pixel.g / 255.0;
-      input[0][2][y][x] = pixel.b / 255.0;
+      final int idx = rowBase + x;
+      // Channels first (NCHW): 0=R, 1=G, 2=B, normalized 0.0 to 1.0
+      inputBuffer[idx] = pixel.r * inv255;
+      inputBuffer[planeSize + idx] = pixel.g * inv255;
+      inputBuffer[2 * planeSize + idx] = pixel.b * inv255;
     }
   }
 
-  // Prepare output tensor: [1, 33, 8400] float32
+  // Flat output Float32List buffer: [1, 33, 8400]
   // 33 = 4 (cx, cy, w, h) + 29 class scores
-  final output = List.generate(
-    1,
-    (_) => List.generate(
-      4 + YoloDetector.numClasses,
-      (_) => List<double>.filled(YoloDetector.numAnchors, 0.0),
-    ),
-  );
+  const int numChannels = 4 + YoloDetector.numClasses;
+  const int numAnchors = YoloDetector.numAnchors;
+  final outputBuffer = Float32List(numChannels * numAnchors);
 
   final interpreter = Interpreter.fromAddress(
     params.interpreterAddress,
     allocated: true,
   );
-  interpreter.run(input, output);
+  interpreter.run(inputBuffer.buffer, outputBuffer.buffer);
 
-  // Optimized parsing: Hoist channel arrays to eliminate 730,000 bounds checks
-  final List<List<double>> outputChannels = output[0];
-  final List<double> cxList = outputChannels[0];
-  final List<double> cyList = outputChannels[1];
-  final List<double> wList = outputChannels[2];
-  final List<double> hList = outputChannels[3];
-
-  final List<List<double>> classScoreLists = List<List<double>>.generate(
-    YoloDetector.numClasses,
-    (c) => outputChannels[4 + c],
-    growable: false,
-  );
+  // Flat stride indexing directly on Float32List (zero nested List allocations)
+  const int cyOffset = numAnchors;
+  const int wOffset = 2 * numAnchors;
+  const int hOffset = 3 * numAnchors;
 
   final List<_CandidateBox> candidates = [];
 
-  for (int i = 0; i < YoloDetector.numAnchors; i++) {
+  for (int i = 0; i < numAnchors; i++) {
     double maxScore = -1.0;
     int bestClassId = -1;
 
     for (int c = 0; c < YoloDetector.numClasses; c++) {
-      final score = classScoreLists[c][i];
+      final score = outputBuffer[(4 + c) * numAnchors + i];
       if (score > maxScore) {
         maxScore = score;
         bestClassId = c;
@@ -135,16 +212,12 @@ List<RawDetection> _runInferencePipeline(_InferenceParams params) {
     }
 
     if (maxScore >= params.confidenceThreshold && bestClassId >= 0) {
-      final cx = cxList[i];
-      final cy = cyList[i];
-      final w = wList[i];
-      final h = hList[i];
+      final cx = outputBuffer[i];
+      final cy = outputBuffer[cyOffset + i];
+      final w = outputBuffer[wOffset + i];
+      final h = outputBuffer[hOffset + i];
 
-      // Normalized coords to original image pixels
-      final x1 = ((cx - (w / 2.0)) * origW).clamp(0.0, origW.toDouble());
-      final y1 = ((cy - (h / 2.0)) * origH).clamp(0.0, origH.toDouble());
-      final x2 = ((cx + (w / 2.0)) * origW).clamp(0.0, origW.toDouble());
-      final y2 = ((cy + (h / 2.0)) * origH).clamp(0.0, origH.toDouble());
+      final bbox = transform.mapNormalizedBoxToOriginal(cx, cy, w, h);
 
       final className = bestClassId < params.labels.length
           ? params.labels[bestClassId]
@@ -155,10 +228,10 @@ List<RawDetection> _runInferencePipeline(_InferenceParams params) {
           classId: bestClassId,
           className: className,
           confidence: maxScore,
-          x1: x1.toInt(),
-          y1: y1.toInt(),
-          x2: x2.toInt(),
-          y2: y2.toInt(),
+          x1: bbox.x1,
+          y1: bbox.y1,
+          x2: bbox.x2,
+          y2: bbox.y2,
         ),
       );
     }

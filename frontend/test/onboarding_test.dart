@@ -233,12 +233,12 @@ void main() {
       when(() => mockAuthRepository.getUserName())
           .thenAnswer((_) async => 'Ahmad Badawi');
       when(() => mockAuthRepository.getUserEmail())
-          .thenAnswer((_) async => 'ahmad@nutriview.id');
+          .thenAnswer((_) async => 'ahmad@example.test');
 
       authProvider.setCurrentUser(User(
         id: 1,
         fullName: 'Ahmad Badawi',
-        email: 'ahmad@nutriview.id',
+        email: 'ahmad@example.test',
         role: 'user',
         isProfileComplete: true,
       ));

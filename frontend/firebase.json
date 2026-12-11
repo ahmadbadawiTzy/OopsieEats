@@ -1,1 +1,31 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"nutriview-943cd","appId":"1:350308179098:android:95f5dda5c337a14a7e5323","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"nutriview-943cd","configurations":{"android":"1:350308179098:android:95f5dda5c337a14a7e5323","web":"1:350308179098:web:38c3b0c384098c117e5323"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "nutriview-943cd",
+          "appId": "1:350308179098:android:52fbbbd2d02639e47e5323",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "nutriview-943cd",
+          "configurations": {
+            "android": "1:350308179098:android:52fbbbd2d02639e47e5323",
+            "web": "1:350308179098:web:38c3b0c384098c117e5323",
+            "ios": "1:350308179098:ios:b139020e0abb519b7e5323"
+          }
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "nutriview-943cd",
+          "appId": "1:350308179098:ios:b139020e0abb519b7e5323",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      }
+    }
+  }
+}

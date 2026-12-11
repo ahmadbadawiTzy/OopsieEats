@@ -3,7 +3,7 @@ import 'package:oopsieeats/core/app_icons.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
 import 'package:oopsieeats/shared/neo/neo_avatar.dart';
 
-/// Customer-First Neo-Brutalist Hero Header for NutriView.
+/// Customer-First Neo-Brutalist Hero Header for OopsieEats.
 /// Displays a warm personal greeting, concise motivational guidance,
 /// and interactive user avatar with tactile affordance.
 class DashboardHeroSection extends StatefulWidget {

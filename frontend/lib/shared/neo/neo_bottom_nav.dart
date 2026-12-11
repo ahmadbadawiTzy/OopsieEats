@@ -4,7 +4,7 @@ import 'package:oopsieeats/core/app_icons.dart';
 
 enum NeoNavTab { home, article, history, profile }
 
-/// Premium Overkill Neo-Brutalist Floating Bottom Navigation Dock for NutriView.
+/// Premium Overkill Neo-Brutalist Floating Bottom Navigation Dock for OopsieEats.
 /// - Truly floating, lifted from screen edges with balanced margins and safe area handling.
 /// - Crisp structural border (2.0px), clean hard offset shadow (Offset(3, 4)), and refined corner radius.
 /// - Five balanced, comfortable touch targets: BERANDA, ARTIKEL, PINDAI, RIWAYAT, PROFIL.

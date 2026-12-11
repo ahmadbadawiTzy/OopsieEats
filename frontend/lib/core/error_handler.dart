@@ -41,33 +41,60 @@ class ApiException implements Exception {
         return 'Akun Anda telah dinonaktifkan oleh administrator.';
       case 'WRONG_PASSWORD':
         return 'Kata sandi salah. Silakan coba lagi.';
+      case 'SERVICE_UNAVAILABLE':
+        return 'Layanan sedang tidak tersedia. Periksa koneksi Anda dan coba lagi.';
       case 'VALIDATION_ERROR':
         if (details != null && details!.isNotEmpty) {
           final first = details!.first;
           if (first is Map && first.containsKey('message')) {
-            return first['message'].toString();
+            return sanitizeMessage(first['message'].toString());
           }
         }
-        return message;
+        return sanitizeMessage(message);
       default:
-        // Sanitize any raw technical details, stack traces, queries, or API keys
-        final hasLeak = message.contains('Exception') ||
-            message.contains('Error:') ||
-            message.contains('http://') ||
-            message.contains('https://') ||
-            message.contains('AIza') ||
-            message.contains('sb_') ||
-            message.contains('Bearer') ||
-            message.contains('package:') ||
-            message.contains('SELECT') ||
-            message.contains('INSERT') ||
-            message.contains('UPDATE') ||
-            message.contains('DELETE') ||
-            message.contains('firestore');
-        if (hasLeak) {
-          return 'Terjadi kesalahan pada sistem. Silakan coba lagi.';
-        }
-        return message.isNotEmpty ? message : 'Terjadi kesalahan pada sistem.';
+        return sanitizeMessage(
+          message,
+          fallback: 'Terjadi kesalahan pada sistem. Silakan coba lagi.',
+        );
     }
+  }
+
+  /// Sanitizes any raw error message to prevent leaking internal stack traces,
+  /// Firestore/SQL query syntax, internal URLs, raw Firebase error codes,
+  /// or API keys to the presentation layer.
+  static String sanitizeMessage(
+    String? raw, {
+    String fallback = 'Terjadi kesalahan pada sistem. Silakan coba lagi.',
+  }) {
+    if (raw == null || raw.trim().isEmpty) return fallback;
+    final trimmed = raw.trim();
+
+    final hasStackTrace = trimmed.contains('#0 ') ||
+        trimmed.contains('package:') ||
+        trimmed.contains('dart:') ||
+        trimmed.contains('Exception') ||
+        trimmed.contains('Error:');
+    final hasDbQuery = RegExp(
+      r'\b(SELECT|INSERT|UPDATE|DELETE|FROM|WHERE|TABLE|COLUMN|POSTGRES|FIRESTORE|SQLITE)\b',
+      caseSensitive: false,
+    ).hasMatch(trimmed);
+    final hasApiKey = RegExp(
+      r'(AIza[0-9A-Za-z-_]{35}|sb_[a-zA-Z0-9_-]{20,}|Bearer\s+[a-zA-Z0-9_\-\.]+)',
+      caseSensitive: false,
+    ).hasMatch(trimmed);
+    final hasUrl = trimmed.contains('http://') || trimmed.contains('https://');
+    final hasRawFirebaseCode = RegExp(
+      r'\[(firebase_auth|cloud_firestore|storage)/[a-zA-Z0-9_\-]+\]',
+    ).hasMatch(trimmed);
+
+    if (hasStackTrace ||
+        hasDbQuery ||
+        hasApiKey ||
+        hasUrl ||
+        hasRawFirebaseCode) {
+      return fallback;
+    }
+
+    return trimmed;
   }
 }

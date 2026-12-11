@@ -37,6 +37,13 @@
             {
               "client_id": "350308179098-rj47kjc7qkab0loht39si2ek37qj7gku.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "350308179098-b84vqiqsqqdafspruf3qga4fpvhquh7n.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.oopsieeats.app"
+              }
             }
           ]
         }
@@ -98,6 +105,13 @@
             {
               "client_id": "350308179098-rj47kjc7qkab0loht39si2ek37qj7gku.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "350308179098-b84vqiqsqqdafspruf3qga4fpvhquh7n.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.oopsieeats.app"
+              }
             }
           ]
         }

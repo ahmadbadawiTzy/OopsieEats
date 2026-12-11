@@ -17,7 +17,7 @@ void main() {
       () {
         final regularUser = User(
           id: 1,
-          email: 'user@nutriview.id',
+          email: 'user@example.test',
           fullName: 'Regular User',
           role: 'user',
         );
@@ -28,7 +28,7 @@ void main() {
 
         final adminUser = User(
           id: 2,
-          email: 'admin@nutriview.id',
+          email: 'admin@example.test',
           fullName: 'Administrator',
           role: 'admin',
         );
@@ -39,7 +39,7 @@ void main() {
 
         final superAdmin = User(
           id: 3,
-          email: 'super@nutriview.id',
+          email: 'super@example.test',
           fullName: 'Super Admin',
           role: 'super_admin',
         );
@@ -49,7 +49,7 @@ void main() {
 
         final contentEditor = User(
           id: 4,
-          email: 'editor@nutriview.id',
+          email: 'editor@example.test',
           fullName: 'Content Editor',
           role: 'content_editor',
         );

@@ -10,7 +10,7 @@ import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
 import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
 import 'package:oopsieeats/features/splash/widgets/neo_splash_badge.dart';
 
-/// Clean, consumer-focused Neo-Brutalism Splash Screen for NutriView.
+/// Clean, consumer-focused Neo-Brutalism Splash Screen for OopsieEats.
 /// Displays an iconic nutrition Apple mark, confident editorial wordmark,
 /// and warm consumer tagline without developer or technical jargon.
 class SplashScreen extends StatefulWidget {

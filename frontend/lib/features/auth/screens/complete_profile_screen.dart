@@ -11,7 +11,7 @@ import 'package:oopsieeats/shared/neo/neo.dart';
 /// after registration or Google sign-in.
 ///
 /// This screen is a mandatory gatekeeper:
-/// - No "Skip" or "Later" option is permitted because NutriView requires physical
+/// - No "Skip" or "Later" option is permitted because OopsieEats requires physical
 ///   metrics to calculate Basal Metabolic Rate (BMR) and Total Daily Energy Expenditure (TDEE).
 /// - Wrapped in PopScope(canPop: false) to prevent bypassing onboarding.
 /// - Uses [UnifiedBiodataForm] in [BiodataFormMode.onboarding] to guarantee 100% visual,

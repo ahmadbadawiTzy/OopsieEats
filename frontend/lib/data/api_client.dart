@@ -27,7 +27,7 @@ class ApiClient {
   static const String _onboardingCompletedKey =
       'oopsieeats_onboarding_completed';
 
-  // Legacy NutriView storage keys for zero-loss migration
+  // Legacy storage keys used when upgrading existing installations
   static const String _legacyTokenKey = 'nutriview_access_token';
   static const String _legacyRoleKey = 'nutriview_user_role';
   static const String _legacyNameKey = 'nutriview_user_name';

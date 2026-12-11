@@ -80,7 +80,7 @@ void main() {
         rendered.difference(allowedAuthIcons),
         isEmpty,
         reason:
-            'Login must only draw icons from the NutriView standard, found: '
+            'Login must only draw icons from the OopsieEats standard, found: '
             '${rendered.difference(allowedAuthIcons)}',
       );
 
@@ -90,8 +90,8 @@ void main() {
       expect(find.byIcon(Icons.visibility_off_outlined), findsNothing);
       expect(find.byIcon(AppIcons.restaurantMenu), findsNothing);
 
-      // Brand Logo Mark: must render the official NutriView Apple logo (matching splash & app icon)
-      expect(find.byType(NutriViewLogoMark), findsOneWidget);
+      // Brand Logo Mark: must render the official OopsieEats Apple logo (matching splash & app icon)
+      expect(find.byType(OopsieEatsLogoMark), findsOneWidget);
 
       // Standard field icons, all at the standard control size.
       expect(find.byIcon(AppIcons.email), findsOneWidget);
@@ -206,7 +206,7 @@ void main() {
           (_) async => User(
             id: 99,
             email: 'admin@example.com',
-            fullName: 'Admin NutriView',
+            fullName: 'Admin OopsieEats',
             role: 'admin',
             isProfileComplete: false,
           ),
@@ -268,7 +268,7 @@ void main() {
         rendered.difference(allowedAuthIcons),
         isEmpty,
         reason:
-            'Register must only draw icons from the NutriView standard, found: '
+            'Register must only draw icons from the OopsieEats standard, found: '
             '${rendered.difference(allowedAuthIcons)}',
       );
 

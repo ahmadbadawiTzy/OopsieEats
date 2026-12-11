@@ -192,16 +192,43 @@ class ScanFlowProvider extends ChangeNotifier {
 
       return true;
     } on PlatformException catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ScanFlowProvider][PlatformException] code=${e.code}');
+      }
       if (e.code == 'camera_access_denied') {
-        _errorMessage = 'Akses kamera ditolak. Silakan izinkan akses kamera pada Pengaturan perangkat untuk memindai makanan.';
+        _errorMessage =
+            'Akses kamera ditolak. Silakan izinkan akses kamera pada Pengaturan perangkat untuk memindai makanan.';
       } else {
-        _errorMessage = 'Gagal mengakses kamera atau galeri: ${e.message}';
+        _errorMessage = ApiException.sanitizeMessage(
+          e.message,
+          fallback: 'Gagal mengakses kamera atau galeri. Silakan coba lagi.',
+        );
       }
       return false;
+    } on FormatException catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ScanFlowProvider][InvalidImage] ${e.message}');
+      }
+      _errorMessage =
+          'Format gambar tidak valid atau rusak. Silakan pilih foto lain.';
+      return false;
+    } on StateError catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ScanFlowProvider][ModelUnavailable] ${e.message}');
+      }
+      _errorMessage =
+          'Model deteksi makanan belum siap. Anda dapat mencatat makanan secara manual.';
+      return false;
     } on ApiException catch (e) {
+      if (kDebugMode) {
+        debugPrint('[ScanFlowProvider][ApiException] code=${e.code}');
+      }
       _errorMessage = e.friendlyMessage;
       return false;
-    } catch (_) {
+    } catch (e, st) {
+      if (kDebugMode) {
+        debugPrint('[ScanFlowProvider][InferenceError] $e\n$st');
+      }
       _errorMessage = 'Gagal memproses gambar makanan. Silakan coba lagi.';
       return false;
     } finally {

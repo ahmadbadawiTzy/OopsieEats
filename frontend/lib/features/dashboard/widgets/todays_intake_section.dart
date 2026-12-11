@@ -6,7 +6,7 @@ import 'package:oopsieeats/data/models/meal.dart';
 import 'package:oopsieeats/shared/neo/neo_badge.dart';
 import 'package:oopsieeats/shared/neo/neo_card.dart';
 
-/// Customer-First Today's Intake Section for NutriView.
+/// Customer-First Today's Intake Section for OopsieEats.
 /// Displays today's meal records with loading skeleton, empty state, and error handling.
 class TodaysIntakeSection extends StatelessWidget {
   final List<MealRecord> meals;

@@ -54,7 +54,7 @@ void main() {
       coverImageUrl: 'https://images.unsplash.com/photo-protein-sources',
       categoryId: 1,
       categoryName: 'Panduan Gizi',
-      authorName: 'Tim NutriView',
+      authorName: 'Tim OopsieEats',
       status: 'published',
       contentMarkdown: 'Protein penting untuk regenerasi jaringan tubuh.',
       publishedAt: '2026-10-26T12:00:00Z',

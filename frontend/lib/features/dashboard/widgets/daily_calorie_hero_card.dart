@@ -8,7 +8,7 @@ import 'package:oopsieeats/shared/neo/neo_badge.dart';
 import 'package:oopsieeats/shared/neo/neo_card.dart';
 import 'package:oopsieeats/shared/neo/neo_progress_bar.dart';
 
-/// Customer-First Daily Calorie Hero Card for NutriView.
+/// Customer-First Daily Calorie Hero Card for OopsieEats.
 /// Displays daily energy target, current intake, and remaining balance
 /// with high-contrast Neo-Brutalist numbers, badges, and progress bar.
 class DailyCalorieHeroCard extends StatelessWidget {

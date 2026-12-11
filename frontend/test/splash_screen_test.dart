@@ -53,22 +53,22 @@ void main() {
     );
   }
 
-  group('NutriViewLogoMark Widget', () {
+  group('OopsieEatsLogoMark Widget', () {
     testWidgets('renders Apple logo mark and custom painter correctly', (
       tester,
     ) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
-            body: Center(child: NutriViewLogoMark(size: 140, leafAngle: 0.05)),
+            body: Center(child: OopsieEatsLogoMark(size: 140, leafAngle: 0.05)),
           ),
         ),
       );
 
-      expect(find.byType(NutriViewLogoMark), findsOneWidget);
+      expect(find.byType(OopsieEatsLogoMark), findsOneWidget);
       expect(
         find.descendant(
-          of: find.byType(NutriViewLogoMark),
+          of: find.byType(OopsieEatsLogoMark),
           matching: find.byType(CustomPaint),
         ),
         findsOneWidget,
@@ -94,7 +94,7 @@ void main() {
         // Initial frame pump
         await tester.pump();
 
-        expect(find.byType(NutriViewLogoMark), findsOneWidget);
+        expect(find.byType(OopsieEatsLogoMark), findsOneWidget);
         expect(find.text('OopsieEats'), findsOneWidget);
         expect(find.text("Know what's on your plate."), findsOneWidget);
 
@@ -208,9 +208,9 @@ void main() {
         when(() => mockAuthRepository.getRole())
             .thenAnswer((_) async => 'admin');
         when(() => mockAuthRepository.getUserName())
-            .thenAnswer((_) async => 'Admin NutriView');
+            .thenAnswer((_) async => 'Admin OopsieEats');
         when(() => mockAuthRepository.getUserEmail())
-            .thenAnswer((_) async => 'admin@nutriview.com');
+            .thenAnswer((_) async => 'admin@example.test');
 
         await tester.pumpWidget(
           buildTestApp(
