@@ -4,36 +4,34 @@ import 'package:mocktail/mocktail.dart';
 import 'package:oopsieeats/core/app_icons.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/onboarding/screens/onboarding_screen.dart';
-import 'package:oopsieeats/features/onboarding/widgets/brand_badge.dart';
-import 'package:oopsieeats/features/onboarding/widgets/skip_button.dart';
-import 'package:oopsieeats/features/onboarding/widgets/slide_food_discovery.dart';
-import 'package:oopsieeats/features/onboarding/widgets/slide_healthy_habits.dart';
-import 'package:oopsieeats/features/onboarding/widgets/slide_nutrition_awareness.dart';
-import 'package:oopsieeats/features/splash/screens/splash_screen.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/onboarding/presentation/pages/onboarding_screen.dart';
+import 'package:oopsieeats/features/onboarding/presentation/widgets/brand_badge.dart';
+import 'package:oopsieeats/features/onboarding/presentation/widgets/skip_button.dart';
+import 'package:oopsieeats/features/onboarding/presentation/widgets/slide_food_discovery.dart';
+import 'package:oopsieeats/features/onboarding/presentation/widgets/slide_healthy_habits.dart';
+import 'package:oopsieeats/features/onboarding/presentation/widgets/slide_nutrition_awareness.dart';
+import 'package:oopsieeats/features/splash/presentation/pages/splash_screen.dart';
 import 'package:provider/provider.dart';
 
-class MockApiClient extends Mock implements ApiClient {}
-
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
-  late MockApiClient mockApiClient;
   late MockAuthRepository mockAuthRepository;
   late AuthProvider authProvider;
 
   setUp(() {
-    mockApiClient = MockApiClient();
     mockAuthRepository = MockAuthRepository();
     authProvider = AuthProvider(mockAuthRepository);
 
-    when(() => mockApiClient.hasCompletedOnboarding())
+    when(() => mockAuthRepository.clearLegacyBiometricData())
+        .thenAnswer((_) async {});
+    when(() => mockAuthRepository.hasCompletedOnboarding())
         .thenAnswer((_) async => false);
-    when(() => mockApiClient.saveOnboardingCompleted(any()))
+    when(() => mockAuthRepository.saveOnboardingCompleted(any()))
         .thenAnswer((_) async {});
   });
 
@@ -43,7 +41,6 @@ void main() {
   }) {
     return MultiProvider(
       providers: [
-        Provider<ApiClient>.value(value: mockApiClient),
         ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
       ],
       child: MediaQuery(
@@ -159,7 +156,7 @@ void main() {
       await tester.tap(find.byType(SkipButton));
       await tester.pumpAndSettle();
 
-      verify(() => mockApiClient.saveOnboardingCompleted(true)).called(1);
+      verify(() => mockAuthRepository.saveOnboardingCompleted(true)).called(1);
       expect(find.text('LOGIN_SCREEN'), findsOneWidget);
     });
 
@@ -181,7 +178,7 @@ void main() {
       await tester.tap(find.text('MULAI SEKARANG'));
       await tester.pumpAndSettle();
 
-      verify(() => mockApiClient.saveOnboardingCompleted(true)).called(1);
+      verify(() => mockAuthRepository.saveOnboardingCompleted(true)).called(1);
       expect(find.text('LOGIN_SCREEN'), findsOneWidget);
     });
 
@@ -196,7 +193,7 @@ void main() {
       await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000.0);
       await tester.pumpAndSettle();
 
-      verifyNever(() => mockApiClient.saveOnboardingCompleted(any()));
+      verifyNever(() => mockAuthRepository.saveOnboardingCompleted(any()));
     });
   });
 
@@ -205,8 +202,8 @@ void main() {
       tester,
     ) async {
       when(() => mockAuthRepository.isLoggedIn())
-          .thenAnswer((_) async => false);
-      when(() => mockApiClient.hasCompletedOnboarding())
+          .thenAnswer((_) async => const Success(false));
+      when(() => mockAuthRepository.hasCompletedOnboarding())
           .thenAnswer((_) async => true);
 
       await tester.pumpWidget(
@@ -227,7 +224,7 @@ void main() {
       tester,
     ) async {
       when(() => mockAuthRepository.isLoggedIn())
-          .thenAnswer((_) async => true);
+          .thenAnswer((_) async => const Success(true));
       when(() => mockAuthRepository.getRole())
           .thenAnswer((_) async => 'user');
       when(() => mockAuthRepository.getUserName())
@@ -261,8 +258,8 @@ void main() {
       tester,
     ) async {
       when(() => mockAuthRepository.isLoggedIn())
-          .thenAnswer((_) async => false);
-      when(() => mockApiClient.hasCompletedOnboarding())
+          .thenAnswer((_) async => const Success(false));
+      when(() => mockAuthRepository.hasCompletedOnboarding())
           .thenAnswer((_) async => true);
 
       // Simulates app restart after logout
@@ -592,7 +589,6 @@ void main() {
         await tester.pumpWidget(
           MultiProvider(
             providers: [
-              Provider<ApiClient>.value(value: mockApiClient),
               ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
             ],
             child: MediaQuery(

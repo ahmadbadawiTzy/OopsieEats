@@ -7,8 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:oopsieeats/core/config/supabase_config.dart';
 import 'package:oopsieeats/core/profile_photo_logger.dart';
-import 'package:oopsieeats/data/services/supabase_client_registry.dart';
-import 'package:oopsieeats/data/services/supabase_storage_service.dart';
+import 'package:oopsieeats/infrastructure/supabase/supabase_client_registry.dart';
+import 'package:oopsieeats/infrastructure/supabase/supabase_storage_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _CapturedRequest {

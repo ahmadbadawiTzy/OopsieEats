@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/dashboard.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/login_screen.dart';
+import 'package:oopsieeats/features/dashboard/domain/entities/dashboard_entities.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
 import 'package:oopsieeats/shared/neo/neo.dart';
 import 'package:provider/provider.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
   late MockAuthRepository mockAuthRepository;

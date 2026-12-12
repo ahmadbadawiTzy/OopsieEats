@@ -1,15 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:oopsieeats/core/app_icons.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
-import 'package:oopsieeats/data/models/meal.dart';
+import 'package:oopsieeats/core/utils/date_utils.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
 import 'package:oopsieeats/shared/neo/neo_icon_button.dart';
 
-/// Normalizes any [DateTime] to a local date-only value (year, month, day)
-/// to avoid hour/minute/timezone drift during calendar comparisons.
-DateTime normalizeLocalDate(DateTime dt) {
-  final local = dt.isUtc ? dt.toLocal() : dt;
-  return DateTime(local.year, local.month, local.day);
-}
+export 'package:oopsieeats/core/utils/date_utils.dart' show normalizeLocalDate;
 
 /// Defines calendar behavioral and visual presets for different app contexts.
 enum NeoCalendarMode {

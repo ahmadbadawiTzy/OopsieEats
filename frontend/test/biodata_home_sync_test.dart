@@ -4,39 +4,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
 import 'package:oopsieeats/core/nutrition_calculator.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
+import 'package:oopsieeats/core/storage/session_storage.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/models/article.dart';
-import 'package:oopsieeats/data/models/dashboard.dart';
-import 'package:oopsieeats/data/models/meal.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/article_repository.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/data/repositories/dashboard_repository.dart';
-import 'package:oopsieeats/data/repositories/meal_repository.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/dashboard/screens/dashboard_screen.dart';
-import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
-import 'package:oopsieeats/features/profile/screens/biodata_screen.dart';
+import 'package:oopsieeats/features/articles/domain/entities/article_entities.dart';
+import 'package:oopsieeats/features/articles/domain/repositories/article_repository_contract.dart';
+import 'package:oopsieeats/features/articles/domain/usecases/article_usecases.dart';
+import 'package:oopsieeats/features/articles/presentation/providers/article_provider.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/biodata/presentation/pages/biodata_screen.dart';
+import 'package:oopsieeats/features/dashboard/data/datasources/remote/dashboard_remote_datasource.dart';
+import 'package:oopsieeats/features/dashboard/data/repositories/dashboard_repository_impl.dart';
+import 'package:oopsieeats/features/dashboard/domain/entities/dashboard_entities.dart';
+import 'package:oopsieeats/features/dashboard/domain/repositories/dashboard_repository_contract.dart';
+import 'package:oopsieeats/features/dashboard/presentation/pages/dashboard_screen.dart';
+import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
+import 'package:oopsieeats/features/meal_history/domain/repositories/meal_repository_contract.dart';
+import 'package:oopsieeats/features/meal_history/domain/usecases/meal_history_usecases.dart';
+import 'package:oopsieeats/features/meal_history/presentation/providers/meal_history_provider.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 import 'package:oopsieeats/shared/neo/neo.dart';
 
 class MockAuthProvider extends Mock implements AuthProvider {}
-class MockProfileRepository extends Mock implements ProfileRepository {}
-class MockMealRepository extends Mock implements MealRepository {}
-class MockArticleRepository extends Mock implements ArticleRepository {}
-class MockAuthRepository extends Mock implements AuthRepository {}
-class MockApiClient extends Mock implements ApiClient {}
+class MockProfileRepository extends Mock implements IProfileRepository {}
+class MockMealRepository extends Mock implements IMealRepository {}
+class MockArticleRepository extends Mock implements IArticleRepository {}
+class MockSessionStorage extends Mock implements SessionStorage {}
 
-/// A testable implementation of DashboardRepository that faithfully mimics
-/// the 15-minute TTL caching behavior and forceRefresh of the production DashboardRepository.
-class SynchronizedCachingDashboardRepository implements DashboardRepository {
+/// A testable implementation of IDashboardRepository that faithfully mimics
+/// the 15-minute TTL caching behavior and forceRefresh of the production DashboardRepositoryImpl.
+class SynchronizedCachingDashboardRepository implements IDashboardRepository {
   DailyDashboard _remoteDashboard;
   DailyDashboard? _cachedDashboard;
   bool _cacheInvalidated = false;
@@ -61,7 +66,7 @@ class SynchronizedCachingDashboardRepository implements DashboardRepository {
   }
 
   @override
-  Future<DailyDashboard> getDailyDashboard(
+  Future<Result<DailyDashboard>> getDailyDashboard(
     DateTime date, {
     bool forceRefresh = false,
   }) async {
@@ -76,11 +81,11 @@ class SynchronizedCachingDashboardRepository implements DashboardRepository {
       _cacheInvalidated = false;
       _lastFetchTime = now;
       _cachedDashboard = _remoteDashboard;
-      return _cachedDashboard!;
+      return Success(_cachedDashboard!);
     }
 
     // Return cached dashboard data
-    return _cachedDashboard!;
+    return Success(_cachedDashboard!);
   }
 }
 
@@ -101,13 +106,13 @@ void main() {
 
   group('Biodata & Dashboard Home Synchronization Regression Tests', () {
     late MockAuthProvider mockAuthProvider;
-    late MockAuthRepository mockAuthRepo;
     late MockProfileRepository mockProfileRepo;
     late MockMealRepository mockMealRepo;
     late MockArticleRepository mockArticleRepo;
 
     late ProfileProvider profileProvider;
     late MealHistoryProvider mealHistoryProvider;
+    late ArticleProvider articleProvider;
 
     final initialDashboard = DailyDashboard(
       date: '2026-11-08',
@@ -157,7 +162,6 @@ void main() {
 
     setUp(() {
       mockAuthProvider = MockAuthProvider();
-      mockAuthRepo = MockAuthRepository();
       mockProfileRepo = MockProfileRepository();
       mockMealRepo = MockMealRepository();
       mockArticleRepo = MockArticleRepository();
@@ -173,30 +177,34 @@ void main() {
       ));
 
       when(() => mockProfileRepo.getUser()).thenAnswer(
-        (_) async => User(
-          id: 1,
-          email: 'ahmadbadawi@example.com',
-          fullName: 'Ahmad Badawi',
-          role: 'user',
-          isProfileComplete: true,
-          profile: UserProfile(
-            age: 25,
-            sex: 'male',
-            weightKg: 70,
-            heightCm: 175,
-            activityLevel: 'moderate',
-            goal: 'maintain_weight',
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'ahmadbadawi@example.com',
+            fullName: 'Ahmad Badawi',
+            role: 'user',
+            isProfileComplete: true,
+            profile: UserProfile(
+              age: 25,
+              sex: 'male',
+              weightKg: 70,
+              heightCm: 175,
+              activityLevel: 'moderate',
+              goal: 'maintain_weight',
+            ),
           ),
         ),
       );
       when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
-        (_) async => DailyTarget(
-          bmrKcal: 1600,
-          tdeeKcal: 2000,
-          caloriesKcal: 2000,
-          proteinG: 50,
-          carbsG: 250,
-          fatG: 65,
+        (_) async => const Success(
+          DailyTarget(
+            bmrKcal: 1600,
+            tdeeKcal: 2000,
+            caloriesKcal: 2000,
+            proteinG: 50,
+            carbsG: 250,
+            fatG: 65,
+          ),
         ),
       );
 
@@ -205,23 +213,33 @@ void main() {
         dateTo: any(named: 'dateTo'),
         page: any(named: 'page'),
         pageSize: any(named: 'pageSize'),
-      )).thenAnswer((_) async => <MealRecord>[]);
+      )).thenAnswer((_) async => const Success(<MealRecord>[]));
 
-      when(() => mockArticleRepo.getActiveAnnouncements()).thenAnswer((_) async => <AnnouncementItem>[]);
+      when(
+        () => mockArticleRepo.getCategories(
+          forceRefresh: any(named: 'forceRefresh'),
+        ),
+      ).thenAnswer((_) async => const Success(<CategoryItem>[]));
+      when(
+        () => mockArticleRepo.getActiveAnnouncements(
+          forceRefresh: any(named: 'forceRefresh'),
+        ),
+      ).thenAnswer((_) async => const Success(<AnnouncementItem>[]));
       when(() => mockArticleRepo.getArticles(
         categoryId: any(named: 'categoryId'),
         search: any(named: 'search'),
         page: any(named: 'page'),
         limit: any(named: 'limit'),
-      )).thenAnswer((_) async => {
-        'items': <ArticleItem>[],
-        'total': 0,
-        'page': 1,
-        'limit': 5,
-      });
+        forceRefresh: any(named: 'forceRefresh'),
+      )).thenAnswer(
+        (_) async => const Success(
+          ArticlePage(items: <ArticleItem>[], total: 0, page: 1, limit: 5),
+        ),
+      );
 
       profileProvider = ProfileProvider(mockProfileRepo);
       mealHistoryProvider = MealHistoryProvider(mockMealRepo);
+      articleProvider = ArticleProvider(mockArticleRepo);
     });
 
     test('Scenario a: Initial dashboard load computes targets based on initial profile or defaults (2000 kcal)', () async {
@@ -293,20 +311,21 @@ void main() {
       addTearDown(() => tester.view.resetPhysicalSize());
 
       final repository = SynchronizedCachingDashboardRepository(initialDashboard);
-      final dashboardProvider = DashboardProvider(repository);
+      final dashboardProvider = DashboardProvider(
+        repository,
+        getMealHistory: GetMealHistoryUseCase(mockMealRepo),
+        getArticles: GetArticlesUseCase(mockArticleRepo),
+        getActiveAnnouncements: GetActiveAnnouncementsUseCase(mockArticleRepo),
+      );
 
       await tester.pumpWidget(
         MultiProvider(
           providers: [
-            Provider<AuthRepository>.value(value: mockAuthRepo),
-            Provider<ProfileRepository>.value(value: mockProfileRepo),
-            Provider<MealRepository>.value(value: mockMealRepo),
-            Provider<ArticleRepository>.value(value: mockArticleRepo),
-            Provider<DashboardRepository>.value(value: repository),
             ChangeNotifierProvider<AuthProvider>.value(value: mockAuthProvider),
             ChangeNotifierProvider<ProfileProvider>.value(value: profileProvider),
             ChangeNotifierProvider<MealHistoryProvider>.value(value: mealHistoryProvider),
             ChangeNotifierProvider<DashboardProvider>.value(value: dashboardProvider),
+            ChangeNotifierProvider<ArticleProvider>.value(value: articleProvider),
           ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
@@ -347,10 +366,14 @@ void main() {
     });
 
     test('DashboardRepository production cache invalidation contract test', () async {
-      final mockClient = MockApiClient();
-      when(() => mockClient.getToken()).thenAnswer((_) async => 'test-uid-123');
+      final mockSessionStorage = MockSessionStorage();
+      when(() => mockSessionStorage.getToken()).thenAnswer((_) async => 'test-uid-123');
 
-      final realRepo = DashboardRepository(mockClient);
+      final remoteDataSource = DashboardRemoteDataSource(
+        firebase: const FirebaseService(),
+        sessionStorage: mockSessionStorage,
+      );
+      final realRepo = DashboardRepositoryImpl(remoteDataSource);
 
       // Verifying invalidateUserCache contract can be called safely without exceptions
       expect(() => realRepo.invalidateUserCache(), returnsNormally);
@@ -390,7 +413,7 @@ void main() {
           profile: any(named: 'profile'),
         ),
       ).thenAnswer((invocation) async {
-        return invocation.namedArguments[#profile] as UserProfile;
+        return Success(invocation.namedArguments[#profile] as UserProfile);
       });
 
       // 1. Change weight (70 -> 80 kg) -> calorie summary updates immediately
@@ -544,7 +567,12 @@ void main() {
       );
 
       final repository = SynchronizedCachingDashboardRepository(initialDashboard);
-      final dashboardProvider = DashboardProvider(repository);
+      final dashboardProvider = DashboardProvider(
+        repository,
+        getMealHistory: GetMealHistoryUseCase(mockMealRepo),
+        getArticles: GetArticlesUseCase(mockArticleRepo),
+        getActiveAnnouncements: GetActiveAnnouncementsUseCase(mockArticleRepo),
+      );
 
       var persistedProfile = UserProfile(
         age: 25,
@@ -572,7 +600,7 @@ void main() {
           goal: persistedProfile.goal,
         );
         repository.updateRemoteTarget(initialDashboard.withUpdatedTarget(target));
-        return persistedProfile;
+        return Success(persistedProfile);
       });
 
       Widget buildTestShell({
@@ -581,15 +609,11 @@ void main() {
       }) {
         return MultiProvider(
           providers: [
-            Provider<AuthRepository>.value(value: mockAuthRepo),
-            Provider<ProfileRepository>.value(value: mockProfileRepo),
-            Provider<MealRepository>.value(value: mockMealRepo),
-            Provider<ArticleRepository>.value(value: mockArticleRepo),
-            Provider<DashboardRepository>.value(value: repository),
             ChangeNotifierProvider<AuthProvider>.value(value: mockAuthProvider),
             ChangeNotifierProvider<ProfileProvider>.value(value: profProv),
             ChangeNotifierProvider<MealHistoryProvider>.value(value: mealHistoryProvider),
             ChangeNotifierProvider<DashboardProvider>.value(value: dashProv),
+            ChangeNotifierProvider<ArticleProvider>.value(value: articleProvider),
           ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
@@ -655,21 +679,28 @@ void main() {
 
       // Scenario 7: Simulate application restart with fresh providers reading persisted state
       when(() => mockProfileRepo.getUser()).thenAnswer(
-        (_) async => User(
-          id: 1,
-          email: 'ahmadbadawi@example.com',
-          fullName: 'Ahmad Badawi',
-          role: 'user',
-          isProfileComplete: true,
-          profile: persistedProfile,
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'ahmadbadawi@example.com',
+            fullName: 'Ahmad Badawi',
+            role: 'user',
+            isProfileComplete: true,
+            profile: persistedProfile,
+          ),
         ),
       );
       when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
-        (_) async => expectedTarget,
+        (_) async => Success(expectedTarget),
       );
 
       final restartedProfileProvider = ProfileProvider(mockProfileRepo);
-      final restartedDashboardProvider = DashboardProvider(repository);
+      final restartedDashboardProvider = DashboardProvider(
+        repository,
+        getMealHistory: GetMealHistoryUseCase(mockMealRepo),
+        getArticles: GetArticlesUseCase(mockArticleRepo),
+        getActiveAnnouncements: GetActiveAnnouncementsUseCase(mockArticleRepo),
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpWidget(
@@ -706,11 +737,13 @@ void main() {
           fullName: any(named: 'fullName'),
           profile: any(named: 'profile'),
         ),
-      ).thenThrow(
-        ApiException(
-          statusCode: 500,
-          code: 'BIODATA_SAVE_FAILED',
-          message: 'Gagal menyimpan biodata pengguna.',
+      ).thenAnswer(
+        (_) async => const Err(
+          ServerFailure(
+            statusCode: 500,
+            code: 'BIODATA_SAVE_FAILED',
+            message: 'Gagal menyimpan biodata pengguna.',
+          ),
         ),
       );
 
@@ -741,8 +774,8 @@ void main() {
       await profileProvider.loadProfile();
       await dashboardProvider.loadDashboard();
 
-      final completer1 = Completer<UserProfile>();
-      final completer2 = Completer<UserProfile>();
+      final completer1 = Completer<Result<UserProfile>>();
+      final completer2 = Completer<Result<UserProfile>>();
 
       final profile1 = UserProfile(
         age: 25,
@@ -783,11 +816,11 @@ void main() {
         newProfile: profile2,
       );
 
-      completer2.complete(profile2);
+      completer2.complete(Success(profile2));
       await future2;
 
       // Now the outdated first request completes late
-      completer1.complete(profile1);
+      completer1.complete(Success(profile1));
       await future1;
 
       final expectedLatestTarget = NutritionCalculator.calculateDailyTarget(

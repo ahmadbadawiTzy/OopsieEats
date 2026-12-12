@@ -3,12 +3,15 @@ import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/core/error_handler.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/core/storage/session_storage.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/local/auth_local_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/remote/firebase_auth_remote_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/repositories/auth_repository_impl.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 
-class MockApiClient extends Mock implements ApiClient {}
+class MockSessionStorage extends Mock implements SessionStorage {}
 
 class MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
 
@@ -44,7 +47,7 @@ void main() {
     registerFallbackValue(FakeAuthCredential());
   });
 
-  late MockApiClient mockApiClient;
+  late MockSessionStorage mockSessionStorage;
   late MockFirebaseAuth mockAuth;
   late MockFirebaseFirestore mockFirestore;
   late MockGoogleSignIn mockGoogleSignIn;
@@ -56,11 +59,11 @@ void main() {
   late MockDocumentReference mockDocRef;
   late MockDocumentSnapshot mockSnapshot;
 
-  late AuthRepository repository;
+  late AuthRepositoryImpl repository;
   late AuthProvider provider;
 
   setUp(() {
-    mockApiClient = MockApiClient();
+    mockSessionStorage = MockSessionStorage();
     mockAuth = MockFirebaseAuth();
     mockFirestore = MockFirebaseFirestore();
     mockGoogleSignIn = MockGoogleSignIn();
@@ -83,28 +86,29 @@ void main() {
 
     when(() => mockGoogleSignIn.signOut()).thenAnswer((_) async {});
     when(() => mockAuth.signOut()).thenAnswer((_) async {});
-    when(() => mockApiClient.clearToken()).thenAnswer((_) async {});
-    when(() => mockApiClient.clearLegacyBiometricData())
+    when(() => mockSessionStorage.clearToken()).thenAnswer((_) async {});
+    when(() => mockSessionStorage.clearLegacyBiometricData())
         .thenAnswer((_) async {});
-    when(() => mockApiClient.saveToken(any())).thenAnswer((_) async {});
+    when(() => mockSessionStorage.saveToken(any())).thenAnswer((_) async {});
     when(
-      () => mockApiClient.saveUserSession(
+      () => mockSessionStorage.saveUserSession(
         role: any(named: 'role'),
         name: any(named: 'name'),
         email: any(named: 'email'),
       ),
     ).thenAnswer((_) async {});
 
-    repository = AuthRepository(
-      mockApiClient,
-      mockAuth,
-      mockFirestore,
-      mockGoogleSignIn,
+    repository = AuthRepositoryImpl(
+      remoteDataSource: FirebaseAuthRemoteDataSource(
+        firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+        googleSignIn: mockGoogleSignIn,
+      ),
+      localDataSource: AuthLocalDataSource(mockSessionStorage),
     );
     provider = AuthProvider(repository);
   });
 
-  group('AuthRepository.loginWithGoogle()', () {
+  group('AuthRepositoryImpl.loginWithGoogle()', () {
     const testUid = 'google_uid_123';
     const testEmail = 'user@google.com';
     const testName = 'Google User';
@@ -132,17 +136,19 @@ void main() {
 
       final result = await repository.loginWithGoogle();
 
-      expect(result, isNotNull);
-      expect(result!.email, equals(testEmail));
-      expect(result.fullName, equals(testName));
-      expect(result.role, equals('user'));
-      expect(result.isActive, isTrue);
+      expect(result.isSuccess, isTrue);
+      final user = result.dataOrNull;
+      expect(user, isNotNull);
+      expect(user!.email, equals(testEmail));
+      expect(user.fullName, equals(testName));
+      expect(user.role, equals('user'));
+      expect(user.isActive, isTrue);
 
       verify(() => mockDocRef.set(any(that: isA<Map<String, dynamic>>())))
           .called(1);
-      verify(() => mockApiClient.saveToken(testUid)).called(1);
+      verify(() => mockSessionStorage.saveToken(testUid)).called(1);
       verify(
-        () => mockApiClient.saveUserSession(
+        () => mockSessionStorage.saveUserSession(
           role: 'user',
           name: testName,
           email: testEmail,
@@ -177,17 +183,19 @@ void main() {
 
       final result = await repository.loginWithGoogle();
 
-      expect(result, isNotNull);
-      expect(result!.email, equals(testEmail));
-      expect(result.fullName, equals('Custom Name In DB'));
-      expect(result.role, equals('admin'));
-      expect(result.isActive, isTrue);
+      expect(result.isSuccess, isTrue);
+      final user = result.dataOrNull;
+      expect(user, isNotNull);
+      expect(user!.email, equals(testEmail));
+      expect(user.fullName, equals('Custom Name In DB'));
+      expect(user.role, equals('admin'));
+      expect(user.isActive, isTrue);
 
       // Verify no overwrite on existing doc
       verifyNever(() => mockDocRef.set(any()));
-      verify(() => mockApiClient.saveToken(testUid)).called(1);
+      verify(() => mockSessionStorage.saveToken(testUid)).called(1);
       verify(
-        () => mockApiClient.saveUserSession(
+        () => mockSessionStorage.saveUserSession(
           role: 'admin',
           name: 'Custom Name In DB',
           email: testEmail,
@@ -196,7 +204,7 @@ void main() {
     });
 
     test(
-      'throws ACCOUNT_DEACTIVATED if account is marked is_active: false',
+      'returns ACCOUNT_DEACTIVATED failure if account is marked is_active: false',
       () async {
         when(() => mockGoogleSignIn.authenticate())
             .thenAnswer((_) async => mockAccount);
@@ -222,14 +230,15 @@ void main() {
           'is_active': false,
         });
 
-        await expectLater(
-          () => repository.loginWithGoogle(),
-          throwsA(
-            isA<ApiException>().having(
-              (e) => e.code,
-              'code',
-              equals('ACCOUNT_DEACTIVATED'),
-            ),
+        final result = await repository.loginWithGoogle();
+
+        expect(result.isFailure, isTrue);
+        expect(
+          result.failureOrNull,
+          isA<AuthFailure>().having(
+            (f) => f.code,
+            'code',
+            equals('ACCOUNT_DEACTIVATED'),
           ),
         );
 
@@ -240,7 +249,7 @@ void main() {
     );
 
     test(
-      'returns null when user cancels account picker (cancellation handling)',
+      'returns Success(null) when user cancels account picker (cancellation handling)',
       () async {
         when(() => mockGoogleSignIn.authenticate()).thenThrow(
           const GoogleSignInException(
@@ -250,13 +259,14 @@ void main() {
         );
 
         final result = await repository.loginWithGoogle();
-        expect(result, isNull);
+        expect(result.isSuccess, isTrue);
+        expect(result.dataOrNull, isNull);
         verifyNever(() => mockAuth.signInWithCredential(any()));
       },
     );
 
     test(
-      'throws GOOGLE_CONFIG_ERROR when clientConfigurationError occurs',
+      'returns GOOGLE_CONFIG_ERROR failure when clientConfigurationError occurs',
       () async {
         when(() => mockGoogleSignIn.authenticate()).thenThrow(
           const GoogleSignInException(
@@ -265,35 +275,35 @@ void main() {
           ),
         );
 
-        await expectLater(
-          () => repository.loginWithGoogle(),
-          throwsA(
-            isA<ApiException>().having(
-              (e) => e.code,
-              'code',
-              equals('GOOGLE_CONFIG_ERROR'),
-            ),
+        final result = await repository.loginWithGoogle();
+        expect(result.isFailure, isTrue);
+        expect(
+          result.failureOrNull,
+          isA<ServerFailure>().having(
+            (f) => f.code,
+            'code',
+            equals('GOOGLE_CONFIG_ERROR'),
           ),
         );
       },
     );
 
     test(
-      'throws MISSING_ID_TOKEN when authentication tokens lack idToken',
+      'returns MISSING_ID_TOKEN failure when authentication tokens lack idToken',
       () async {
         when(() => mockGoogleSignIn.authenticate())
             .thenAnswer((_) async => mockAccount);
         when(() => mockAccount.authentication).thenReturn(mockAuthTokens);
         when(() => mockAuthTokens.idToken).thenReturn(null);
 
-        await expectLater(
-          () => repository.loginWithGoogle(),
-          throwsA(
-            isA<ApiException>().having(
-              (e) => e.code,
-              'code',
-              equals('MISSING_ID_TOKEN'),
-            ),
+        final result = await repository.loginWithGoogle();
+        expect(result.isFailure, isTrue);
+        expect(
+          result.failureOrNull,
+          isA<AuthFailure>().having(
+            (f) => f.code,
+            'code',
+            equals('MISSING_ID_TOKEN'),
           ),
         );
       },
@@ -312,14 +322,14 @@ void main() {
         ),
       );
 
-      await expectLater(
-        () => repository.loginWithGoogle(),
-        throwsA(
-          isA<ApiException>().having(
-            (e) => e.code,
-            'code',
-            equals('ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL'),
-          ),
+      final result = await repository.loginWithGoogle();
+      expect(result.isFailure, isTrue);
+      expect(
+        result.failureOrNull,
+        isA<AuthFailure>().having(
+          (f) => f.code,
+          'code',
+          equals('ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL'),
         ),
       );
     });
@@ -337,24 +347,25 @@ void main() {
         ),
       );
 
-      await expectLater(
-        () => repository.loginWithGoogle(),
-        throwsA(
-          isA<ApiException>().having(
-            (e) => e.code,
-            'code',
-            equals('NETWORK_ERROR'),
-          ),
+      final result = await repository.loginWithGoogle();
+      expect(result.isFailure, isTrue);
+      expect(
+        result.failureOrNull,
+        isA<NetworkFailure>().having(
+          (f) => f.code,
+          'code',
+          equals('NETWORK_ERROR'),
         ),
       );
     });
 
     test('logout signs out both Firebase Auth and GoogleSignIn', () async {
-      await repository.logout();
+      final result = await repository.logout();
 
+      expect(result.isSuccess, isTrue);
       verify(() => mockAuth.signOut()).called(1);
       verify(() => mockGoogleSignIn.signOut()).called(1);
-      verify(() => mockApiClient.clearToken()).called(1);
+      verify(() => mockSessionStorage.clearToken()).called(1);
     });
   });
 

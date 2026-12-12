@@ -3,16 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
 import 'package:oopsieeats/core/profile_photo_logger.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/data/services/supabase_storage_service.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
+import 'package:oopsieeats/infrastructure/supabase/supabase_storage_service.dart';
 import 'package:oopsieeats/shared/neo/user_profile_avatar.dart';
 
-class MockProfileRepository extends Mock implements ProfileRepository {}
+class MockProfileRepository extends Mock implements IProfileRepository {}
 class MockSupabaseStorageService extends Mock implements SupabaseStorageService {}
 class MockAuthProvider extends Mock implements AuthProvider {}
 
@@ -119,8 +120,9 @@ void main() {
         avatarPreset: null,
       );
 
-      when(() => mockRepo.updateProfilePhoto(syntheticBytes))
-          .thenAnswer((_) async => updatedUser);
+      when(
+        () => mockRepo.updateProfilePhoto(syntheticBytes),
+      ).thenAnswer((_) async => Success(updatedUser));
 
       var notificationCount = 0;
       profileProvider.addListener(() {
@@ -138,13 +140,15 @@ void main() {
     });
 
     test('handles upload error gracefully without crashing and sets friendly errorMessage', () async {
-      final syntheticBytes = Uint8List.fromList([1, 2, 3]);
+      final syntheticBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]);
 
-      when(() => mockRepo.updateProfilePhoto(syntheticBytes)).thenThrow(
-        ApiException(
-          statusCode: 500,
-          code: 'PROFILE_PHOTO_UPLOAD_FAILED',
-          message: 'Gagal mengunggah foto profil.',
+      when(() => mockRepo.updateProfilePhoto(syntheticBytes)).thenAnswer(
+        (_) async => const Err(
+          StorageFailure(
+            statusCode: 500,
+            code: 'PROFILE_PHOTO_UPLOAD_FAILED',
+            message: 'Gagal mengunggah foto profil.',
+          ),
         ),
       );
 
@@ -156,7 +160,9 @@ void main() {
     });
 
     test('deleteProfilePhoto removes photo references and resets to name initials', () async {
-      when(() => mockRepo.deleteProfilePhoto()).thenAnswer((_) async {});
+      when(
+        () => mockRepo.deleteProfilePhoto(),
+      ).thenAnswer((_) async => const Success(null));
 
       final initialUser = User(
         id: 42,
@@ -165,7 +171,9 @@ void main() {
         photoUrl: 'https://supabase.co/signed/user42.jpg',
         photoPath: 'user42/profile/profile_12345.jpg',
       );
-      when(() => mockRepo.getUser()).thenAnswer((_) async => initialUser);
+      when(
+        () => mockRepo.getUser(),
+      ).thenAnswer((_) async => Success(initialUser));
 
       await profileProvider.loadProfile();
       expect(profileProvider.user?.photoUrl, isNotNull);

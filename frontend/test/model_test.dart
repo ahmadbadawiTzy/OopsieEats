@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oopsieeats/data/models/food.dart';
-import 'package:oopsieeats/data/models/meal.dart';
-import 'package:oopsieeats/data/models/dashboard.dart';
-import 'package:oopsieeats/data/models/profile.dart';
+import 'package:oopsieeats/features/biodata/data/models/user_profile_model.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/dashboard/data/models/dashboard_models.dart';
+import 'package:oopsieeats/features/food_scanning/data/models/food_models.dart';
+import 'package:oopsieeats/features/meal_history/data/models/meal_models.dart';
+import 'package:oopsieeats/features/nutrition/data/models/nutrition_models.dart';
 
 void main() {
   group('Model Serialization Tests', () {
@@ -16,7 +18,7 @@ void main() {
         'fat_g_per_100g': 0.3,
       };
 
-      final food = FoodItem.fromJson(json);
+      final food = FoodItemModel.fromJson(json).toEntity();
       expect(food.id, 1);
       expect(food.name, 'Nasi Putih');
       expect(food.caloriesPer100g, 130.0);
@@ -34,7 +36,7 @@ void main() {
         'source': 'TKPI 2020',
       };
 
-      final detail = FoodDetail.fromJson(json);
+      final detail = FoodDetailModel.fromJson(json).toEntity();
       expect(detail.id, 2);
       expect(detail.name, 'Ayam Goreng');
       expect(detail.source, 'TKPI 2020');
@@ -48,7 +50,7 @@ void main() {
         'low_confidence': false,
       };
 
-      final item = DetectionItem.fromJson(json);
+      final item = DetectionItemModel.fromJson(json).toEntity();
       expect(item.foodId, 1);
       expect(item.foodName, 'Nasi Putih');
       expect(item.confidence, 0.88);
@@ -84,7 +86,7 @@ void main() {
         'created_at': '2026-09-29T12:05:00Z',
       };
 
-      final meal = MealRecord.fromJson(json);
+      final meal = MealRecordModel.fromJson(json).toEntity();
       expect(meal.id, 10);
       expect(meal.mealType, 'lunch');
       expect(meal.mealTypeLabel, 'Makan Siang');
@@ -122,7 +124,7 @@ void main() {
         },
       };
 
-      final dashboard = DailyDashboard.fromJson(json);
+      final dashboard = DailyDashboardModel.fromJson(json).toEntity();
       expect(dashboard.date, '2026-09-29');
       expect(dashboard.mealCount, 2);
       expect(dashboard.target.caloriesKcal, 2200.0);
@@ -142,7 +144,7 @@ void main() {
         },
       };
 
-      final target = DailyTarget.fromJson(json);
+      final target = DailyTargetModel.fromJson(json).toEntity();
       expect(target.caloriesKcal, 2558);
       expect(target.proteinG, 95.9);
       expect(target.bmrKcal, 1650.0);
@@ -163,7 +165,7 @@ void main() {
       expect(profile.activityLabel, contains('Sedang'));
       expect(profile.goalLabel, 'Mempertahankan berat badan');
 
-      final json = profile.toJson();
+      final json = UserProfileModel.fromEntity(profile).toJson();
       expect(json['age'], 25);
       expect(json['sex'], 'male');
     });
@@ -180,7 +182,7 @@ void main() {
         'created_at': '2026-11-07T12:00:00.000Z',
       };
 
-      final metadata = MealImageMetadata.fromJson(json);
+      final metadata = MealImageMetadataModel.fromJson(json).toEntity();
       expect(metadata.provider, 'supabase_storage');
       expect(metadata.bucket, 'food-history-images');
       expect(metadata.path, 'user123/meal456/food_12345.jpg');
@@ -189,7 +191,7 @@ void main() {
       expect(metadata.sizeBytes, 204800);
       expect(metadata.mimeType, 'image/jpeg');
 
-      final serialized = metadata.toJson();
+      final serialized = MealImageMetadataModel.fromEntity(metadata).toJson();
       expect(serialized['provider'], 'supabase_storage');
       expect(serialized['bucket'], 'food-history-images');
       expect(serialized['path'], 'user123/meal456/food_12345.jpg');
@@ -212,9 +214,13 @@ void main() {
       };
 
       // 1. Without image field (backward compatibility)
-      final mealWithoutImage = MealRecord.fromJson(baseJson);
+      final mealWithoutImageModel = MealRecordModel.fromJson(baseJson);
+      final mealWithoutImage = mealWithoutImageModel.toEntity();
       expect(mealWithoutImage.image, isNull);
-      expect(mealWithoutImage.toJson().containsKey('image'), isFalse);
+      expect(
+        MealRecordModel.fromEntity(mealWithoutImage).toJson().containsKey('image'),
+        isFalse,
+      );
 
       // 2. With image field
       final jsonWithImage = Map<String, dynamic>.from(baseJson)
@@ -229,11 +235,14 @@ void main() {
           'created_at': '2026-11-07T19:00:01Z',
         };
 
-      final mealWithImage = MealRecord.fromJson(jsonWithImage);
+      final mealWithImage = MealRecordModel.fromJson(jsonWithImage).toEntity();
       expect(mealWithImage.image, isNotNull);
       expect(mealWithImage.image!.path, 'user_xyz/101/food_img.jpg');
       expect(mealWithImage.image!.sizeBytes, 120000);
-      expect(mealWithImage.toJson()['image']['bucket'], 'food-history-images');
+      expect(
+        MealRecordModel.fromEntity(mealWithImage).toJson()['image']['bucket'],
+        'food-history-images',
+      );
     });
   });
 }

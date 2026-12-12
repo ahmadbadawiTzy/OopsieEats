@@ -5,43 +5,72 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image/image.dart' as img;
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/data/services/supabase_storage_service.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
-import 'package:oopsieeats/features/profile/screens/account_settings_screen.dart';
-import 'package:oopsieeats/features/profile/screens/delete_account_screen.dart';
-import 'package:oopsieeats/features/scanner/providers/scan_flow_provider.dart';
+import 'package:oopsieeats/core/storage/session_storage.dart';
+import 'package:oopsieeats/features/account_deletion/data/datasources/remote/account_deletion_remote_datasource.dart';
+import 'package:oopsieeats/features/account_deletion/data/repositories/account_deletion_repository_impl.dart';
+import 'package:oopsieeats/features/account_deletion/presentation/pages/delete_account_screen.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart'
+    as domain;
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:oopsieeats/features/food_scanning/presentation/providers/scan_flow_provider.dart';
+import 'package:oopsieeats/features/meal_history/presentation/providers/meal_history_provider.dart';
+import 'package:oopsieeats/features/profile/data/datasources/remote/profile_firestore_datasource.dart';
+import 'package:oopsieeats/features/profile/data/repositories/profile_repository_impl.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
+import 'package:oopsieeats/features/settings/presentation/pages/account_settings_screen.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
+import 'package:oopsieeats/infrastructure/supabase/supabase_storage_service.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-class MockApiClient extends Mock implements ApiClient {}
+class MockSessionStorage extends Mock implements SessionStorage {}
+
+class MockGoogleSignIn extends Mock implements GoogleSignIn {}
+
 class MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
+
 class MockUser extends Mock implements fb.User {}
+
 class MockUserMetadata extends Mock implements fb.UserMetadata {}
+
 class MockFirebaseFirestore extends Mock implements FirebaseFirestore {}
+
+// ignore: subtype_of_sealed_class
 class MockCollectionReference<T extends Object?> extends Mock
     implements CollectionReference<T> {}
+
+// ignore: subtype_of_sealed_class
 class MockDocumentReference<T extends Object?> extends Mock
     implements DocumentReference<T> {}
+
+// ignore: subtype_of_sealed_class
 class MockDocumentSnapshot<T extends Object?> extends Mock
     implements DocumentSnapshot<T> {}
+
+// ignore: subtype_of_sealed_class
 class MockQuerySnapshot<T extends Object?> extends Mock
     implements QuerySnapshot<T> {}
+
 class MockSupabaseClient extends Mock implements SupabaseClient {}
-class MockSupabaseStorageService extends Mock implements SupabaseStorageService {}
+
+class MockSupabaseStorageService extends Mock
+    implements SupabaseStorageService {}
+
 class MockAuthProvider extends Mock implements AuthProvider {}
+
 class MockProfileProvider extends Mock implements ProfileProvider {}
+
 class MockMealHistoryProvider extends Mock implements MealHistoryProvider {}
+
 class MockDashboardProvider extends Mock implements DashboardProvider {}
+
 class MockScanFlowProvider extends Mock implements ScanFlowProvider {}
 
 void main() {
@@ -88,8 +117,8 @@ void main() {
       );
     });
 
-    test('ProfileRepository.updateProfilePhoto maps network/offline error and preserves old photo', () async {
-      final mockApi = MockApiClient();
+    test('ProfileRepositoryImpl.updateProfilePhoto maps network/offline error and preserves old photo', () async {
+      final mockSession = MockSessionStorage();
       final mockAuth = MockFirebaseAuth();
       final mockUser = MockUser();
       final mockFirestore = MockFirebaseFirestore();
@@ -103,6 +132,7 @@ void main() {
       when(() => mockFirestore.collection('users')).thenReturn(mockUsersCol);
       when(() => mockUsersCol.doc('uid_123')).thenReturn(mockUserDoc);
       when(() => mockUserDoc.get()).thenAnswer((_) async => mockDocSnap);
+      when(() => mockDocSnap.exists).thenReturn(true);
       when(() => mockDocSnap.data()).thenReturn({
         'photo_path': 'uid_123/profile/profile_old.jpg',
       });
@@ -113,12 +143,24 @@ void main() {
         ),
       ).thenThrow(const SocketException('No route to host'));
 
-      final repo = ProfileRepository(mockApi, mockAuth, mockFirestore, mockStorage);
+      final repo = ProfileRepositoryImpl(
+        firestoreDataSource: ProfileFirestoreDataSource(
+          FirebaseService(auth: mockAuth, firestore: mockFirestore),
+        ),
+        sessionStorage: mockSession,
+        storageGateway: mockStorage,
+      );
 
-      await expectLater(
-        () => repo.updateProfilePhoto(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0])),
-        throwsA(
-          isA<ApiException>().having((e) => e.code, 'code', 'NETWORK_ERROR'),
+      final result = await repo.updateProfilePhoto(
+        Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+      );
+
+      expect(
+        result,
+        isA<Err<domain.User>>().having(
+          (e) => e.failure,
+          'failure',
+          isA<NetworkFailure>().having((f) => f.code, 'code', 'NETWORK_ERROR'),
         ),
       );
 
@@ -126,8 +168,8 @@ void main() {
       verifyNever(() => mockStorage.deleteProfilePhoto(any()));
     });
 
-    test('ProfileRepository.updateProfilePhoto maps StateError (session/config) cleanly', () async {
-      final mockApi = MockApiClient();
+    test('ProfileRepositoryImpl.updateProfilePhoto maps StateError (session/config) cleanly', () async {
+      final mockSession = MockSessionStorage();
       final mockAuth = MockFirebaseAuth();
       final mockUser = MockUser();
       final mockFirestore = MockFirebaseFirestore();
@@ -141,6 +183,7 @@ void main() {
       when(() => mockFirestore.collection('users')).thenReturn(mockUsersCol);
       when(() => mockUsersCol.doc('uid_123')).thenReturn(mockUserDoc);
       when(() => mockUserDoc.get()).thenAnswer((_) async => mockDocSnap);
+      when(() => mockDocSnap.exists).thenReturn(true);
       when(() => mockDocSnap.data()).thenReturn({});
       when(
         () => mockStorage.uploadProfilePhoto(
@@ -149,12 +192,24 @@ void main() {
         ),
       ).thenThrow(StateError('Sesi autentikasi Firebase tidak aktif.'));
 
-      final repo = ProfileRepository(mockApi, mockAuth, mockFirestore, mockStorage);
+      final repo = ProfileRepositoryImpl(
+        firestoreDataSource: ProfileFirestoreDataSource(
+          FirebaseService(auth: mockAuth, firestore: mockFirestore),
+        ),
+        sessionStorage: mockSession,
+        storageGateway: mockStorage,
+      );
 
-      await expectLater(
-        () => repo.updateProfilePhoto(Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0])),
-        throwsA(
-          isA<ApiException>().having((e) => e.code, 'code', 'UNAUTHORIZED'),
+      final result = await repo.updateProfilePhoto(
+        Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+      );
+
+      expect(
+        result,
+        isA<Err<domain.User>>().having(
+          (e) => e.failure,
+          'failure',
+          isA<AuthFailure>().having((f) => f.code, 'code', 'UNAUTHORIZED'),
         ),
       );
     });
@@ -162,7 +217,8 @@ void main() {
 
   group('Account Deletion Firestore-First & Idempotency Tests', () {
     test('aborts account deletion without deleting Auth user if storage cleanup fails', () async {
-      final mockApi = MockApiClient();
+      final mockSession = MockSessionStorage();
+      final mockGoogleSignIn = MockGoogleSignIn();
       final mockAuth = MockFirebaseAuth();
       final mockUser = MockUser();
       final mockMeta = MockUserMetadata();
@@ -177,6 +233,7 @@ void main() {
 
       when(() => mockAuth.currentUser).thenReturn(mockUser);
       when(() => mockUser.uid).thenReturn('uid_del_1');
+      when(() => mockUser.providerData).thenReturn([]);
       when(() => mockUser.metadata).thenReturn(mockMeta);
       when(() => mockMeta.lastSignInTime)
           .thenReturn(DateTime.now().subtract(const Duration(minutes: 1)));
@@ -197,12 +254,23 @@ void main() {
       when(() => mockStorage.deleteUserFoodImages('uid_del_1'))
           .thenThrow(const SocketException('Offline'));
 
-      final repo = AuthRepository(mockApi, mockAuth, mockFirestore, null, mockStorage);
+      final repo = AccountDeletionRepositoryImpl(
+        AccountDeletionRemoteDataSource(
+          firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+          sessionStorage: mockSession,
+          googleSignIn: mockGoogleSignIn,
+          storageGateway: mockStorage,
+        ),
+      );
 
-      await expectLater(
-        () => repo.deleteAccount(),
-        throwsA(
-          isA<ApiException>().having((e) => e.code, 'code', 'NETWORK_ERROR'),
+      final result = await repo.deleteAccount();
+
+      expect(
+        result,
+        isA<Err<void>>().having(
+          (e) => e.failure,
+          'failure',
+          isA<NetworkFailure>().having((f) => f.code, 'code', 'NETWORK_ERROR'),
         ),
       );
 
@@ -210,7 +278,8 @@ void main() {
     });
 
     test('retry succeeds idempotently when Firestore user doc is already not-found', () async {
-      final mockApi = MockApiClient();
+      final mockSession = MockSessionStorage();
+      final mockGoogleSignIn = MockGoogleSignIn();
       final mockAuth = MockFirebaseAuth();
       final mockUser = MockUser();
       final mockMeta = MockUserMetadata();
@@ -225,6 +294,7 @@ void main() {
 
       when(() => mockAuth.currentUser).thenReturn(mockUser);
       when(() => mockUser.uid).thenReturn('uid_retry_1');
+      when(() => mockUser.providerData).thenReturn([]);
       when(() => mockUser.metadata).thenReturn(mockMeta);
       when(() => mockMeta.lastSignInTime)
           .thenReturn(DateTime.now().subtract(const Duration(minutes: 1)));
@@ -246,15 +316,29 @@ void main() {
       when(() => mockFirestore.collection('profiles')).thenReturn(mockProfilesCol);
       when(() => mockProfilesCol.doc('uid_retry_1')).thenReturn(mockProfileDoc);
       when(() => mockProfileDoc.delete()).thenAnswer((_) async {});
-      when(() => mockApi.clearLegacyBiometricData()).thenAnswer((_) async {});
-      when(() => mockApi.clearToken()).thenAnswer((_) async {});
+      when(
+        () => mockGoogleSignIn.initialize(
+          serverClientId: any(named: 'serverClientId'),
+        ),
+      ).thenAnswer((_) async {});
+      when(() => mockGoogleSignIn.signOut()).thenAnswer((_) async {});
+      when(() => mockSession.clearLegacyBiometricData()).thenAnswer((_) async {});
+      when(() => mockSession.clearToken()).thenAnswer((_) async {});
 
-      final repo = AuthRepository(mockApi, mockAuth, mockFirestore, null, mockStorage);
-      await repo.deleteAccount();
+      final repo = AccountDeletionRepositoryImpl(
+        AccountDeletionRemoteDataSource(
+          firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+          sessionStorage: mockSession,
+          googleSignIn: mockGoogleSignIn,
+          storageGateway: mockStorage,
+        ),
+      );
+      final result = await repo.deleteAccount();
 
+      expect(result.isSuccess, isTrue);
       verify(() => mockStorage.deleteUserFoodImages('uid_retry_1')).called(1);
       verify(() => mockUser.delete()).called(1);
-      verify(() => mockApi.clearToken()).called(1);
+      verify(() => mockSession.clearToken()).called(1);
     });
   });
 

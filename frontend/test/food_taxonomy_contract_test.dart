@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oopsieeats/core/ml/yolo_detector.dart';
+import 'package:oopsieeats/infrastructure/ai/yolo_detector.dart';
 
 /// Baseline contract test: MUST pass before, during, and after Supabase migration.
 /// Enforces exact 29-class food taxonomy preservation across classes.txt,

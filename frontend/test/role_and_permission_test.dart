@@ -1,14 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/biodata/data/models/user_profile_model.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
 
-class MockApiClient extends Mock implements ApiClient {}
-
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
   group('Decoupled Role & Account Status System Tests', () {
@@ -61,7 +60,7 @@ void main() {
 
     test('Strict Separation: Display Profession does NOT change role or grant CMS staff flags', () {
       // User with profession 'Ahli Gizi' but security role 'user'
-      final dietitianProfile = UserProfile(
+      const dietitianProfile = UserProfile(
         age: 30,
         sex: 'female',
         weightKg: 55.0,
@@ -87,7 +86,7 @@ void main() {
     });
 
     test('UserProfile profession serialization and defaults', () {
-      final defaultProfile = UserProfile(
+      const defaultProfile = UserProfile(
         age: 22,
         sex: 'male',
         weightKg: 65.0,
@@ -96,7 +95,7 @@ void main() {
         goal: 'gain_weight',
       );
       expect(defaultProfile.profession, 'Umum');
-      expect(defaultProfile.toJson()['profession'], 'Umum');
+      expect(UserProfileModel.fromEntity(defaultProfile).toJson()['profession'], 'Umum');
 
       final json = {
         'age': 29,
@@ -107,7 +106,7 @@ void main() {
         'goal': 'lose_weight',
         'profession': 'Software Developer',
       };
-      final parsed = UserProfile.fromJson(json);
+      final parsed = UserProfileModel.fromJson(json).toEntity();
       expect(parsed.profession, 'Software Developer');
       expect(parsed.calculatedAge, 29);
     });
@@ -117,7 +116,10 @@ void main() {
       final authProvider = AuthProvider(mockRepo);
 
       // User role
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.clearLegacyBiometricData()).thenAnswer((_) async {});
+      when(
+        () => mockRepo.isLoggedIn(),
+      ).thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenAnswer((_) async => 'user');
       when(() => mockRepo.getUserName()).thenAnswer((_) async => 'Test User');
       when(() => mockRepo.getUserEmail()).thenAnswer((_) async => 'u@nutri.id');

@@ -1,15 +1,30 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oopsieeats/core/error_handler.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
+import 'package:oopsieeats/core/errors/error_mapper.dart';
+import 'package:oopsieeats/core/errors/exceptions.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/local/auth_local_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/remote/firebase_auth_remote_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/repositories/auth_repository_impl.dart';
+import 'package:oopsieeats/features/profile/data/datasources/remote/profile_firestore_datasource.dart';
+import 'package:oopsieeats/features/profile/data/repositories/profile_repository_impl.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
+import 'package:oopsieeats/infrastructure/local/secure_session_storage.dart';
+import 'package:oopsieeats/infrastructure/supabase/supabase_storage_service.dart';
 
 void main() {
   group('P0 — Firebase Lazy Initialization & Error Sanitization', () {
     test('AuthRepository can be constructed safely without Firebase initialized', () {
-      final repo = AuthRepository();
-      expect(repo.isFirebaseReady, isFalse);
+      const firebase = FirebaseService();
+      final remoteDataSource = FirebaseAuthRemoteDataSource(firebase: firebase);
+      final repo = AuthRepositoryImpl(
+        remoteDataSource: remoteDataSource,
+        localDataSource: AuthLocalDataSource(SecureSessionStorage()),
+      );
+
+      expect(repo, isNotNull);
+      expect(firebase.isReady, isFalse);
+      expect(remoteDataSource.isFirebaseReady, isFalse);
       expect(
-        () => repo.auth,
+        () => remoteDataSource.auth,
         throwsA(
           isA<ApiException>()
               .having((e) => e.code, 'code', 'SERVICE_UNAVAILABLE')
@@ -17,7 +32,7 @@ void main() {
         ),
       );
       expect(
-        () => repo.firestore,
+        () => firebase.requireFirestore,
         throwsA(
           isA<ApiException>()
               .having((e) => e.code, 'code', 'SERVICE_UNAVAILABLE')
@@ -27,8 +42,16 @@ void main() {
     });
 
     test('ProfileRepository can be constructed safely without Firebase initialized', () {
-      final repo = ProfileRepository();
-      expect(repo.isFirebaseReady, isFalse);
+      const firebase = FirebaseService();
+      final dataSource = ProfileFirestoreDataSource(firebase);
+      final repo = ProfileRepositoryImpl(
+        firestoreDataSource: dataSource,
+        sessionStorage: SecureSessionStorage(),
+        storageGateway: SupabaseStorageService(),
+      );
+
+      expect(repo, isNotNull);
+      expect(dataSource.isReady, isFalse);
     });
 
     test('ApiException.sanitizeMessage filters sensitive patterns consistently', () {
@@ -63,7 +86,7 @@ void main() {
         'Koneksi terputus. Silakan coba lagi.',
       );
       expect(
-        AuthRepository.sanitizeErrorMessage('[cloud_firestore/permission-denied]'),
+        ErrorMapper.sanitizeMessage('[cloud_firestore/permission-denied]'),
         fallback,
       );
     });

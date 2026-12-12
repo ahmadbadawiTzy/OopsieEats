@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/app_icons.dart';
-import 'package:oopsieeats/data/models/meal.dart';
-import 'package:oopsieeats/data/services/supabase_storage_service.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
+import 'package:oopsieeats/infrastructure/supabase/supabase_storage_service.dart';
 import 'package:oopsieeats/shared/widgets/neo_image_thumbnail.dart';
 
 void main() {

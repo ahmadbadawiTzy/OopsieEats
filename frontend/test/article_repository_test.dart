@@ -1,13 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oopsieeats/core/error_handler.dart';
-import 'package:oopsieeats/data/models/article.dart';
-import 'package:oopsieeats/data/repositories/article_repository.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/features/articles/data/datasources/remote/article_firestore_datasource.dart';
+import 'package:oopsieeats/features/articles/data/models/article_models.dart';
+import 'package:oopsieeats/features/articles/data/repositories/article_repository_impl.dart';
+import 'package:oopsieeats/features/articles/domain/repositories/article_repository_contract.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Article Models & Serialization Tests', () {
-    test('ArticleItem.fromJson parses correctly', () {
+    test('ArticleModel.fromJson parses correctly', () {
       final json = {
         'id': 1,
         'title': 'Panduan Gizi Seimbang',
@@ -23,7 +26,7 @@ void main() {
         'created_at': '2026-10-24T00:00:00.000Z',
       };
 
-      final item = ArticleItem.fromJson(json);
+      final item = ArticleModel.fromJson(json).toEntity();
       expect(item.id, 1);
       expect(item.title, 'Panduan Gizi Seimbang');
       expect(item.slug, 'panduan-gizi-seimbang');
@@ -40,13 +43,13 @@ void main() {
       expect(item.publishedAt, '2026-10-24T00:00:00.000Z');
     });
 
-    test('ArticleItem handles null cover_image_url gracefully', () {
+    test('ArticleModel handles null cover_image_url gracefully', () {
       final json = {'id': 2, 'title': 'Tanpa Gambar', 'slug': 'tanpa-gambar'};
-      final item = ArticleItem.fromJson(json);
+      final item = ArticleModel.fromJson(json).toEntity();
       expect(item.coverImageUrl, isNull);
     });
 
-    test('CategoryItem.fromJson parses correctly', () {
+    test('CategoryModel.fromJson parses correctly', () {
       final json = {
         'id': 10,
         'name': 'Diet Sehat',
@@ -54,14 +57,14 @@ void main() {
         'description': 'Artikel seputar diet sehat',
       };
 
-      final cat = CategoryItem.fromJson(json);
+      final cat = CategoryModel.fromJson(json).toEntity();
       expect(cat.id, 10);
       expect(cat.name, 'Diet Sehat');
       expect(cat.slug, 'diet-sehat');
       expect(cat.description, 'Artikel seputar diet sehat');
     });
 
-    test('AnnouncementItem.fromJson parses correctly', () {
+    test('AnnouncementModel.fromJson parses correctly', () {
       final json = {
         'id': 100,
         'title': 'Fitur Baru Tersedia',
@@ -70,7 +73,7 @@ void main() {
         'is_active': true,
       };
 
-      final ann = AnnouncementItem.fromJson(json);
+      final ann = AnnouncementModel.fromJson(json).toEntity();
       expect(ann.id, 100);
       expect(ann.title, 'Fitur Baru Tersedia');
       expect(ann.type, 'info');
@@ -79,45 +82,52 @@ void main() {
   });
 
   group('ArticleRepository Uninitialized / Offline Tests', () {
-    late ArticleRepository articleRepository;
+    late IArticleRepository articleRepository;
 
     setUp(() {
-      articleRepository = ArticleRepository();
+      articleRepository = ArticleRepositoryImpl(
+        ArticleFirestoreDataSource(const FirebaseService()),
+      );
     });
 
     test('getArticles returns empty list when uninitialized', () async {
       final res = await articleRepository.getArticles(limit: 5);
-      final items = res['items'] as List<ArticleItem>;
-      expect(items, isEmpty);
-      expect(res['total'], 0);
+      expect(res.isSuccess, isTrue);
+      final page = res.dataOrNull!;
+      expect(page.items, isEmpty);
+      expect(page.total, 0);
     });
 
     test(
-      'getArticleDetail throws ApiException on uninitialized Firestore',
+      'getArticleDetail returns NotFoundFailure on uninitialized Firestore',
       () async {
+        final res = await articleRepository.getArticleDetail(
+          'panduan-gizi-seimbang',
+        );
+        expect(res.isFailure, isTrue);
         expect(
-          () => articleRepository.getArticleDetail('panduan-gizi-seimbang'),
-          throwsA(
-            isA<ApiException>().having(
-              (e) => e.code,
-              'code',
-              'ARTICLE_NOT_FOUND',
-            ),
+          res.failureOrNull,
+          isA<NotFoundFailure>().having(
+            (e) => e.code,
+            'code',
+            'ARTICLE_NOT_FOUND',
           ),
         );
       },
     );
 
     test('getCategories returns empty list when uninitialized', () async {
-      final list = await articleRepository.getCategories();
-      expect(list, isEmpty);
+      final res = await articleRepository.getCategories();
+      expect(res.isSuccess, isTrue);
+      expect(res.dataOrNull, isEmpty);
     });
 
     test(
       'getActiveAnnouncements returns empty list when uninitialized',
       () async {
-        final list = await articleRepository.getActiveAnnouncements();
-        expect(list, isEmpty);
+        final res = await articleRepository.getActiveAnnouncements();
+        expect(res.isSuccess, isTrue);
+        expect(res.dataOrNull, isEmpty);
       },
     );
 

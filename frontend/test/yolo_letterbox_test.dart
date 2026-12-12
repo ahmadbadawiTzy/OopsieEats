@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oopsieeats/core/ml/yolo_detector_io.dart';
+import 'package:oopsieeats/infrastructure/ai/yolo_detector_io.dart';
 
 void main() {
   group('P1 — YoloLetterboxTransform Preprocessing & Coordinate Mapping', () {

@@ -1,11 +1,16 @@
 import 'dart:io';
 
-import 'package:image/image.dart' as img;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oopsieeats/core/error_handler.dart';
-import 'package:oopsieeats/core/nutrition_calculator.dart';
-import 'package:oopsieeats/data/models/food.dart';
-import 'package:oopsieeats/data/repositories/food_repository.dart';
+import 'package:image/image.dart' as img;
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/features/food_scanning/data/datasources/local/food_seed_local_datasource.dart';
+import 'package:oopsieeats/features/food_scanning/data/datasources/local/yolo_ml_datasource.dart';
+import 'package:oopsieeats/features/food_scanning/data/datasources/remote/food_firestore_datasource.dart';
+import 'package:oopsieeats/features/food_scanning/data/repositories/food_repository_impl.dart';
+import 'package:oopsieeats/features/food_scanning/domain/entities/food_entities.dart';
+import 'package:oopsieeats/features/nutrition/domain/services/nutrition_calculator_service.dart';
+import 'package:oopsieeats/infrastructure/ai/yolo_detector.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -97,39 +102,53 @@ void main() {
   });
 
   group('FoodRepository Local & Seed Tests', () {
-    late FoodRepository foodRepo;
+    late FoodRepositoryImpl foodRepo;
 
     setUp(() {
-      foodRepo = FoodRepository();
+      foodRepo = FoodRepositoryImpl(
+        remoteDataSource: FoodFirestoreDataSource(const FirebaseService()),
+        localSeedDataSource: FoodSeedLocalDataSource(),
+        mlDataSource: YoloMlDataSource(YoloDetector()),
+      );
     });
 
     test('searchFoods returns seed food items when offline', () async {
-      final foods = await foodRepo.searchFoods(query: 'Ayam');
+      final result = await foodRepo.searchFoods(query: 'Ayam');
+      expect(result.isSuccess, isTrue);
+      final foods = result.dataOrNull!;
       expect(foods, isNotEmpty);
       expect(foods.any((f) => f.name.contains('Ayam')), isTrue);
     });
 
     test('searchFoods respects pagination', () async {
-      final page1 = await foodRepo.searchFoods(page: 1, pageSize: 5);
+      final page1Res = await foodRepo.searchFoods(page: 1, pageSize: 5);
+      expect(page1Res.isSuccess, isTrue);
+      final page1 = page1Res.dataOrNull!;
       expect(page1.length, 5);
 
-      final page2 = await foodRepo.searchFoods(page: 2, pageSize: 5);
+      final page2Res = await foodRepo.searchFoods(page: 2, pageSize: 5);
+      expect(page2Res.isSuccess, isTrue);
+      final page2 = page2Res.dataOrNull!;
       expect(page2.length, 5);
       expect(page1.first.id != page2.first.id, isTrue);
     });
 
     test('getFoodDetail returns detail with valid nutrition', () async {
-      final detail = await foodRepo.getFoodDetail(1); // Apel
+      final result = await foodRepo.getFoodDetail(1); // Apel
+      expect(result.isSuccess, isTrue);
+      final detail = result.dataOrNull!;
       expect(detail.id, 1);
       expect(detail.name, 'Apel');
       expect(detail.caloriesPer100g, 52.0);
       expect(detail.source, isNotEmpty);
     });
 
-    test('getFoodDetail throws ApiException on non-existent food', () async {
+    test('getFoodDetail returns NotFoundFailure on non-existent food', () async {
+      final result = await foodRepo.getFoodDetail(999999);
+      expect(result.isFailure, isTrue);
       expect(
-        () => foodRepo.getFoodDetail(999999),
-        throwsA(isA<ApiException>()),
+        result.failureOrNull,
+        isA<NotFoundFailure>().having((f) => f.code, 'code', 'FOOD_NOT_FOUND'),
       );
     });
 
@@ -144,7 +163,9 @@ void main() {
         testFile.writeAsBytesSync(img.encodeJpg(imgObj));
 
         try {
-          final detections = await foodRepo.detectFood(testFile);
+          final result = await foodRepo.detectFoodFromFile(testFile);
+          expect(result.isSuccess, isTrue);
+          final detections = result.dataOrNull!;
           expect(detections, isA<List<DetectionItem>>());
           for (final d in detections) {
             expect([

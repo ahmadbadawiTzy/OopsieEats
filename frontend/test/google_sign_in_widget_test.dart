@@ -5,16 +5,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/app_icons.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/login_screen.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
 import 'package:oopsieeats/shared/neo/neo_button.dart';
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
   late MockAuthRepository mockRepository;
@@ -89,7 +90,7 @@ void main() {
     testWidgets(
       'shows loading state on Google button and disables double submission',
       (tester) async {
-        final completer = Completer<User?>();
+        final completer = Completer<Result<User?>>();
         when(
           () => mockRepository.loginWithGoogle(),
         ).thenAnswer((_) => completer.future);
@@ -118,7 +119,7 @@ void main() {
         ).called(1);
 
         // Complete the future
-        completer.complete(null);
+        completer.complete(const Success(null));
         await tester.pumpAndSettle();
 
         expect(authProvider.isGoogleLoading, isFalse);
@@ -138,7 +139,7 @@ void main() {
 
       when(
         () => mockRepository.loginWithGoogle(),
-      ).thenAnswer((_) async => fakeUser);
+      ).thenAnswer((_) async => Success(fakeUser));
 
       await tester.pumpWidget(createWidgetUnderTest());
       await tester.pump();
@@ -166,7 +167,7 @@ void main() {
 
       when(
         () => mockRepository.loginWithGoogle(),
-      ).thenAnswer((_) async => fakeUser);
+      ).thenAnswer((_) async => Success(fakeUser));
 
       await tester.pumpWidget(createWidgetUnderTest());
       await tester.pump();
@@ -196,7 +197,7 @@ void main() {
 
       when(
         () => mockRepository.loginWithGoogle(),
-      ).thenAnswer((_) async => fakeAdmin);
+      ).thenAnswer((_) async => Success(fakeAdmin));
 
       await tester.pumpWidget(createWidgetUnderTest());
       await tester.pump();
@@ -217,7 +218,7 @@ void main() {
       (tester) async {
         when(
           () => mockRepository.loginWithGoogle(),
-        ).thenAnswer((_) async => null);
+        ).thenAnswer((_) async => const Success(null));
 
         await tester.pumpWidget(createWidgetUnderTest());
         await tester.pump();
@@ -244,14 +245,13 @@ void main() {
     testWidgets(
       'error in Google sign in shows error banner with Indonesian message',
       (tester) async {
-        when(
-          () => mockRepository.loginWithGoogle(),
-        ).thenThrow(
-          ApiException(
-            statusCode: 503,
-            code: 'NETWORK_ERROR',
-            message:
-                'Koneksi jaringan bermasalah. Periksa koneksi internet Anda.',
+        when(() => mockRepository.loginWithGoogle()).thenAnswer(
+          (_) async => const Err(
+            NetworkFailure(
+              code: 'NETWORK_ERROR',
+              message:
+                  'Koneksi jaringan bermasalah. Periksa koneksi internet Anda.',
+            ),
           ),
         );
 

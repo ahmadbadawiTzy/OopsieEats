@@ -3,24 +3,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
-import 'package:oopsieeats/features/profile/widgets/unified_biodata_form.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/biodata/presentation/widgets/unified_biodata_form.dart';
+import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:oopsieeats/features/nutrition/domain/entities/daily_target.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
 import 'package:oopsieeats/shared/neo/neo_button.dart';
 
-class MockProfileRepository extends Mock implements ProfileRepository {}
+class MockProfileRepository extends Mock implements IProfileRepository {}
 class MockAuthProvider extends Mock implements AuthProvider {}
 class MockDashboardProvider extends Mock implements DashboardProvider {}
 
 void main() {
   setUpAll(() async {
     await initializeDateFormatting('id_ID', null);
-    registerFallbackValue(UserProfile(
+    registerFallbackValue(const UserProfile(
       age: 25,
       sex: 'male',
       weightKg: 70,
@@ -54,7 +56,7 @@ void main() {
       return MultiProvider(
         providers: [
           ChangeNotifierProvider<ProfileProvider>.value(value: profileProvider),
-          Provider<ProfileRepository>.value(value: mockProfileRepo),
+          Provider<IProfileRepository>.value(value: mockProfileRepo),
           ChangeNotifierProvider<AuthProvider>.value(value: mockAuth),
           ChangeNotifierProvider<DashboardProvider>.value(value: mockDashboard),
         ],
@@ -124,15 +126,21 @@ void main() {
         ),
       );
 
-      when(() => mockProfileRepo.getUser()).thenAnswer((_) async => existingUser);
-      when(() => mockProfileRepo.getDailyTarget()).thenAnswer((_) async => DailyTarget(
-        caloriesKcal: 2200,
-        proteinG: 100,
-        carbsG: 280,
-        fatG: 60,
-        bmrKcal: 1600,
-        tdeeKcal: 2200,
-      ));
+      when(
+        () => mockProfileRepo.getUser(),
+      ).thenAnswer((_) async => Success(existingUser));
+      when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
+        (_) async => const Success(
+          DailyTarget(
+            caloriesKcal: 2200,
+            proteinG: 100,
+            carbsG: 280,
+            fatG: 60,
+            bmrKcal: 1600,
+            tdeeKcal: 2200,
+          ),
+        ),
+      );
 
       await profileProvider.loadProfile();
 

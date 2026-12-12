@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
-import 'package:oopsieeats/data/models/dashboard.dart';
-import 'package:oopsieeats/features/dashboard/widgets/daily_calorie_hero_card.dart';
-import 'package:oopsieeats/features/dashboard/widgets/dashboard_hero_section.dart';
+import 'package:oopsieeats/features/dashboard/domain/entities/dashboard_entities.dart';
+import 'package:oopsieeats/features/dashboard/presentation/widgets/daily_calorie_hero_card.dart';
+import 'package:oopsieeats/features/dashboard/presentation/widgets/dashboard_hero_section.dart';
 import 'package:oopsieeats/shared/neo/neo_badge.dart';
 import 'package:oopsieeats/shared/neo/neo_bottom_nav.dart';
 

@@ -5,27 +5,33 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/core/error_handler.dart';
-import 'package:oopsieeats/core/ml/yolo_detector.dart';
-import 'package:oopsieeats/core/nutrition_calculator.dart';
+import 'package:oopsieeats/core/errors/exceptions.dart';
 import 'package:oopsieeats/core/profile_photo_logger.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
+import 'package:oopsieeats/core/storage/session_storage.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/login_screen.dart';
-import 'package:oopsieeats/features/onboarding/widgets/skip_button.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
-import 'package:oopsieeats/features/splash/screens/splash_screen.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/local/auth_local_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/remote/firebase_auth_remote_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/repositories/auth_repository_impl.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/nutrition/domain/entities/daily_target.dart';
+import 'package:oopsieeats/features/nutrition/domain/services/nutrition_calculator_service.dart';
+import 'package:oopsieeats/features/onboarding/presentation/widgets/skip_button.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
+import 'package:oopsieeats/features/splash/presentation/pages/splash_screen.dart';
+import 'package:oopsieeats/infrastructure/ai/yolo_detector.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 import 'package:oopsieeats/main.dart';
 import 'package:oopsieeats/shared/neo/neo_bottom_nav.dart';
 import 'package:provider/provider.dart';
 
-class _MockApiClient extends Mock implements ApiClient {}
+class _MockSessionStorage extends Mock implements SessionStorage {}
 
 class _MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
 
@@ -33,9 +39,9 @@ class _MockFirebaseUser extends Mock implements fb.User {}
 
 class _MockFirebaseFirestore extends Mock implements FirebaseFirestore {}
 
-class _MockAuthRepository extends Mock implements AuthRepository {}
+class _MockAuthRepository extends Mock implements IAuthRepository {}
 
-class _MockProfileRepository extends Mock implements ProfileRepository {}
+class _MockProfileRepository extends Mock implements IProfileRepository {}
 
 // ignore: subtype_of_sealed_class
 class _MockCollectionReference extends Mock
@@ -114,7 +120,7 @@ void main() {
 
   group('Stage 1 — Auth Ban Enforcement & Logout Callbacks', () {
     test('AuthRepository.getRole signs out and throws ACCOUNT_DEACTIVATED when is_active == false', () async {
-      final mockApiClient = _MockApiClient();
+      final mockSessionStorage = _MockSessionStorage();
       final mockAuth = _MockFirebaseAuth();
       final mockFirestore = _MockFirebaseFirestore();
       final mockFbUser = _MockFirebaseUser();
@@ -133,11 +139,18 @@ void main() {
         'is_active': false,
       });
       when(() => mockAuth.signOut()).thenAnswer((_) async {});
-      when(() => mockApiClient.clearLegacyBiometricData())
+      when(() => mockSessionStorage.clearLegacyBiometricData())
           .thenAnswer((_) async {});
-      when(() => mockApiClient.clearToken()).thenAnswer((_) async {});
+      when(() => mockSessionStorage.clearToken()).thenAnswer((_) async {});
 
-      final repo = AuthRepository(mockApiClient, mockAuth, mockFirestore);
+      final firebase = FirebaseService(
+        auth: mockAuth,
+        firestore: mockFirestore,
+      );
+      final repo = AuthRepositoryImpl(
+        remoteDataSource: FirebaseAuthRemoteDataSource(firebase: firebase),
+        localDataSource: AuthLocalDataSource(mockSessionStorage),
+      );
 
       await expectLater(
         () => repo.getRole(),
@@ -146,7 +159,7 @@ void main() {
         ),
       );
       verify(() => mockAuth.signOut()).called(1);
-      verify(() => mockApiClient.clearToken()).called(1);
+      verify(() => mockSessionStorage.clearToken()).called(1);
     });
 
     test('AuthProvider invokes onLogout on switchAccount, deactivated checkAuthStatus, and handleSessionExpired', () async {
@@ -156,13 +169,14 @@ void main() {
       authProvider.onLogout = () => logoutCallbackCount++;
 
       // 1. switchAccount invokes onLogout
-      when(() => mockRepo.logout()).thenAnswer((_) async {});
+      when(() => mockRepo.logout()).thenAnswer((_) async => const Success(null));
       await authProvider.switchAccount();
       expect(logoutCallbackCount, 1);
 
       // 2. checkAuthStatus boots out ACCOUNT_DEACTIVATED
       when(() => mockRepo.clearLegacyBiometricData()).thenAnswer((_) async {});
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenThrow(
         ApiException(
           statusCode: 403,
@@ -192,36 +206,41 @@ void main() {
 
       when(() => mockAuthRepo.clearLegacyBiometricData())
           .thenAnswer((_) async {});
-      when(() => mockAuthRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockAuthRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockAuthRepo.getRole()).thenAnswer((_) async => 'user');
       when(() => mockAuthRepo.getUserName()).thenAnswer((_) async => 'Budi');
       when(() => mockAuthRepo.getUserEmail())
           .thenAnswer((_) async => 'budi@example.com');
       when(() => mockProfileRepo.getUser()).thenAnswer(
-        (_) async => User(
-          id: 1,
-          email: 'budi@example.com',
-          fullName: 'Budi',
-          role: 'user',
-          isProfileComplete: true,
-          profile: UserProfile(
-            age: 25,
-            sex: 'male',
-            weightKg: 68,
-            heightCm: 172,
-            activityLevel: 'moderate',
-            goal: 'maintain_weight',
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'budi@example.com',
+            fullName: 'Budi',
+            role: 'user',
+            isProfileComplete: true,
+            profile: const UserProfile(
+              age: 25,
+              sex: 'male',
+              weightKg: 68,
+              heightCm: 172,
+              activityLevel: 'moderate',
+              goal: 'maintain_weight',
+            ),
           ),
         ),
       );
       when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
-        (_) async => DailyTarget(
-          caloriesKcal: 2100,
-          proteinG: 120,
-          carbsG: 240,
-          fatG: 70,
-          bmrKcal: 1650,
-          tdeeKcal: 2100,
+        (_) async => const Success(
+          DailyTarget(
+            caloriesKcal: 2100,
+            proteinG: 120,
+            carbsG: 240,
+            fatG: 70,
+            bmrKcal: 1650,
+            tdeeKcal: 2100,
+          ),
         ),
       );
 
@@ -337,7 +356,10 @@ void main() {
       final profileProvider = ProfileProvider(mockProfileRepo);
       when(() => mockAuthRepo.clearLegacyBiometricData())
           .thenAnswer((_) async {});
-      when(() => mockAuthRepo.isLoggedIn()).thenAnswer((_) async => false);
+      when(() => mockAuthRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(false));
+      when(() => mockAuthRepo.hasCompletedOnboarding())
+          .thenAnswer((_) async => true);
 
       await authProvider.checkAuthStatus();
 

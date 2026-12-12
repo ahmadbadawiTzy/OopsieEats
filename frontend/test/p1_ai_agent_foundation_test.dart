@@ -2,11 +2,17 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:oopsieeats/core/ai/agent_contracts.dart';
-import 'package:oopsieeats/core/ai/agent_orchestrator.dart';
 import 'package:oopsieeats/core/ai/agent_tool.dart';
-import 'package:oopsieeats/core/ai/tools/deterministic_tools.dart';
-import 'package:oopsieeats/data/models/food.dart';
-import 'package:oopsieeats/data/repositories/food_repository.dart';
+import 'package:oopsieeats/features/food_scanning/data/datasources/local/food_seed_local_datasource.dart';
+import 'package:oopsieeats/features/food_scanning/data/datasources/local/yolo_ml_datasource.dart';
+import 'package:oopsieeats/features/food_scanning/data/datasources/remote/food_firestore_datasource.dart';
+import 'package:oopsieeats/features/food_scanning/data/repositories/food_repository_impl.dart';
+import 'package:oopsieeats/features/food_scanning/domain/entities/food_entities.dart';
+import 'package:oopsieeats/features/food_scanning/domain/repositories/food_repository_contract.dart';
+import 'package:oopsieeats/infrastructure/ai/agent/agent_orchestrator.dart';
+import 'package:oopsieeats/infrastructure/ai/agent/deterministic_tools.dart';
+import 'package:oopsieeats/infrastructure/ai/yolo_detector.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -14,10 +20,14 @@ void main() {
   group('P1 — AI Agent Foundation (Deterministic-First & Offline)', () {
     late ToolRegistry registry;
     late AgentOrchestrator orchestrator;
-    late FoodRepository foodRepository;
+    late IFoodRepository foodRepository;
 
     setUp(() {
-      foodRepository = FoodRepository();
+      foodRepository = FoodRepositoryImpl(
+        remoteDataSource: FoodFirestoreDataSource(const FirebaseService()),
+        localSeedDataSource: FoodSeedLocalDataSource(),
+        mlDataSource: YoloMlDataSource(YoloDetector()),
+      );
       registry = ToolRegistry()
         ..register(FoodRecognitionTool(foodRepository))
         ..register(TKPIQueryTool(foodRepository))

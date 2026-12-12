@@ -2,16 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/register_screen.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/register_screen.dart';
 import 'package:oopsieeats/shared/neo/neo_button.dart';
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
   late MockAuthRepository mockAuthRepo;
@@ -204,11 +205,13 @@ void main() {
             fullName: any(named: 'fullName'),
           ),
         ).thenAnswer(
-          (_) async => User(
-            id: 1,
-            email: 'ahmad@example.com',
-            fullName: 'Ahmad Badawi',
-            role: 'user',
+          (_) async => Success(
+            User(
+              id: 1,
+              email: 'ahmad@example.com',
+              fullName: 'Ahmad Badawi',
+              role: 'user',
+            ),
           ),
         );
 
@@ -218,11 +221,13 @@ void main() {
             password: any(named: 'password'),
           ),
         ).thenAnswer(
-          (_) async => User(
-            id: 1,
-            email: 'ahmad@example.com',
-            fullName: 'Ahmad Badawi',
-            role: 'user',
+          (_) async => Success(
+            User(
+              id: 1,
+              email: 'ahmad@example.com',
+              fullName: 'Ahmad Badawi',
+              role: 'user',
+            ),
           ),
         );
 
@@ -269,11 +274,13 @@ void main() {
         ),
       ).thenAnswer((_) async {
         await Future.delayed(const Duration(milliseconds: 200));
-        return User(
-          id: 1,
-          email: 'ahmad@example.com',
-          fullName: 'Ahmad Badawi',
-          role: 'user',
+        return Success(
+          User(
+            id: 1,
+            email: 'ahmad@example.com',
+            fullName: 'Ahmad Badawi',
+            role: 'user',
+          ),
         );
       });
 
@@ -283,11 +290,13 @@ void main() {
           password: any(named: 'password'),
         ),
       ).thenAnswer(
-        (_) async => User(
-          id: 1,
-          email: 'ahmad@example.com',
-          fullName: 'Ahmad Badawi',
-          role: 'user',
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'ahmad@example.com',
+            fullName: 'Ahmad Badawi',
+            role: 'user',
+          ),
         ),
       );
 
@@ -334,12 +343,14 @@ void main() {
             password: any(named: 'password'),
             fullName: any(named: 'fullName'),
           ),
-        ).thenThrow(
-          ApiException(
-            statusCode: 400,
-            code: 'EMAIL_ALREADY_REGISTERED',
-            message:
-                'Email sudah terdaftar. Silakan gunakan email lain atau login.',
+        ).thenAnswer(
+          (_) async => const Err(
+            AuthFailure(
+              statusCode: 400,
+              code: 'EMAIL_ALREADY_REGISTERED',
+              message:
+                  'Email sudah terdaftar. Silakan gunakan email lain atau login.',
+            ),
           ),
         );
 

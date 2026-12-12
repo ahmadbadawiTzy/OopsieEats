@@ -3,16 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:provider/provider.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
-import 'package:oopsieeats/data/models/meal.dart';
-import 'package:oopsieeats/data/repositories/meal_repository.dart';
-import 'package:oopsieeats/data/services/supabase_storage_service.dart';
-import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
-import 'package:oopsieeats/features/meals/screens/meal_history_screen.dart';
+import 'package:oopsieeats/core/storage/media_storage_gateway.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
+import 'package:oopsieeats/features/meal_history/domain/repositories/meal_repository_contract.dart';
+import 'package:oopsieeats/features/meal_history/presentation/pages/meal_history_screen.dart';
+import 'package:oopsieeats/features/meal_history/presentation/providers/meal_history_provider.dart';
+import 'package:provider/provider.dart';
 
-class MockMealRepository extends Mock implements MealRepository {}
-class MockSupabaseStorageService extends Mock implements SupabaseStorageService {}
+class MockMealRepository extends Mock implements IMealRepository {}
+
+class MockMediaUrlResolver extends Mock implements MediaUrlResolver {}
 
 void main() {
   setUpAll(() async {
@@ -20,15 +22,15 @@ void main() {
   });
 
   late MockMealRepository mockMealRepo;
-  late MockSupabaseStorageService mockStorageService;
+  late MockMediaUrlResolver mockUrlResolver;
   late MealHistoryProvider mealHistoryProvider;
 
   setUp(() {
     mockMealRepo = MockMealRepository();
-    mockStorageService = MockSupabaseStorageService();
+    mockUrlResolver = MockMediaUrlResolver();
     mealHistoryProvider = MealHistoryProvider(mockMealRepo);
 
-    when(() => mockStorageService.getSignedImageUrl(any()))
+    when(() => mockUrlResolver.getSignedImageUrl(any()))
         .thenAnswer((_) async => null);
   });
 
@@ -84,8 +86,8 @@ void main() {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<MealHistoryProvider>.value(value: mealHistoryProvider),
-        Provider<MealRepository>.value(value: mockMealRepo),
-        Provider<SupabaseStorageService>.value(value: mockStorageService),
+        Provider<IMealRepository>.value(value: mockMealRepo),
+        Provider<MediaUrlResolver>.value(value: mockUrlResolver),
       ],
       child: MaterialApp(
         onGenerateRoute: (settings) {
@@ -112,7 +114,7 @@ void main() {
         dateTo: any(named: 'dateTo'),
         page: any(named: 'page'),
         pageSize: any(named: 'pageSize'),
-      )).thenAnswer((_) async => []);
+      )).thenAnswer((_) async => const Success(<MealRecord>[]));
 
       await tester.pumpWidget(buildTestableWidget(child: const MealHistoryScreen(isTab: true)));
       await tester.pumpAndSettle();
@@ -123,7 +125,7 @@ void main() {
     });
 
     testWidgets('renders loading indicator when fetching meals', (tester) async {
-      final completer = Completer<List<MealRecord>>();
+      final completer = Completer<Result<List<MealRecord>>>();
       when(() => mockMealRepo.getMeals(
         dateFrom: any(named: 'dateFrom'),
         dateTo: any(named: 'dateTo'),
@@ -136,7 +138,7 @@ void main() {
 
       expect(find.text('Memuat riwayat makan...'), findsOneWidget);
 
-      completer.complete([]);
+      completer.complete(const Success(<MealRecord>[]));
       await tester.pumpAndSettle();
     });
 
@@ -185,7 +187,7 @@ void main() {
         dateTo: any(named: 'dateTo'),
         page: any(named: 'page'),
         pageSize: any(named: 'pageSize'),
-      )).thenAnswer((_) async => meals);
+      )).thenAnswer((_) async => Success(meals));
 
       await tester.pumpWidget(buildTestableWidget(child: const MealHistoryScreen(isTab: true)));
       await tester.pumpAndSettle();
@@ -230,7 +232,7 @@ void main() {
         dateTo: any(named: 'dateTo'),
         page: any(named: 'page'),
         pageSize: any(named: 'pageSize'),
-      )).thenAnswer((_) async => [meal]);
+      )).thenAnswer((_) async => Success([meal]));
 
       await tester.pumpWidget(buildTestableWidget(child: const MealHistoryScreen(isTab: true)));
       await tester.pumpAndSettle();
@@ -247,7 +249,7 @@ void main() {
         dateTo: any(named: 'dateTo'),
         page: any(named: 'page'),
         pageSize: any(named: 'pageSize'),
-      )).thenAnswer((_) async => []);
+      )).thenAnswer((_) async => const Success(<MealRecord>[]));
 
       await tester.pumpWidget(buildTestableWidget(child: const MealHistoryScreen(isTab: true)));
       await tester.pumpAndSettle();
@@ -284,7 +286,7 @@ void main() {
         dateTo: any(named: 'dateTo'),
         page: any(named: 'page'),
         pageSize: any(named: 'pageSize'),
-      )).thenAnswer((_) async => [narrowMeal]);
+      )).thenAnswer((_) async => Success([narrowMeal]));
 
       // Render on extreme narrow screen (320px width - e.g. iPhone SE 1st gen / KaiOS / small screen)
       await tester.pumpWidget(
@@ -319,7 +321,7 @@ void main() {
         dateTo: any(named: 'dateTo'),
         page: any(named: 'page'),
         pageSize: any(named: 'pageSize'),
-      )).thenAnswer((_) async => [meal]);
+      )).thenAnswer((_) async => Success([meal]));
 
       await tester.pumpWidget(
         buildTestableWidget(

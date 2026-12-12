@@ -3,21 +3,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/article.dart';
-import 'package:oopsieeats/data/repositories/article_repository.dart';
-import 'package:oopsieeats/features/article/screens/article_detail_screen.dart';
-import 'package:oopsieeats/features/article/screens/article_list_screen.dart';
+import 'package:oopsieeats/features/articles/domain/entities/article_entities.dart';
+import 'package:oopsieeats/features/articles/domain/repositories/article_repository_contract.dart';
+import 'package:oopsieeats/features/articles/presentation/pages/article_detail_screen.dart';
+import 'package:oopsieeats/features/articles/presentation/pages/article_list_screen.dart';
+import 'package:oopsieeats/features/articles/presentation/providers/article_provider.dart';
 
-class MockArticleRepository extends Mock implements ArticleRepository {}
+class MockArticleRepository extends Mock implements IArticleRepository {}
 
 void main() {
   setUpAll(() async {
     await initializeDateFormatting('id_ID', null);
+    registerFallbackValue(const ArticleItem(id: 0, title: '', slug: ''));
   });
 
   late MockArticleRepository mockArticleRepo;
+  late ArticleProvider articleProvider;
 
   final sampleArticles = [
     ArticleItem(
@@ -69,27 +73,41 @@ void main() {
   setUp(() {
     mockArticleRepo = MockArticleRepository();
     when(() => mockArticleRepo.invalidateCache()).thenReturn(null);
-    when(() => mockArticleRepo.getCategories()).thenAnswer((_) async => sampleCategories);
+    when(
+      () => mockArticleRepo.getCategories(
+        forceRefresh: any(named: 'forceRefresh'),
+      ),
+    ).thenAnswer((_) async => Success(sampleCategories));
     when(
       () => mockArticleRepo.getArticles(
         categoryId: any(named: 'categoryId'),
         search: any(named: 'search'),
         page: any(named: 'page'),
         limit: any(named: 'limit'),
+        forceRefresh: any(named: 'forceRefresh'),
       ),
     ).thenAnswer(
-      (_) async => {
-        'items': sampleArticles,
-        'total': sampleArticles.length,
-        'page': 1,
-        'limit': 50,
-      },
+      (_) async => Success(
+        ArticlePage(
+          items: sampleArticles,
+          total: sampleArticles.length,
+          page: 1,
+          limit: 50,
+        ),
+      ),
     );
+    when(
+      () => mockArticleRepo.getRelatedArticles(
+        any(),
+        limit: any(named: 'limit'),
+      ),
+    ).thenAnswer((_) async => const Success(<ArticleItem>[]));
+    articleProvider = ArticleProvider(mockArticleRepo);
   });
 
   Widget buildTestApp({Widget? home}) {
-    return Provider<ArticleRepository>.value(
-      value: mockArticleRepo,
+    return ChangeNotifierProvider<ArticleProvider>.value(
+      value: articleProvider,
       child: MaterialApp(
         theme: AppTheme.lightTheme,
         routes: {

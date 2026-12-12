@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/meal.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
 import 'package:oopsieeats/shared/neo/neo_calendar.dart';
 
 void main() {

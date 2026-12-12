@@ -5,15 +5,16 @@ import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/app_icons.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/login_screen.dart';
-import 'package:oopsieeats/features/auth/screens/register_screen.dart';
-import 'package:oopsieeats/features/splash/widgets/neo_splash_badge.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/register_screen.dart';
+import 'package:oopsieeats/features/splash/presentation/widgets/neo_splash_badge.dart';
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 /// Guards the authentication surface of the icon/design-system audit:
 /// Login and Register must render exclusively from the [AppIcons] standard
@@ -157,19 +158,21 @@ void main() {
         () =>
             mockAuthRepo.login(email: 'badi@example.com', password: 'abc12345'),
       ).thenAnswer(
-        (_) async => User(
-          id: 1,
-          email: 'badi@example.com',
-          fullName: 'Ahmad Badawi',
-          role: 'user',
-          isProfileComplete: true,
-          profile: UserProfile(
-            age: 25,
-            sex: 'male',
-            weightKg: 70,
-            heightCm: 175,
-            activityLevel: 'moderate',
-            goal: 'maintain_weight',
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'badi@example.com',
+            fullName: 'Ahmad Badawi',
+            role: 'user',
+            isProfileComplete: true,
+            profile: const UserProfile(
+              age: 25,
+              sex: 'male',
+              weightKg: 70,
+              heightCm: 175,
+              activityLevel: 'moderate',
+              goal: 'maintain_weight',
+            ),
           ),
         ),
       );
@@ -203,12 +206,14 @@ void main() {
             password: 'adminPassword123',
           ),
         ).thenAnswer(
-          (_) async => User(
-            id: 99,
-            email: 'admin@example.com',
-            fullName: 'Admin OopsieEats',
-            role: 'admin',
-            isProfileComplete: false,
+          (_) async => Success(
+            User(
+              id: 99,
+              email: 'admin@example.com',
+              fullName: 'Admin OopsieEats',
+              role: 'admin',
+              isProfileComplete: false,
+            ),
           ),
         );
 

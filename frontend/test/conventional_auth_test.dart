@@ -2,30 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/errors/exceptions.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/login_screen.dart';
-import 'package:oopsieeats/features/splash/screens/splash_screen.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
+import 'package:oopsieeats/features/splash/presentation/pages/splash_screen.dart';
+import 'package:oopsieeats/infrastructure/local/secure_session_storage.dart';
 import 'package:provider/provider.dart';
 
 class _MockSecureStorage extends Mock implements FlutterSecureStorage {}
 
-class _MockAuthRepository extends Mock implements AuthRepository {}
+class _MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
   group('Conventional Auth — Legacy Biometric Migration Safety', () {
-    test('ApiClient.clearLegacyBiometricData deletes ONLY legacy biometric keys and preserves session/onboarding', () async {
+    test('SecureSessionStorage.clearLegacyBiometricData deletes ONLY legacy biometric keys and preserves session/onboarding', () async {
       final mockStorage = _MockSecureStorage();
       when(() => mockStorage.delete(key: any(named: 'key')))
           .thenAnswer((_) async {});
 
-      final apiClient = ApiClient(storage: mockStorage);
-      await apiClient.clearLegacyBiometricData();
+      final sessionStorage = SecureSessionStorage(storage: mockStorage);
+      await sessionStorage.clearLegacyBiometricData();
 
       verify(() => mockStorage.delete(key: 'oopsieeats_biometric_enabled'))
           .called(1);
@@ -57,7 +58,8 @@ void main() {
       final authProvider = AuthProvider(mockRepo);
 
       when(() => mockRepo.clearLegacyBiometricData()).thenAnswer((_) async {});
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenAnswer((_) async => 'user');
       when(() => mockRepo.getUserName()).thenAnswer((_) async => 'Legacy User');
       when(() => mockRepo.getUserEmail())
@@ -90,12 +92,14 @@ void main() {
           password: 'Password123!',
         ),
       ).thenAnswer(
-        (_) async => User(
-          id: 10,
-          email: 'user@example.com',
-          fullName: 'Budi',
-          role: 'user',
-          isProfileComplete: true,
+        (_) async => Success(
+          User(
+            id: 10,
+            email: 'user@example.com',
+            fullName: 'Budi',
+            role: 'user',
+            isProfileComplete: true,
+          ),
         ),
       );
 
@@ -109,18 +113,21 @@ void main() {
     });
 
     test('Google Sign-In authenticates user and handles cancellation cleanly', () async {
-      when(() => mockRepo.loginWithGoogle()).thenAnswer((_) async => null);
+      when(() => mockRepo.loginWithGoogle())
+          .thenAnswer((_) async => const Success(null));
       final cancelled = await authProvider.loginWithGoogle();
       expect(cancelled, isNull);
       expect(authProvider.isUnauthenticated, isTrue);
 
       when(() => mockRepo.loginWithGoogle()).thenAnswer(
-        (_) async => User(
-          id: 11,
-          email: 'google@example.com',
-          fullName: 'Google User',
-          role: 'user',
-          isProfileComplete: false,
+        (_) async => Success(
+          User(
+            id: 11,
+            email: 'google@example.com',
+            fullName: 'Google User',
+            role: 'user',
+            isProfileComplete: false,
+          ),
         ),
       );
       final loggedIn = await authProvider.loginWithGoogle();
@@ -130,7 +137,8 @@ void main() {
     });
 
     test('CMS staff persistent session sets isCmsStaff true on cold start without mobile admin access', () async {
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenAnswer((_) async => 'admin');
       when(() => mockRepo.getUserName()).thenAnswer((_) async => 'Admin');
       when(() => mockRepo.getUserEmail())
@@ -146,7 +154,8 @@ void main() {
     test('Logout & switchAccount both clear state and trigger onLogout callback', () async {
       int callbackCount = 0;
       authProvider.onLogout = () => callbackCount++;
-      when(() => mockRepo.logout()).thenAnswer((_) async {});
+      when(() => mockRepo.logout())
+          .thenAnswer((_) async => const Success(null));
 
       authProvider.setCurrentUser(
         User(id: 1, email: 'a@b.com', fullName: 'A', role: 'user'),
@@ -186,9 +195,10 @@ void main() {
       int callbackCount = 0;
       authProvider.onLogout = () => callbackCount++;
 
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenThrow(
-        ApiException(
+        AuthException(
           statusCode: 403,
           code: 'ACCOUNT_DEACTIVATED',
           message: 'Akun Anda telah dinonaktifkan oleh administrator.',
@@ -239,7 +249,8 @@ void main() {
       final authProvider = AuthProvider(mockRepo);
 
       when(() => mockRepo.clearLegacyBiometricData()).thenAnswer((_) async {});
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenAnswer((_) async => 'user');
       when(() => mockRepo.getUserName()).thenAnswer((_) async => 'New User');
       when(() => mockRepo.getUserEmail())
@@ -272,7 +283,8 @@ void main() {
       final adminAuth = AuthProvider(mockRepo);
 
       when(() => mockRepo.clearLegacyBiometricData()).thenAnswer((_) async {});
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenAnswer((_) async => 'admin');
       when(() => mockRepo.getUserName()).thenAnswer((_) async => 'Admin');
       when(() => mockRepo.getUserEmail())

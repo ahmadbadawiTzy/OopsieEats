@@ -3,14 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/data/services/supabase_storage_service.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/features/authentication/data/models/user_model.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
+import 'package:oopsieeats/infrastructure/supabase/supabase_storage_service.dart';
 import 'package:oopsieeats/shared/neo/user_profile_avatar.dart';
 
-class MockProfileRepository extends Mock implements ProfileRepository {}
+class MockProfileRepository extends Mock implements IProfileRepository {}
 class MockSupabaseStorageService extends Mock implements SupabaseStorageService {}
 class MockAuthProvider extends Mock implements AuthProvider {}
 
@@ -102,7 +104,7 @@ void main() {
     });
 
     test('updateProfilePhoto successfully updates user and notifies listeners', () async {
-      final dummyBytes = Uint8List.fromList([1, 2, 3, 4]);
+      final dummyBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]);
       final updatedUser = User(
         id: 1,
         email: 'ahmad@example.com',
@@ -111,8 +113,9 @@ void main() {
         photoPath: 'uid_123/profile/profile_123.jpg',
       );
 
-      when(() => mockRepo.updateProfilePhoto(dummyBytes))
-          .thenAnswer((_) async => updatedUser);
+      when(
+        () => mockRepo.updateProfilePhoto(dummyBytes),
+      ).thenAnswer((_) async => Success(updatedUser));
 
       bool notified = false;
       profileProvider.addListener(() {
@@ -129,7 +132,9 @@ void main() {
     });
 
     test('deleteProfilePhoto clears photoUrl and photoPath from state', () async {
-      when(() => mockRepo.deleteProfilePhoto()).thenAnswer((_) async {});
+      when(
+        () => mockRepo.deleteProfilePhoto(),
+      ).thenAnswer((_) async => const Success(null));
 
       // Seed initial user with photo
       final initialUser = User(
@@ -139,7 +144,9 @@ void main() {
         photoUrl: 'https://example.com/signed/profile_123.jpg',
         photoPath: 'uid_123/profile/profile_123.jpg',
       );
-      when(() => mockRepo.getUser()).thenAnswer((_) async => initialUser);
+      when(
+        () => mockRepo.getUser(),
+      ).thenAnswer((_) async => Success(initialUser));
       await profileProvider.loadProfile();
 
       expect(profileProvider.user?.photoUrl, isNotNull);
@@ -159,13 +166,17 @@ void main() {
         photoUrl: 'https://example.com/initial_photo.jpg',
         photoPath: 'uid_123/profile/initial.jpg',
       );
-      when(() => mockRepo.getUser()).thenAnswer((_) async => initialUser);
+      when(
+        () => mockRepo.getUser(),
+      ).thenAnswer((_) async => Success(initialUser));
       await profileProvider.loadProfile();
 
       when(() => mockRepo.updateProfilePhoto(any()))
           .thenThrow(Exception('Supabase storage network timeout'));
 
-      final success = await profileProvider.updateProfilePhoto(Uint8List.fromList([1, 2, 3]));
+      final success = await profileProvider.updateProfilePhoto(
+        Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+      );
 
       expect(success, isFalse);
       expect(profileProvider.errorMessage, equals('Gagal memperbarui foto profil.'));
@@ -182,7 +193,9 @@ void main() {
         photoUrl: 'https://example.com/signed/profile_123.jpg',
         photoPath: 'uid_123/profile/profile_123.jpg',
       );
-      when(() => mockRepo.getUser()).thenAnswer((_) async => initialUser);
+      when(
+        () => mockRepo.getUser(),
+      ).thenAnswer((_) async => Success(initialUser));
       await profileProvider.loadProfile();
 
       when(() => mockRepo.deleteProfilePhoto())
@@ -209,11 +222,11 @@ void main() {
         'photo_path': 'user_42/profile/profile_999.jpg',
       };
 
-      final user = User.fromJson(json);
+      final user = UserModel.fromJson(json).toEntity();
       expect(user.photoUrl, equals('https://storage.supabase.co/profile.jpg'));
       expect(user.photoPath, equals('user_42/profile/profile_999.jpg'));
 
-      final outJson = user.toJson();
+      final outJson = UserModel.fromEntity(user).toJson();
       expect(outJson['photo_url'], equals('https://storage.supabase.co/profile.jpg'));
       expect(outJson['photo_path'], equals('user_42/profile/profile_999.jpg'));
     });

@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:oopsieeats/features/food_scanning/domain/repositories/food_repository_contract.dart';
+import 'package:oopsieeats/features/food_scanning/presentation/pages/portion_input_screen.dart';
+import 'package:oopsieeats/features/food_scanning/presentation/providers/scan_flow_provider.dart';
+import 'package:oopsieeats/features/meal_history/domain/repositories/meal_repository_contract.dart';
 import 'package:provider/provider.dart';
-import 'package:oopsieeats/data/repositories/food_repository.dart';
-import 'package:oopsieeats/data/repositories/meal_repository.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/scanner/providers/scan_flow_provider.dart';
-import 'package:oopsieeats/features/scanner/screens/portion_input_screen.dart';
 
-class MockFoodRepository extends Mock implements FoodRepository {}
-class MockMealRepository extends Mock implements MealRepository {}
+class MockFoodRepository extends Mock implements IFoodRepository {}
+
+class MockMealRepository extends Mock implements IMealRepository {}
+
 class MockDashboardProvider extends Mock implements DashboardProvider {}
 
 void main() {

@@ -1,15 +1,19 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/core/error_handler.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/core/storage/session_storage.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/local/auth_local_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/remote/firebase_auth_remote_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/repositories/auth_repository_impl.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 
-class MockApiClient extends Mock implements ApiClient {}
+class MockSessionStorage extends Mock implements SessionStorage {}
 
 class MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
 
@@ -17,66 +21,73 @@ class MockFirebaseFirestore extends Mock implements FirebaseFirestore {}
 
 class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
-  group('AuthRepository - Password Reset & Remember Me', () {
-    late MockApiClient mockApiClient;
+  group('AuthRepositoryImpl - Password Reset & Remember Me', () {
+    late MockSessionStorage mockSessionStorage;
     late MockFirebaseAuth mockAuth;
     late MockFirebaseFirestore mockFirestore;
     late MockGoogleSignIn mockGoogleSignIn;
-    late AuthRepository repository;
+    late AuthRepositoryImpl repository;
 
     setUp(() {
-      mockApiClient = MockApiClient();
+      mockSessionStorage = MockSessionStorage();
       mockAuth = MockFirebaseAuth();
       mockFirestore = MockFirebaseFirestore();
       mockGoogleSignIn = MockGoogleSignIn();
-      repository = AuthRepository(
-        mockApiClient,
-        mockAuth,
-        mockFirestore,
-        mockGoogleSignIn,
+      repository = AuthRepositoryImpl(
+        remoteDataSource: FirebaseAuthRemoteDataSource(
+          firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+          googleSignIn: mockGoogleSignIn,
+        ),
+        localDataSource: AuthLocalDataSource(mockSessionStorage),
       );
     });
 
     group('sendPasswordResetEmail', () {
-      test('throws EMPTY_EMAIL when email is empty or whitespace', () async {
-        await expectLater(
-          () => repository.sendPasswordResetEmail(''),
-          throwsA(
-            isA<ApiException>().having((e) => e.code, 'code', 'EMPTY_EMAIL'),
-          ),
+      test('returns EMPTY_EMAIL failure when email is empty or whitespace', () async {
+        final emptyResult = await repository.sendPasswordResetEmail('');
+        expect(emptyResult.isFailure, isTrue);
+        expect(
+          emptyResult.failureOrNull,
+          isA<ValidationFailure>().having((f) => f.code, 'code', 'EMPTY_EMAIL'),
         );
-        await expectLater(
-          () => repository.sendPasswordResetEmail('   '),
-          throwsA(
-            isA<ApiException>().having((e) => e.code, 'code', 'EMPTY_EMAIL'),
-          ),
+
+        final whitespaceResult = await repository.sendPasswordResetEmail('   ');
+        expect(whitespaceResult.isFailure, isTrue);
+        expect(
+          whitespaceResult.failureOrNull,
+          isA<ValidationFailure>().having((f) => f.code, 'code', 'EMPTY_EMAIL'),
         );
       });
 
       test(
-        'throws INVALID_EMAIL_FORMAT when email format is invalid',
+        'returns INVALID_EMAIL_FORMAT failure when email format is invalid',
         () async {
-          await expectLater(
-            () => repository.sendPasswordResetEmail('invalid-email'),
-            throwsA(
-              isA<ApiException>().having(
-                (e) => e.code,
-                'code',
-                'INVALID_EMAIL_FORMAT',
-              ),
+          final invalidResult1 = await repository.sendPasswordResetEmail(
+            'invalid-email',
+          );
+          expect(invalidResult1.isFailure, isTrue);
+          expect(
+            invalidResult1.failureOrNull,
+            isA<ValidationFailure>().having(
+              (f) => f.code,
+              'code',
+              'INVALID_EMAIL_FORMAT',
             ),
           );
-          await expectLater(
-            () => repository.sendPasswordResetEmail('user@domain'),
-            throwsA(
-              isA<ApiException>().having(
-                (e) => e.code,
-                'code',
-                'INVALID_EMAIL_FORMAT',
-              ),
+
+          final invalidResult2 = await repository.sendPasswordResetEmail(
+            'user@domain',
+          );
+          expect(invalidResult2.isFailure, isTrue);
+          expect(
+            invalidResult2.failureOrNull,
+            isA<ValidationFailure>().having(
+              (f) => f.code,
+              'code',
+              'INVALID_EMAIL_FORMAT',
             ),
           );
         },
@@ -89,15 +100,18 @@ void main() {
             () => mockAuth.sendPasswordResetEmail(email: any(named: 'email')),
           ).thenAnswer((_) async {});
 
-          await repository.sendPasswordResetEmail('test@example.com');
+          final result = await repository.sendPasswordResetEmail(
+            'test@example.com',
+          );
 
+          expect(result.isSuccess, isTrue);
           verify(
             () => mockAuth.sendPasswordResetEmail(email: 'test@example.com'),
           ).called(1);
         },
       );
 
-      test('anti-account enumeration: swallows user-not-found cleanly without throwing', () async {
+      test('anti-account enumeration: swallows user-not-found cleanly without failing', () async {
         when(() => mockAuth.sendPasswordResetEmail(email: any(named: 'email')))
             .thenThrow(
               fb.FirebaseAuthException(
@@ -108,8 +122,11 @@ void main() {
             );
 
         // Should complete normally to prevent enumeration attacks
-        await repository.sendPasswordResetEmail('nonexistent@example.com');
+        final result = await repository.sendPasswordResetEmail(
+          'nonexistent@example.com',
+        );
 
+        expect(result.isSuccess, isTrue);
         verify(
           () =>
               mockAuth.sendPasswordResetEmail(email: 'nonexistent@example.com'),
@@ -117,7 +134,7 @@ void main() {
       });
 
       test(
-        'throws RATE_LIMIT_EXCEEDED when too-many-requests occurs',
+        'returns RATE_LIMIT_EXCEEDED failure when too-many-requests occurs',
         () async {
           when(
             () => mockAuth.sendPasswordResetEmail(email: any(named: 'email')),
@@ -128,20 +145,23 @@ void main() {
             ),
           );
 
-          await expectLater(
-            () => repository.sendPasswordResetEmail('user@example.com'),
-            throwsA(
-              isA<ApiException>().having(
-                (e) => e.code,
-                'code',
-                'RATE_LIMIT_EXCEEDED',
-              ),
+          final result = await repository.sendPasswordResetEmail(
+            'user@example.com',
+          );
+
+          expect(result.isFailure, isTrue);
+          expect(
+            result.failureOrNull,
+            isA<ServerFailure>().having(
+              (f) => f.code,
+              'code',
+              'RATE_LIMIT_EXCEEDED',
             ),
           );
         },
       );
 
-      test('throws NETWORK_ERROR when network-request-failed occurs', () async {
+      test('returns NETWORK_ERROR failure when network-request-failed occurs', () async {
         when(() => mockAuth.sendPasswordResetEmail(email: any(named: 'email')))
             .thenThrow(
               fb.FirebaseAuthException(
@@ -150,15 +170,18 @@ void main() {
               ),
             );
 
-        await expectLater(
-          () => repository.sendPasswordResetEmail('user@example.com'),
-          throwsA(
-            isA<ApiException>().having((e) => e.code, 'code', 'NETWORK_ERROR'),
-          ),
+        final result = await repository.sendPasswordResetEmail(
+          'user@example.com',
+        );
+
+        expect(result.isFailure, isTrue);
+        expect(
+          result.failureOrNull,
+          isA<NetworkFailure>().having((f) => f.code, 'code', 'NETWORK_ERROR'),
         );
       });
 
-      test('throws INVALID_EMAIL when invalid-email occurs', () async {
+      test('returns INVALID_EMAIL failure when invalid-email occurs', () async {
         when(() => mockAuth.sendPasswordResetEmail(email: any(named: 'email')))
             .thenThrow(
               fb.FirebaseAuthException(
@@ -167,10 +190,17 @@ void main() {
               ),
             );
 
-        await expectLater(
-          () => repository.sendPasswordResetEmail('user@example.com'),
-          throwsA(
-            isA<ApiException>().having((e) => e.code, 'code', 'INVALID_EMAIL'),
+        final result = await repository.sendPasswordResetEmail(
+          'user@example.com',
+        );
+
+        expect(result.isFailure, isTrue);
+        expect(
+          result.failureOrNull,
+          isA<ValidationFailure>().having(
+            (f) => f.code,
+            'code',
+            'INVALID_EMAIL',
           ),
         );
       });
@@ -184,11 +214,12 @@ void main() {
     setUp(() {
       mockRepo = MockAuthRepository();
       provider = AuthProvider(mockRepo);
+      when(() => mockRepo.clearLegacyBiometricData()).thenAnswer((_) async {});
     });
 
     test('sendPasswordResetEmail handles success and loading states', () async {
       when(() => mockRepo.sendPasswordResetEmail(any()))
-          .thenAnswer((_) async {});
+          .thenAnswer((_) async => const Success(null));
 
       expect(provider.isResetPasswordLoading, isFalse);
 
@@ -204,11 +235,13 @@ void main() {
     test(
       'sendPasswordResetEmail handles error and updates errorMessage',
       () async {
-        when(() => mockRepo.sendPasswordResetEmail(any())).thenThrow(
-          ApiException(
-            statusCode: 429,
-            code: 'RATE_LIMIT_EXCEEDED',
-            message: 'Terlalu banyak permintaan. Silakan tunggu.',
+        when(() => mockRepo.sendPasswordResetEmail(any())).thenAnswer(
+          (_) async => const Err(
+            ServerFailure(
+              statusCode: 429,
+              code: 'RATE_LIMIT_EXCEEDED',
+              message: 'Terlalu banyak permintaan. Silakan tunggu.',
+            ),
           ),
         );
 
@@ -222,7 +255,8 @@ void main() {
     );
 
     test('checkAuthStatus preserves session naturally on cold launch when logged in', () async {
-      when(() => mockRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(() => mockRepo.isLoggedIn())
+          .thenAnswer((_) async => const Success(true));
       when(() => mockRepo.getRole()).thenAnswer((_) async => 'user');
       when(() => mockRepo.getUserName()).thenAnswer((_) async => 'Test User');
       when(() => mockRepo.getUserEmail())

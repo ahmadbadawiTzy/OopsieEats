@@ -4,15 +4,17 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/config/creator_config.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
-import 'package:oopsieeats/features/profile/screens/about_screen.dart';
-import 'package:oopsieeats/features/profile/screens/biodata_screen.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/biodata/presentation/pages/biodata_screen.dart';
+import 'package:oopsieeats/features/nutrition/domain/entities/daily_target.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/pages/about_screen.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
 
-class MockProfileRepository extends Mock implements ProfileRepository {}
+class MockProfileRepository extends Mock implements IProfileRepository {}
 
 void main() {
   setUpAll(() async {
@@ -76,31 +78,35 @@ void main() {
       profileProvider = ProfileProvider(mockProfileRepo);
 
       when(() => mockProfileRepo.getUser()).thenAnswer(
-        (_) async => User(
-          id: 1,
-          email: 'test@example.com',
-          fullName: 'Ahmad Badawi',
-          role: 'user',
-          avatarPreset: 'chef_pro',
-          profile: UserProfile(
-            age: 26,
-            birthDate: DateTime(2000, 5, 15),
-            sex: 'male',
-            weightKg: 65,
-            heightCm: 172,
-            activityLevel: 'moderate',
-            goal: 'maintain_weight',
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'test@example.com',
+            fullName: 'Ahmad Badawi',
+            role: 'user',
+            avatarPreset: 'chef_pro',
+            profile: UserProfile(
+              age: 26,
+              birthDate: DateTime(2000, 5, 15),
+              sex: 'male',
+              weightKg: 65,
+              heightCm: 172,
+              activityLevel: 'moderate',
+              goal: 'maintain_weight',
+            ),
           ),
         ),
       );
       when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
-        (_) async => DailyTarget(
-          caloriesKcal: 2200,
-          proteinG: 110,
-          carbsG: 275,
-          fatG: 73,
-          bmrKcal: 1600,
-          tdeeKcal: 2200,
+        (_) async => const Success(
+          DailyTarget(
+            caloriesKcal: 2200,
+            proteinG: 110,
+            carbsG: 275,
+            fatG: 73,
+            bmrKcal: 1600,
+            tdeeKcal: 2200,
+          ),
         ),
       );
     });
@@ -116,7 +122,7 @@ void main() {
             ChangeNotifierProvider<ProfileProvider>.value(
               value: profileProvider,
             ),
-            Provider<ProfileRepository>.value(value: mockProfileRepo),
+            Provider<IProfileRepository>.value(value: mockProfileRepo),
           ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,

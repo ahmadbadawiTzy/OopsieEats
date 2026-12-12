@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/app_icons.dart';
 import 'package:oopsieeats/core/neo_tokens.dart';
-import 'package:oopsieeats/data/models/meal.dart';
-import 'package:oopsieeats/data/services/supabase_storage_service.dart';
+import 'package:oopsieeats/core/storage/media_storage_gateway.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
 
-/// Neo-Brutalist Image Thumbnail for food inspection photos stored in Supabase Storage.
+/// Neo-Brutalist Image Thumbnail for food inspection photos stored in cloud storage.
 ///
 /// Features:
-/// - Asynchronous signed URL fetching with in-memory caching via [SupabaseStorageService]
+/// - Asynchronous signed URL fetching with in-memory caching via [MediaUrlResolver]
 /// - Resilient fallback icon when image is absent, offline, or failed to load
 /// - Signature Neo-Brutalist 2px black border, hard offset shadow, and flat background
 class NeoImageThumbnail extends StatelessWidget {
@@ -122,7 +122,7 @@ class _SignedImageLoaderState extends State<_SignedImageLoader> {
 
   void _fetchSignedUrl() {
     try {
-      final service = context.read<SupabaseStorageService>();
+      final service = context.read<MediaUrlResolver>();
       _signedUrlFuture = service.getSignedImageUrl(widget.metadata.path);
     } catch (_) {
       _signedUrlFuture = Future.value(null);
@@ -435,7 +435,7 @@ class _HeroImageLoaderState extends State<_HeroImageLoader> {
 
   void _fetchSignedUrl() {
     try {
-      final service = context.read<SupabaseStorageService>();
+      final service = context.read<MediaUrlResolver>();
       _signedUrlFuture = service.getSignedImageUrl(widget.metadata.path);
     } catch (_) {
       _signedUrlFuture = Future.value(null);

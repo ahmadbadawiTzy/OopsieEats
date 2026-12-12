@@ -2,30 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/dashboard.dart';
-import 'package:oopsieeats/data/models/meal.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/data/repositories/dashboard_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/complete_profile_screen.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
+import 'package:oopsieeats/features/authentication/data/models/user_model.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/complete_profile_screen.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/dashboard/domain/entities/dashboard_entities.dart';
+import 'package:oopsieeats/features/dashboard/domain/repositories/dashboard_repository_contract.dart';
+import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
 import 'package:oopsieeats/shared/neo/neo_button.dart';
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
-class MockProfileRepository extends Mock implements ProfileRepository {}
+class MockProfileRepository extends Mock implements IProfileRepository {}
 
-class MockDashboardRepository extends Mock implements DashboardRepository {}
+class MockDashboardRepository extends Mock implements IDashboardRepository {}
 
 void main() {
   setUpAll(() {
-    registerFallbackValue(UserProfile(
+    registerFallbackValue(const UserProfile(
       age: 25,
       sex: 'male',
       weightKg: 70,
@@ -48,14 +50,14 @@ void main() {
       expect(user.hasCompleteProfile, isFalse);
     });
 
-    test('User.fromJson deserializes is_profile_complete boolean correctly', () {
+    test('UserModel.fromJson deserializes is_profile_complete boolean correctly', () {
       final jsonComplete = {
         'id': 1,
         'email': 'user@example.test',
         'full_name': 'Complete User',
         'is_profile_complete': true,
       };
-      final userComplete = User.fromJson(jsonComplete);
+      final userComplete = UserModel.fromJson(jsonComplete).toEntity();
       expect(userComplete.isProfileComplete, isTrue);
 
       final jsonIncomplete = {
@@ -64,11 +66,11 @@ void main() {
         'full_name': 'Incomplete User',
         'is_profile_complete': false,
       };
-      final userIncomplete = User.fromJson(jsonIncomplete);
+      final userIncomplete = UserModel.fromJson(jsonIncomplete).toEntity();
       expect(userIncomplete.isProfileComplete, isFalse);
     });
 
-    test('User.fromJson computes isProfileComplete via physical metrics fallback when key is missing', () {
+    test('UserModel.fromJson computes isProfileComplete via physical metrics fallback when key is missing', () {
       // Legacy document without is_profile_complete flag, but with complete profile
       final jsonLegacyComplete = {
         'id': 3,
@@ -83,7 +85,7 @@ void main() {
           'goal': 'maintain',
         },
       };
-      final user = User.fromJson(jsonLegacyComplete);
+      final user = UserModel.fromJson(jsonLegacyComplete).toEntity();
       expect(user.isProfileComplete, isTrue);
 
       // Legacy document with empty profile metrics
@@ -100,7 +102,7 @@ void main() {
           'goal': '',
         },
       };
-      final userIncomplete = User.fromJson(jsonLegacyIncomplete);
+      final userIncomplete = UserModel.fromJson(jsonLegacyIncomplete).toEntity();
       expect(userIncomplete.isProfileComplete, isFalse);
     });
 
@@ -133,45 +135,57 @@ void main() {
 
     test('isProfileComplete evaluates required physical biodata thresholds', () async {
       // When profile has partial/invalid measurements
-      when(() => mockProfileRepo.getUser()).thenAnswer((_) async => User(
-        id: 1,
-        email: 'test@example.test',
-        fullName: 'Partial User',
-        profile: UserProfile(
-          age: 0,
-          sex: '',
-          weightKg: 10, // below 20kg threshold
-          heightCm: 40, // below 50cm threshold
-          activityLevel: '',
-          goal: 'maintain',
+      when(() => mockProfileRepo.getUser()).thenAnswer(
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'test@example.test',
+            fullName: 'Partial User',
+            profile: const UserProfile(
+              age: 0,
+              sex: '',
+              weightKg: 10, // below 20kg threshold
+              heightCm: 40, // below 50cm threshold
+              activityLevel: '',
+              goal: 'maintain',
+            ),
+          ),
         ),
-      ));
-      when(() => mockProfileRepo.getDailyTarget()).thenAnswer((_) async => DailyTarget(
-        caloriesKcal: 2000,
-        proteinG: 75,
-        carbsG: 250,
-        fatG: 50,
-        bmrKcal: 1500,
-        tdeeKcal: 2000,
-      ));
+      );
+      when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
+        (_) async => const Success(
+          DailyTarget(
+            caloriesKcal: 2000,
+            proteinG: 75,
+            carbsG: 250,
+            fatG: 50,
+            bmrKcal: 1500,
+            tdeeKcal: 2000,
+          ),
+        ),
+      );
 
       await profileProvider.loadProfile();
       expect(profileProvider.isProfileComplete, isFalse);
 
       // When profile meets all physical thresholds
-      when(() => mockProfileRepo.getUser()).thenAnswer((_) async => User(
-        id: 1,
-        email: 'test@example.test',
-        fullName: 'Valid User',
-        profile: UserProfile(
-          age: 26,
-          sex: 'female',
-          weightKg: 55,
-          heightCm: 162,
-          activityLevel: 'light',
-          goal: 'maintain',
+      when(() => mockProfileRepo.getUser()).thenAnswer(
+        (_) async => Success(
+          User(
+            id: 1,
+            email: 'test@example.test',
+            fullName: 'Valid User',
+            profile: const UserProfile(
+              age: 26,
+              sex: 'female',
+              weightKg: 55,
+              heightCm: 162,
+              activityLevel: 'light',
+              goal: 'maintain',
+            ),
+          ),
         ),
-      ));
+      );
 
       await profileProvider.loadProfile();
       expect(profileProvider.isProfileComplete, isTrue);
@@ -427,42 +441,74 @@ void main() {
         profession: 'Umum',
       );
 
-      when(() => mockProfileRepo.saveBiodata(
-        fullName: any(named: 'fullName'),
-        profile: any(named: 'profile'),
-      )).thenAnswer((_) async => savedProfile);
+      when(
+        () => mockProfileRepo.saveBiodata(
+          fullName: any(named: 'fullName'),
+          profile: any(named: 'profile'),
+        ),
+      ).thenAnswer((_) async => Success(savedProfile));
 
-      when(() => mockProfileRepo.getUser()).thenAnswer((_) async => User(
-        id: 99,
-        email: 'newuser@example.test',
-        fullName: 'Budi Santoso',
-        role: 'user',
-        isProfileComplete: true,
-        profile: savedProfile,
-      ));
+      when(() => mockProfileRepo.getUser()).thenAnswer(
+        (_) async => Success(
+          User(
+            id: 99,
+            email: 'newuser@example.test',
+            fullName: 'Budi Santoso',
+            role: 'user',
+            isProfileComplete: true,
+            profile: savedProfile,
+          ),
+        ),
+      );
 
-      when(() => mockProfileRepo.getDailyTarget()).thenAnswer((_) async => DailyTarget(
-        caloriesKcal: 2100,
-        proteinG: 80,
-        carbsG: 260,
-        fatG: 55,
-        bmrKcal: 1550,
-        tdeeKcal: 2100,
-      ));
+      when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
+        (_) async => const Success(
+          DailyTarget(
+            caloriesKcal: 2100,
+            proteinG: 80,
+            carbsG: 260,
+            fatG: 55,
+            bmrKcal: 1550,
+            tdeeKcal: 2100,
+          ),
+        ),
+      );
 
-      when(() => mockDashboardRepo.getDailyDashboard(any()))
-          .thenAnswer((_) async => DailyDashboard(
+      when(
+        () => mockDashboardRepo.getDailyDashboard(
+          any(),
+          forceRefresh: any(named: 'forceRefresh'),
+        ),
+      ).thenAnswer(
+        (_) async => const Success(
+          DailyDashboard(
             date: '2026-11-07',
             mealCount: 0,
-            target: MealNutritionTotals(caloriesKcal: 2100, proteinG: 80, carbsG: 260, fatG: 55),
-            consumed: MealNutritionTotals(caloriesKcal: 0, proteinG: 0, carbsG: 0, fatG: 0),
+            target: MealNutritionTotals(
+              caloriesKcal: 2100,
+              proteinG: 80,
+              carbsG: 260,
+              fatG: 55,
+            ),
+            consumed: MealNutritionTotals(
+              caloriesKcal: 0,
+              proteinG: 0,
+              carbsG: 0,
+              fatG: 0,
+            ),
             progress: DashboardProgress(
-              calories: NutrientProgress(consumed: 0, target: 2100, percentage: 0),
+              calories: NutrientProgress(
+                consumed: 0,
+                target: 2100,
+                percentage: 0,
+              ),
               protein: NutrientProgress(consumed: 0, target: 80, percentage: 0),
               carbs: NutrientProgress(consumed: 0, target: 260, percentage: 0),
               fat: NutrientProgress(consumed: 0, target: 55, percentage: 0),
             ),
-          ));
+          ),
+        ),
+      );
 
       await tester.pumpWidget(wrapCompleteProfileScreen());
       await tester.pumpAndSettle();

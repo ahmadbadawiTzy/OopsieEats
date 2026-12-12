@@ -2,31 +2,40 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
+import 'package:oopsieeats/core/storage/session_storage.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/api_client.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/data/repositories/dashboard_repository.dart';
-import 'package:oopsieeats/data/repositories/meal_repository.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
-import 'package:oopsieeats/features/profile/screens/account_settings_screen.dart';
-import 'package:oopsieeats/features/profile/screens/delete_account_screen.dart';
-import 'package:oopsieeats/features/profile/screens/profile_screen.dart';
-import 'package:oopsieeats/features/scanner/providers/scan_flow_provider.dart';
+import 'package:oopsieeats/features/account_deletion/data/datasources/remote/account_deletion_remote_datasource.dart';
+import 'package:oopsieeats/features/account_deletion/data/repositories/account_deletion_repository_impl.dart';
+import 'package:oopsieeats/features/account_deletion/domain/repositories/account_deletion_repository_contract.dart';
+import 'package:oopsieeats/features/account_deletion/presentation/pages/delete_account_screen.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/dashboard/domain/repositories/dashboard_repository_contract.dart';
+import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:oopsieeats/features/food_scanning/presentation/providers/scan_flow_provider.dart';
+import 'package:oopsieeats/features/meal_history/domain/repositories/meal_repository_contract.dart';
+import 'package:oopsieeats/features/meal_history/presentation/providers/meal_history_provider.dart';
+import 'package:oopsieeats/features/nutrition/domain/entities/daily_target.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/pages/profile_screen.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
+import 'package:oopsieeats/features/settings/presentation/pages/account_settings_screen.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 import 'package:oopsieeats/shared/neo/neo_button.dart';
 
 // --- Mocks ---
-class MockApiClient extends Mock implements ApiClient {}
+class MockSessionStorage extends Mock implements SessionStorage {}
+
+class MockGoogleSignIn extends Mock implements GoogleSignIn {}
 
 class MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
 
@@ -56,13 +65,16 @@ class MockQueryDocumentSnapshot<T extends Object?> extends Mock
 
 class MockWriteBatch extends Mock implements WriteBatch {}
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
-class MockProfileRepository extends Mock implements ProfileRepository {}
+class MockAccountDeletionRepository extends Mock
+    implements IAccountDeletionRepository {}
 
-class MockMealRepository extends Mock implements MealRepository {}
+class MockProfileRepository extends Mock implements IProfileRepository {}
 
-class MockDashboardRepository extends Mock implements DashboardRepository {}
+class MockMealRepository extends Mock implements IMealRepository {}
+
+class MockDashboardRepository extends Mock implements IDashboardRepository {}
 
 void main() {
   setUpAll(() async {
@@ -71,8 +83,9 @@ void main() {
     registerFallbackValue(MockDocumentReference<Map<String, dynamic>>());
   });
 
-  group('AuthRepository.deleteAccount Unit Tests', () {
-    late MockApiClient mockApiClient;
+  group('AccountDeletionRepositoryImpl.deleteAccount Unit Tests', () {
+    late MockSessionStorage mockSessionStorage;
+    late MockGoogleSignIn mockGoogleSignIn;
     late MockFirebaseAuth mockAuth;
     late MockFirebaseFirestore mockFirestore;
     late MockUser mockUser;
@@ -84,13 +97,14 @@ void main() {
     late MockDocumentReference<Map<String, dynamic>> mockProfileDoc;
     late MockQuerySnapshot<Map<String, dynamic>> mockMealsSnapshot;
     late MockWriteBatch mockWriteBatch;
-    late AuthRepository authRepository;
+    late AccountDeletionRepositoryImpl accountDeletionRepository;
 
     const testUid = 'user_abc_123';
     const testEmail = 'user@example.com';
 
     setUp(() {
-      mockApiClient = MockApiClient();
+      mockSessionStorage = MockSessionStorage();
+      mockGoogleSignIn = MockGoogleSignIn();
       mockAuth = MockFirebaseAuth();
       mockFirestore = MockFirebaseFirestore();
       mockUser = MockUser();
@@ -103,32 +117,46 @@ void main() {
       mockMealsSnapshot = MockQuerySnapshot<Map<String, dynamic>>();
       mockWriteBatch = MockWriteBatch();
 
-      when(() => mockApiClient.clearToken()).thenAnswer((_) async {});
-      when(() => mockApiClient.clearLegacyBiometricData())
-          .thenAnswer((_) async {});
+      when(() => mockSessionStorage.clearToken()).thenAnswer((_) async {});
+      when(
+        () => mockSessionStorage.clearLegacyBiometricData(),
+      ).thenAnswer((_) async {});
+      when(
+        () => mockGoogleSignIn.initialize(
+          serverClientId: any(named: 'serverClientId'),
+        ),
+      ).thenAnswer((_) async {});
+      when(() => mockGoogleSignIn.signOut()).thenAnswer((_) async {});
 
       when(() => mockUser.uid).thenReturn(testUid);
       when(() => mockUser.email).thenReturn(testEmail);
       when(() => mockUser.metadata).thenReturn(mockMetadata);
+      when(() => mockUser.getIdToken(any())).thenAnswer((_) async => 'token');
       when(() => mockUser.delete()).thenAnswer((_) async {});
       when(() => mockUser.providerData).thenReturn([]);
 
       when(() => mockAuth.currentUser).thenReturn(mockUser);
 
-      when(() => mockFirestore.collection('users'))
-          .thenReturn(mockUsersCollection);
-      when(() => mockFirestore.collection('profiles'))
-          .thenReturn(mockProfilesCollection);
+      when(
+        () => mockFirestore.collection('users'),
+      ).thenReturn(mockUsersCollection);
+      when(
+        () => mockFirestore.collection('profiles'),
+      ).thenReturn(mockProfilesCollection);
       when(() => mockUsersCollection.doc(testUid)).thenReturn(mockUserDoc);
-      when(() => mockProfilesCollection.doc(testUid))
-          .thenReturn(mockProfileDoc);
-      when(() => mockUserDoc.collection('meals'))
-          .thenReturn(mockMealsCollection);
+      when(
+        () => mockProfilesCollection.doc(testUid),
+      ).thenReturn(mockProfileDoc);
+      when(
+        () => mockUserDoc.collection('meals'),
+      ).thenReturn(mockMealsCollection);
 
-      when(() => mockMealsCollection.limit(any()))
-          .thenReturn(mockMealsCollection);
-      when(() => mockMealsCollection.get())
-          .thenAnswer((_) async => mockMealsSnapshot);
+      when(
+        () => mockMealsCollection.limit(any()),
+      ).thenReturn(mockMealsCollection);
+      when(
+        () => mockMealsCollection.get(),
+      ).thenAnswer((_) async => mockMealsSnapshot);
       when(() => mockMealsSnapshot.docs).thenReturn([]);
       when(() => mockUserDoc.delete()).thenAnswer((_) async {});
       when(() => mockProfileDoc.delete()).thenAnswer((_) async {});
@@ -136,15 +164,21 @@ void main() {
       when(() => mockFirestore.batch()).thenReturn(mockWriteBatch);
       when(() => mockWriteBatch.commit()).thenAnswer((_) async {});
 
-      authRepository = AuthRepository(mockApiClient, mockAuth, mockFirestore);
+      final dataSource = AccountDeletionRemoteDataSource(
+        firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+        sessionStorage: mockSessionStorage,
+        googleSignIn: mockGoogleSignIn,
+      );
+      accountDeletionRepository = AccountDeletionRepositoryImpl(dataSource);
     });
 
     test(
       'deletes account and cleans data when session is fresh (< 3 mins)',
       () async {
         // Last sign in: 1 minute ago
-        when(() => mockMetadata.lastSignInTime)
-            .thenReturn(DateTime.now().subtract(const Duration(minutes: 1)));
+        when(
+          () => mockMetadata.lastSignInTime,
+        ).thenReturn(DateTime.now().subtract(const Duration(minutes: 1)));
 
         final mockMealDoc = MockQueryDocumentSnapshot<Map<String, dynamic>>();
         final mockMealDocRef = MockDocumentReference<Map<String, dynamic>>();
@@ -153,8 +187,9 @@ void main() {
         // ignore: void_checks
         when(() => mockWriteBatch.delete(mockMealDocRef)).thenReturn(null);
 
-        await authRepository.deleteAccount();
+        final result = await accountDeletionRepository.deleteAccount();
 
+        expect(result.isSuccess, isTrue);
         // Verify meals deleted in paginated batch
         verify(() => mockMealsCollection.limit(450)).called(1);
         verify(() => mockWriteBatch.delete(mockMealDocRef)).called(1);
@@ -164,84 +199,111 @@ void main() {
         // Verify auth user deleted
         verify(() => mockUser.delete()).called(1);
         // Verify token cleared
-        verify(() => mockApiClient.clearToken()).called(1);
-      },
-    );
-
-    test('throws REQUIRES_RECENT_LOGIN and preserves data if session > 3 mins without password', () async {
-      // Last sign in: 10 minutes ago
-      when(() => mockMetadata.lastSignInTime)
-          .thenReturn(DateTime.now().subtract(const Duration(minutes: 10)));
-
-      await expectLater(
-        () => authRepository.deleteAccount(),
-        throwsA(
-          isA<ApiException>().having(
-            (e) => e.code,
-            'code',
-            'REQUIRES_RECENT_LOGIN',
-          ),
-        ),
-      );
-
-      // Verify NO data was deleted
-      verifyNever(() => mockUserDoc.delete());
-      verifyNever(() => mockUser.delete());
-      // Verify local token was NOT prematurely wiped
-      verifyNever(() => mockApiClient.clearToken());
-    });
-
-    test('throws REQUIRES_RECENT_LOGIN when device clock is skewed in the past relative to lastSignInTime', () async {
-      // Future lastSignInTime (clock skew attack)
-      when(() => mockMetadata.lastSignInTime)
-          .thenReturn(DateTime.now().add(const Duration(minutes: 5)));
-
-      await expectLater(
-        () => authRepository.deleteAccount(),
-        throwsA(
-          isA<ApiException>().having(
-            (e) => e.code,
-            'code',
-            'REQUIRES_RECENT_LOGIN',
-          ),
-        ),
-      );
-
-      verifyNever(() => mockUserDoc.delete());
-      verifyNever(() => mockUser.delete());
-    });
-
-    test(
-      'reauthenticates and deletes data when password is provided',
-      () async {
-        when(() => mockUser.reauthenticateWithCredential(any()))
-            .thenAnswer((_) async => MockUserCredential());
-
-        await authRepository.deleteAccount(password: 'MyValidPassword123!');
-
-        verify(() => mockUser.reauthenticateWithCredential(any())).called(1);
-        verify(() => mockUserDoc.delete()).called(1);
-        verify(() => mockUser.delete()).called(1);
-        verify(() => mockApiClient.clearToken()).called(1);
+        verify(() => mockSessionStorage.clearToken()).called(1);
       },
     );
 
     test(
-      'throws WRONG_PASSWORD and preserves data if reauthentication fails',
+      'returns REQUIRES_RECENT_LOGIN failure and preserves data if session > 3 mins without password',
       () async {
-        when(() => mockUser.reauthenticateWithCredential(any()))
-            .thenThrow(fb.FirebaseAuthException(code: 'wrong-password'));
+        // Last sign in: 10 minutes ago
+        when(
+          () => mockMetadata.lastSignInTime,
+        ).thenReturn(DateTime.now().subtract(const Duration(minutes: 10)));
 
-        await expectLater(
-          () => authRepository.deleteAccount(password: 'WrongPassword'),
-          throwsA(
-            isA<ApiException>().having((e) => e.code, 'code', 'WRONG_PASSWORD'),
+        final result = await accountDeletionRepository.deleteAccount();
+
+        expect(
+          result,
+          isA<Err<void>>().having(
+            (e) => e.failure,
+            'failure',
+            isA<AuthFailure>().having(
+              (f) => f.code,
+              'code',
+              'REQUIRES_RECENT_LOGIN',
+            ),
+          ),
+        );
+
+        // Verify NO data was deleted
+        verifyNever(() => mockUserDoc.delete());
+        verifyNever(() => mockUser.delete());
+        // Verify local token was NOT prematurely wiped
+        verifyNever(() => mockSessionStorage.clearToken());
+      },
+    );
+
+    test(
+      'returns REQUIRES_RECENT_LOGIN failure when device clock is skewed in the past relative to lastSignInTime',
+      () async {
+        // Future lastSignInTime (clock skew attack)
+        when(
+          () => mockMetadata.lastSignInTime,
+        ).thenReturn(DateTime.now().add(const Duration(minutes: 5)));
+
+        final result = await accountDeletionRepository.deleteAccount();
+
+        expect(
+          result,
+          isA<Err<void>>().having(
+            (e) => e.failure,
+            'failure',
+            isA<AuthFailure>().having(
+              (f) => f.code,
+              'code',
+              'REQUIRES_RECENT_LOGIN',
+            ),
           ),
         );
 
         verifyNever(() => mockUserDoc.delete());
         verifyNever(() => mockUser.delete());
-        verifyNever(() => mockApiClient.clearToken());
+      },
+    );
+
+    test(
+      'reauthenticates and deletes data when password is provided',
+      () async {
+        when(
+          () => mockUser.reauthenticateWithCredential(any()),
+        ).thenAnswer((_) async => MockUserCredential());
+
+        final result = await accountDeletionRepository.deleteAccount(
+          password: 'MyValidPassword123!',
+        );
+
+        expect(result.isSuccess, isTrue);
+        verify(() => mockUser.reauthenticateWithCredential(any())).called(1);
+        verify(() => mockUserDoc.delete()).called(1);
+        verify(() => mockUser.delete()).called(1);
+        verify(() => mockSessionStorage.clearToken()).called(1);
+      },
+    );
+
+    test(
+      'returns WRONG_PASSWORD failure and preserves data if reauthentication fails',
+      () async {
+        when(
+          () => mockUser.reauthenticateWithCredential(any()),
+        ).thenThrow(fb.FirebaseAuthException(code: 'wrong-password'));
+
+        final result = await accountDeletionRepository.deleteAccount(
+          password: 'WrongPassword',
+        );
+
+        expect(
+          result,
+          isA<Err<void>>().having(
+            (e) => e.failure,
+            'failure',
+            isA<AuthFailure>().having((f) => f.code, 'code', 'WRONG_PASSWORD'),
+          ),
+        );
+
+        verifyNever(() => mockUserDoc.delete());
+        verifyNever(() => mockUser.delete());
+        verifyNever(() => mockSessionStorage.clearToken());
       },
     );
 
@@ -249,14 +311,19 @@ void main() {
       'aborts without deleting auth user if Firestore cleanup fails',
       () async {
         when(() => mockMetadata.lastSignInTime).thenReturn(DateTime.now());
-        when(() => mockUserDoc.delete())
-            .thenThrow(Exception('Firestore error'));
+        when(
+          () => mockUserDoc.delete(),
+        ).thenThrow(Exception('Firestore error'));
 
-        await expectLater(
-          () => authRepository.deleteAccount(),
-          throwsA(
-            isA<ApiException>().having(
-              (e) => e.code,
+        final result = await accountDeletionRepository.deleteAccount();
+
+        expect(
+          result,
+          isA<Err<void>>().having(
+            (e) => e.failure,
+            'failure',
+            isA<ServerFailure>().having(
+              (f) => f.code,
               'code',
               'FIRESTORE_CLEANUP_FAILED',
             ),
@@ -264,25 +331,32 @@ void main() {
         );
 
         verifyNever(() => mockUser.delete());
-        verifyNever(() => mockApiClient.clearToken());
+        verifyNever(() => mockSessionStorage.clearToken());
       },
     );
   });
 
   group('AuthProvider.deleteAccount Unit Tests', () {
     late MockAuthRepository mockAuthRepository;
+    late MockAccountDeletionRepository mockAccountDeletionRepository;
     late AuthProvider authProvider;
 
     setUp(() {
       mockAuthRepository = MockAuthRepository();
-      authProvider = AuthProvider(mockAuthRepository);
+      mockAccountDeletionRepository = MockAccountDeletionRepository();
+      authProvider = AuthProvider(
+        mockAuthRepository,
+        accountDeletionRepository: mockAccountDeletionRepository,
+      );
     });
 
     test('returns true and resets user state on success', () async {
       when(
-        () =>
-            mockAuthRepository.deleteAccount(password: any(named: 'password')),
-      ).thenAnswer((_) async {});
+        () => mockAccountDeletionRepository.deleteAccount(
+          password: any(named: 'password'),
+          useGoogleReauth: any(named: 'useGoogleReauth'),
+        ),
+      ).thenAnswer((_) async => const Success(null));
 
       final result = await authProvider.deleteAccount();
 
@@ -297,14 +371,17 @@ void main() {
       'returns false and records errorCode on REQUIRES_RECENT_LOGIN',
       () async {
         when(
-          () => mockAuthRepository.deleteAccount(
+          () => mockAccountDeletionRepository.deleteAccount(
             password: any(named: 'password'),
+            useGoogleReauth: any(named: 'useGoogleReauth'),
           ),
-        ).thenThrow(
-          ApiException(
-            statusCode: 401,
-            code: 'REQUIRES_RECENT_LOGIN',
-            message: 'Masukkan kata sandi.',
+        ).thenAnswer(
+          (_) async => const Err(
+            AuthFailure(
+              statusCode: 401,
+              code: 'REQUIRES_RECENT_LOGIN',
+              message: 'Masukkan kata sandi.',
+            ),
           ),
         );
 
@@ -319,6 +396,7 @@ void main() {
 
   group('ProfileScreen Account Deletion Widget Tests', () {
     late MockAuthRepository mockAuthRepo;
+    late MockAccountDeletionRepository mockAccountDeletionRepo;
     late MockProfileRepository mockProfileRepo;
     late MockMealRepository mockMealRepo;
     late MockDashboardRepository mockDashboardRepo;
@@ -334,7 +412,7 @@ void main() {
       role: 'user',
       isActive: true,
       avatarPreset: 'champion',
-      profile: UserProfile(
+      profile: const UserProfile(
         age: 23,
         sex: 'male',
         weightKg: 70,
@@ -346,31 +424,42 @@ void main() {
 
     setUp(() {
       mockAuthRepo = MockAuthRepository();
+      mockAccountDeletionRepo = MockAccountDeletionRepository();
       mockProfileRepo = MockProfileRepository();
       mockMealRepo = MockMealRepository();
       mockDashboardRepo = MockDashboardRepository();
 
-      when(() => mockAuthRepo.isLoggedIn()).thenAnswer((_) async => true);
+      when(
+        () => mockAuthRepo.isLoggedIn(),
+      ).thenAnswer((_) async => const Success(true));
       when(() => mockAuthRepo.getRole()).thenAnswer((_) async => 'user');
-      when(() => mockAuthRepo.getUserName())
-          .thenAnswer((_) async => 'Ahmad Badawi');
-      when(() => mockAuthRepo.getUserEmail())
-          .thenAnswer((_) async => 'ahmad@example.com');
-      when(() => mockAuthRepo.logout()).thenAnswer((_) async {});
+      when(
+        () => mockAuthRepo.getUserName(),
+      ).thenAnswer((_) async => 'Ahmad Badawi');
+      when(
+        () => mockAuthRepo.getUserEmail(),
+      ).thenAnswer((_) async => 'ahmad@example.com');
+      when(
+        () => mockAuthRepo.logout(),
+      ).thenAnswer((_) async => const Success(null));
       when(() => mockAuthRepo.getSignInProviders()).thenReturn(['password']);
       when(() => mockAuthRepo.hasPasswordProvider()).thenReturn(true);
       when(() => mockAuthRepo.hasGoogleProvider()).thenReturn(false);
       when(() => mockAuthRepo.getPrimaryProviderId()).thenReturn('password');
 
-      when(() => mockProfileRepo.getUser()).thenAnswer((_) async => testUser);
+      when(
+        () => mockProfileRepo.getUser(),
+      ).thenAnswer((_) async => Success(testUser));
       when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
-        (_) async => DailyTarget(
-          caloriesKcal: 2200,
-          proteinG: 110,
-          carbsG: 275,
-          fatG: 73,
-          bmrKcal: 1600,
-          tdeeKcal: 2200,
+        (_) async => const Success(
+          DailyTarget(
+            caloriesKcal: 2200,
+            proteinG: 110,
+            carbsG: 275,
+            fatG: 73,
+            bmrKcal: 1600,
+            tdeeKcal: 2200,
+          ),
         ),
       );
 
@@ -381,9 +470,12 @@ void main() {
           page: any(named: 'page'),
           pageSize: any(named: 'pageSize'),
         ),
-      ).thenAnswer((_) async => []);
+      ).thenAnswer((_) async => const Success([]));
 
-      authProvider = AuthProvider(mockAuthRepo);
+      authProvider = AuthProvider(
+        mockAuthRepo,
+        accountDeletionRepository: mockAccountDeletionRepo,
+      );
       profileProvider = ProfileProvider(mockProfileRepo);
       mealHistoryProvider = MealHistoryProvider(mockMealRepo);
       dashboardProvider = DashboardProvider(mockDashboardRepo);
@@ -447,7 +539,10 @@ void main() {
 
         expect(find.text('Lanjutkan ke Penghapusan Akun'), findsOneWidget);
         verifyNever(
-          () => mockAuthRepo.deleteAccount(password: any(named: 'password')),
+          () => mockAccountDeletionRepo.deleteAccount(
+            password: any(named: 'password'),
+            useGoogleReauth: any(named: 'useGoogleReauth'),
+          ),
         );
       },
     );
@@ -455,15 +550,26 @@ void main() {
     testWidgets(
       'handles REQUIRES_RECENT_LOGIN via Account Settings -> Delete Account password dialog and completes deletion',
       (tester) async {
-        when(() => mockAuthRepo.deleteAccount(password: null)).thenThrow(
-          ApiException(
-            statusCode: 401,
-            code: 'REQUIRES_RECENT_LOGIN',
-            message: 'Masukkan kata sandi akun.',
+        when(
+          () => mockAccountDeletionRepo.deleteAccount(
+            password: null,
+            useGoogleReauth: false,
+          ),
+        ).thenAnswer(
+          (_) async => const Err(
+            AuthFailure(
+              statusCode: 401,
+              code: 'REQUIRES_RECENT_LOGIN',
+              message: 'Masukkan kata sandi akun.',
+            ),
           ),
         );
-        when(() => mockAuthRepo.deleteAccount(password: 'MySecret123'))
-            .thenAnswer((_) async {});
+        when(
+          () => mockAccountDeletionRepo.deleteAccount(
+            password: 'MySecret123',
+            useGoogleReauth: false,
+          ),
+        ).thenAnswer((_) async => const Success(null));
 
         await tester.pumpWidget(createTestApp());
         await tester.pumpAndSettle();
@@ -507,9 +613,18 @@ void main() {
         await tester.pump();
         await tester.pumpAndSettle();
 
-        verify(() => mockAuthRepo.deleteAccount(password: null)).called(1);
-        verify(() => mockAuthRepo.deleteAccount(password: 'MySecret123'))
-            .called(1);
+        verify(
+          () => mockAccountDeletionRepo.deleteAccount(
+            password: null,
+            useGoogleReauth: false,
+          ),
+        ).called(1);
+        verify(
+          () => mockAccountDeletionRepo.deleteAccount(
+            password: 'MySecret123',
+            useGoogleReauth: false,
+          ),
+        ).called(1);
 
         expect(find.text('Login Screen Mock'), findsOneWidget);
         expect(profileProvider.user, isNull);

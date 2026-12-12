@@ -4,36 +4,39 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/article.dart';
-import 'package:oopsieeats/data/models/dashboard.dart';
-import 'package:oopsieeats/data/models/meal.dart';
-import 'package:oopsieeats/data/models/profile.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/article_repository.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/data/repositories/dashboard_repository.dart';
-import 'package:oopsieeats/data/repositories/meal_repository.dart';
-import 'package:oopsieeats/data/repositories/profile_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/login_screen.dart';
-import 'package:oopsieeats/features/dashboard/providers/dashboard_provider.dart';
-import 'package:oopsieeats/features/dashboard/screens/dashboard_screen.dart';
-import 'package:oopsieeats/features/meals/providers/meal_history_provider.dart';
-import 'package:oopsieeats/features/profile/providers/profile_provider.dart';
-import 'package:oopsieeats/features/profile/screens/profile_screen.dart';
+import 'package:oopsieeats/features/articles/domain/entities/article_entities.dart';
+import 'package:oopsieeats/features/articles/domain/repositories/article_repository_contract.dart';
+import 'package:oopsieeats/features/articles/presentation/providers/article_provider.dart';
+import 'package:oopsieeats/features/authentication/data/models/user_model.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
+import 'package:oopsieeats/features/dashboard/domain/entities/dashboard_entities.dart';
+import 'package:oopsieeats/features/dashboard/domain/repositories/dashboard_repository_contract.dart';
+import 'package:oopsieeats/features/dashboard/presentation/pages/dashboard_screen.dart';
+import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
+import 'package:oopsieeats/features/meal_history/domain/repositories/meal_repository_contract.dart';
+import 'package:oopsieeats/features/meal_history/presentation/providers/meal_history_provider.dart';
+import 'package:oopsieeats/features/profile/domain/repositories/profile_repository_contract.dart';
+import 'package:oopsieeats/features/profile/presentation/pages/profile_screen.dart';
+import 'package:oopsieeats/features/profile/presentation/providers/profile_provider.dart';
 import 'package:oopsieeats/main.dart';
 import 'package:provider/provider.dart';
 
-class _MockAuthRepository extends Mock implements AuthRepository {}
+class _MockAuthRepository extends Mock implements IAuthRepository {}
 
-class _MockProfileRepository extends Mock implements ProfileRepository {}
+class _MockProfileRepository extends Mock implements IProfileRepository {}
 
-class _MockDashboardRepository extends Mock implements DashboardRepository {}
+class _MockDashboardRepository extends Mock implements IDashboardRepository {}
 
-class _MockMealRepository extends Mock implements MealRepository {}
+class _MockMealRepository extends Mock implements IMealRepository {}
 
-class _MockArticleRepository extends Mock implements ArticleRepository {}
+class _MockArticleRepository extends Mock implements IArticleRepository {}
 
 void main() {
   setUpAll(() async {
@@ -111,27 +114,27 @@ void main() {
       );
 
       // 1. Legacy document without status: is_active == false -> 'suspended'
-      final legacyInactive = User.fromJson({
+      final legacyInactive = UserModel.fromJson({
         'id': 1,
         'email': 'banned@oopsieeats.app',
         'full_name': 'Banned User',
         'role': 'user',
         'is_active': false,
         'is_profile_complete': true,
-      });
+      }).toEntity();
       expect(legacyInactive.status, 'suspended');
       expect(legacyInactive.accountStatus, AccountStatus.suspended);
       expect(legacyInactive.isActive, isFalse);
 
       // 2. Legacy document without status: is_active == true && !isProfileComplete -> 'pending_profile'
-      final legacyPending = User.fromJson({
+      final legacyPending = UserModel.fromJson({
         'id': 2,
         'email': 'new@oopsieeats.app',
         'full_name': 'New User',
         'role': 'user',
         'is_active': true,
         'is_profile_complete': false,
-      });
+      }).toEntity();
       expect(legacyPending.status, 'pending_profile');
       expect(legacyPending.accountStatus, AccountStatus.pendingProfile);
       expect(legacyPending.isActive, isTrue);
@@ -139,34 +142,34 @@ void main() {
       expect(legacyPending.isCmsStaff, isFalse);
 
       // 3. Legacy document without status: is_active == true && isProfileComplete -> 'active'
-      final legacyActive = User.fromJson({
+      final legacyActive = UserModel.fromJson({
         'id': 3,
         'email': 'active@oopsieeats.app',
         'full_name': 'Active User',
         'role': 'user',
         'is_active': true,
         'is_profile_complete': true,
-      });
+      }).toEntity();
       expect(legacyActive.status, 'active');
       expect(legacyActive.accountStatus, AccountStatus.active);
       expect(legacyActive.isActive, isTrue);
 
       // 4. Explicit deleted status
-      final deletedUser = User.fromJson({
+      final deletedUser = UserModel.fromJson({
         'id': 4,
         'email': 'deleted@oopsieeats.app',
         'full_name': 'Deleted User',
         'role': 'user',
         'status': 'deleted',
         'is_active': false,
-      });
+      }).toEntity();
       expect(deletedUser.status, 'deleted');
       expect(deletedUser.accountStatus, AccountStatus.deleted);
       expect(deletedUser.isActive, isFalse);
 
       // 5. CMS staff roles (super_admin, admin, content_editor)
       for (final staffRole in ['super_admin', 'admin', 'content_editor']) {
-        final staff = User.fromJson({
+        final staff = UserModel.fromJson({
           'id': 10,
           'email': '$staffRole@oopsieeats.app',
           'full_name': 'Staff',
@@ -174,11 +177,11 @@ void main() {
           'status': 'active',
           'is_active': true,
           'is_profile_complete': true,
-        });
+        }).toEntity();
         expect(staff.isCmsStaff, isTrue);
         expect(staff.isConsumerUser, isFalse);
-        expect(staff.toJson()['status'], 'active');
-        expect(staff.toJson()['role'], staffRole);
+        expect(UserModel.fromEntity(staff).toJson()['status'], 'active');
+        expect(UserModel.fromEntity(staff).toJson()['role'], staffRole);
       }
     });
   });
@@ -199,8 +202,9 @@ void main() {
       final profileProvider = ProfileProvider(mockProfileRepo);
       final dashboardProvider = DashboardProvider(mockDashRepo);
       final mealHistoryProvider = MealHistoryProvider(mockMealRepo);
+      final articleProvider = ArticleProvider(mockArticleRepo);
 
-      final completeProfile = UserProfile(
+      const completeProfile = UserProfile(
         age: 27,
         sex: 'male',
         weightKg: 70,
@@ -219,43 +223,65 @@ void main() {
         profile: completeProfile,
       );
 
+      when(() => mockAuthRepo.clearLegacyBiometricData()).thenAnswer((_) async {});
+      when(
+        () => mockAuthRepo.isLoggedIn(),
+      ).thenAnswer((_) async => const Success(false));
+      when(
+        () => mockAuthRepo.hasCompletedOnboarding(),
+      ).thenAnswer((_) async => true);
       when(() => mockAuthRepo.getSignInProviders()).thenReturn(['password']);
       when(() => mockAuthRepo.hasPasswordProvider()).thenReturn(true);
       when(() => mockAuthRepo.hasGoogleProvider()).thenReturn(false);
       when(() => mockAuthRepo.getPrimaryProviderId()).thenReturn('password');
 
-      when(() => mockProfileRepo.getUser()).thenAnswer((_) async => staffUser);
+      when(
+        () => mockProfileRepo.getUser(),
+      ).thenAnswer((_) async => Success(staffUser));
       when(() => mockProfileRepo.getDailyTarget()).thenAnswer(
-        (_) async => DailyTarget(
-          caloriesKcal: 2100,
-          proteinG: 110,
-          carbsG: 240,
-          fatG: 65,
-          bmrKcal: 1650,
-          tdeeKcal: 2100,
-        ),
-      );
-      when(() => mockDashRepo.getDailyDashboard(any())).thenAnswer(
-        (_) async => DailyDashboard(
-          date: '2026-11-27',
-          mealCount: 0,
-          target: MealNutritionTotals(
+        (_) async => const Success(
+          DailyTarget(
             caloriesKcal: 2100,
             proteinG: 110,
             carbsG: 240,
             fatG: 65,
+            bmrKcal: 1650,
+            tdeeKcal: 2100,
           ),
-          consumed: MealNutritionTotals(
-            caloriesKcal: 0,
-            proteinG: 0,
-            carbsG: 0,
-            fatG: 0,
-          ),
-          progress: DashboardProgress(
-            calories: NutrientProgress(consumed: 0, target: 2100, percentage: 0),
-            protein: NutrientProgress(consumed: 0, target: 110, percentage: 0),
-            carbs: NutrientProgress(consumed: 0, target: 240, percentage: 0),
-            fat: NutrientProgress(consumed: 0, target: 65, percentage: 0),
+        ),
+      );
+      when(
+        () => mockDashRepo.getDailyDashboard(
+          any(),
+          forceRefresh: any(named: 'forceRefresh'),
+        ),
+      ).thenAnswer(
+        (_) async => const Success(
+          DailyDashboard(
+            date: '2026-11-27',
+            mealCount: 0,
+            target: MealNutritionTotals(
+              caloriesKcal: 2100,
+              proteinG: 110,
+              carbsG: 240,
+              fatG: 65,
+            ),
+            consumed: MealNutritionTotals(
+              caloriesKcal: 0,
+              proteinG: 0,
+              carbsG: 0,
+              fatG: 0,
+            ),
+            progress: DashboardProgress(
+              calories: NutrientProgress(
+                consumed: 0,
+                target: 2100,
+                percentage: 0,
+              ),
+              protein: NutrientProgress(consumed: 0, target: 110, percentage: 0),
+              carbs: NutrientProgress(consumed: 0, target: 240, percentage: 0),
+              fat: NutrientProgress(consumed: 0, target: 65, percentage: 0),
+            ),
           ),
         ),
       );
@@ -266,23 +292,34 @@ void main() {
           page: any(named: 'page'),
           pageSize: any(named: 'pageSize'),
         ),
-      ).thenAnswer((_) async => <MealRecord>[]);
-      when(() => mockArticleRepo.getActiveAnnouncements())
-          .thenAnswer((_) async => <AnnouncementItem>[]);
+      ).thenAnswer((_) async => const Success(<MealRecord>[]));
+      when(
+        () => mockArticleRepo.getCategories(
+          forceRefresh: any(named: 'forceRefresh'),
+        ),
+      ).thenAnswer((_) async => const Success(<CategoryItem>[]));
+      when(
+        () => mockArticleRepo.getActiveAnnouncements(
+          forceRefresh: any(named: 'forceRefresh'),
+        ),
+      ).thenAnswer((_) async => const Success(<AnnouncementItem>[]));
       when(
         () => mockArticleRepo.getArticles(
           categoryId: any(named: 'categoryId'),
           search: any(named: 'search'),
           page: any(named: 'page'),
           limit: any(named: 'limit'),
+          forceRefresh: any(named: 'forceRefresh'),
         ),
       ).thenAnswer(
-        (_) async => {
-          'items': <ArticleItem>[],
-          'total': 0,
-          'page': 1,
-          'limit': 5,
-        },
+        (_) async => const Success(
+          ArticlePage(
+            items: <ArticleItem>[],
+            total: 0,
+            page: 1,
+            limit: 5,
+          ),
+        ),
       );
 
       authProvider.setCurrentUser(staffUser);
@@ -291,11 +328,11 @@ void main() {
       await tester.pumpWidget(
         MultiProvider(
           providers: [
-            Provider<AuthRepository>.value(value: mockAuthRepo),
-            Provider<ProfileRepository>.value(value: mockProfileRepo),
-            Provider<DashboardRepository>.value(value: mockDashRepo),
-            Provider<MealRepository>.value(value: mockMealRepo),
-            Provider<ArticleRepository>.value(value: mockArticleRepo),
+            Provider<IAuthRepository>.value(value: mockAuthRepo),
+            Provider<IProfileRepository>.value(value: mockProfileRepo),
+            Provider<IDashboardRepository>.value(value: mockDashRepo),
+            Provider<IMealRepository>.value(value: mockMealRepo),
+            Provider<IArticleRepository>.value(value: mockArticleRepo),
             ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
             ChangeNotifierProvider<ProfileProvider>.value(
               value: profileProvider,
@@ -305,6 +342,9 @@ void main() {
             ),
             ChangeNotifierProvider<MealHistoryProvider>.value(
               value: mealHistoryProvider,
+            ),
+            ChangeNotifierProvider<ArticleProvider>.value(
+              value: articleProvider,
             ),
           ],
           child: MaterialApp(
@@ -333,11 +373,11 @@ void main() {
       await tester.pumpWidget(
         MultiProvider(
           providers: [
-            Provider<AuthRepository>.value(value: mockAuthRepo),
-            Provider<ProfileRepository>.value(value: mockProfileRepo),
-            Provider<DashboardRepository>.value(value: mockDashRepo),
-            Provider<MealRepository>.value(value: mockMealRepo),
-            Provider<ArticleRepository>.value(value: mockArticleRepo),
+            Provider<IAuthRepository>.value(value: mockAuthRepo),
+            Provider<IProfileRepository>.value(value: mockProfileRepo),
+            Provider<IDashboardRepository>.value(value: mockDashRepo),
+            Provider<IMealRepository>.value(value: mockMealRepo),
+            Provider<IArticleRepository>.value(value: mockArticleRepo),
             ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
             ChangeNotifierProvider<ProfileProvider>.value(
               value: profileProvider,
@@ -347,6 +387,9 @@ void main() {
             ),
             ChangeNotifierProvider<MealHistoryProvider>.value(
               value: mealHistoryProvider,
+            ),
+            ChangeNotifierProvider<ArticleProvider>.value(
+              value: articleProvider,
             ),
           ],
           child: const OopsieEatsApp(),

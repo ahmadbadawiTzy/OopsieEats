@@ -3,14 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/user.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/splash/screens/splash_screen.dart';
-import 'package:oopsieeats/features/splash/widgets/neo_splash_badge.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/splash/presentation/pages/splash_screen.dart';
+import 'package:oopsieeats/features/splash/presentation/widgets/neo_splash_badge.dart';
 import 'package:provider/provider.dart';
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
   late MockAuthRepository mockAuthRepository;
@@ -19,6 +20,11 @@ void main() {
   setUp(() {
     mockAuthRepository = MockAuthRepository();
     authProvider = AuthProvider(mockAuthRepository);
+
+    when(() => mockAuthRepository.clearLegacyBiometricData())
+        .thenAnswer((_) async {});
+    when(() => mockAuthRepository.hasCompletedOnboarding())
+        .thenAnswer((_) async => true);
   });
 
   Widget buildTestApp({
@@ -81,7 +87,7 @@ void main() {
       'renders consumer brand mark, wordmark, tagline and ZERO tech jargon',
       (tester) async {
         when(() => mockAuthRepository.isLoggedIn())
-            .thenAnswer((_) async => false);
+            .thenAnswer((_) async => const Success(false));
 
         await tester.pumpWidget(
           buildTestApp(
@@ -113,7 +119,7 @@ void main() {
       'navigates to AppRoutes.login when unauthenticated after sequence',
       (tester) async {
         when(() => mockAuthRepository.isLoggedIn())
-            .thenAnswer((_) async => false);
+            .thenAnswer((_) async => const Success(false));
 
         await tester.pumpWidget(
           buildTestApp(
@@ -134,7 +140,7 @@ void main() {
       'navigates to AppRoutes.dashboard when standard user has complete profile',
       (tester) async {
         when(() => mockAuthRepository.isLoggedIn())
-            .thenAnswer((_) async => true);
+            .thenAnswer((_) async => const Success(true));
         when(() => mockAuthRepository.getRole())
             .thenAnswer((_) async => 'user');
         when(() => mockAuthRepository.getUserName())
@@ -169,7 +175,7 @@ void main() {
       'navigates to AppRoutes.completeProfile when authenticated standard user has incomplete profile',
       (tester) async {
         when(() => mockAuthRepository.isLoggedIn())
-            .thenAnswer((_) async => true);
+            .thenAnswer((_) async => const Success(true));
         when(() => mockAuthRepository.getRole())
             .thenAnswer((_) async => 'user');
         when(() => mockAuthRepository.getUserName())
@@ -204,7 +210,7 @@ void main() {
       'navigates staff-role session without complete profile to AppRoutes.completeProfile (zero mobile admin bypass)',
       (tester) async {
         when(() => mockAuthRepository.isLoggedIn())
-            .thenAnswer((_) async => true);
+            .thenAnswer((_) async => const Success(true));
         when(() => mockAuthRepository.getRole())
             .thenAnswer((_) async => 'admin');
         when(() => mockAuthRepository.getUserName())
@@ -231,7 +237,7 @@ void main() {
       tester,
     ) async {
       when(() => mockAuthRepository.isLoggedIn())
-          .thenAnswer((_) async => false);
+          .thenAnswer((_) async => const Success(false));
 
       await tester.pumpWidget(
         buildTestApp(

@@ -2,15 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
-import 'package:oopsieeats/core/error_handler.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/repositories/auth_repository.dart';
-import 'package:oopsieeats/features/auth/providers/auth_provider.dart';
-import 'package:oopsieeats/features/auth/screens/login_screen.dart';
-import 'package:oopsieeats/features/auth/widgets/forgot_password_modal.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
+import 'package:oopsieeats/features/authentication/presentation/widgets/forgot_password_modal.dart';
 
-class MockAuthRepository extends Mock implements AuthRepository {}
+class MockAuthRepository extends Mock implements IAuthRepository {}
 
 void main() {
   late MockAuthRepository mockAuthRepo;
@@ -100,7 +101,7 @@ void main() {
       'successful submission displays anti-enumeration success banner',
       (WidgetTester tester) async {
         when(() => mockAuthRepo.sendPasswordResetEmail(any()))
-            .thenAnswer((_) async {});
+            .thenAnswer((_) async => const Success(null));
 
         await tester.pumpWidget(
           wrapWidget(const Scaffold(body: ForgotPasswordModal())),
@@ -127,14 +128,15 @@ void main() {
       },
     );
 
-    testWidgets('displays error banner when repository throws error', (
+    testWidgets('displays error banner when repository returns failure', (
       WidgetTester tester,
     ) async {
-      when(() => mockAuthRepo.sendPasswordResetEmail(any())).thenThrow(
-        ApiException(
-          statusCode: 503,
-          code: 'NETWORK_ERROR',
-          message: 'Koneksi internet bermasalah.',
+      when(() => mockAuthRepo.sendPasswordResetEmail(any())).thenAnswer(
+        (_) async => const Err(
+          NetworkFailure(
+            code: 'NETWORK_ERROR',
+            message: 'Koneksi internet bermasalah.',
+          ),
         ),
       );
 

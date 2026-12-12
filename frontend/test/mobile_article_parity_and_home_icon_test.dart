@@ -6,16 +6,19 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import 'package:oopsieeats/core/app_icons.dart';
+import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
-import 'package:oopsieeats/data/models/article.dart';
-import 'package:oopsieeats/data/repositories/article_repository.dart';
-import 'package:oopsieeats/features/article/screens/article_detail_screen.dart';
-import 'package:oopsieeats/features/article/screens/article_list_screen.dart';
-import 'package:oopsieeats/features/article/utils/editorial_content_parser.dart';
-import 'package:oopsieeats/features/dashboard/widgets/latest_articles_section.dart';
+import 'package:oopsieeats/features/articles/data/models/article_models.dart';
+import 'package:oopsieeats/features/articles/domain/entities/article_entities.dart';
+import 'package:oopsieeats/features/articles/domain/repositories/article_repository_contract.dart';
+import 'package:oopsieeats/features/articles/domain/services/editorial_content_parser.dart';
+import 'package:oopsieeats/features/articles/presentation/pages/article_detail_screen.dart';
+import 'package:oopsieeats/features/articles/presentation/pages/article_list_screen.dart';
+import 'package:oopsieeats/features/articles/presentation/providers/article_provider.dart';
+import 'package:oopsieeats/features/dashboard/presentation/widgets/latest_articles_section.dart';
 
-class MockArticleRepository extends Mock implements ArticleRepository {}
+class MockArticleRepository extends Mock implements IArticleRepository {}
 
 void main() {
   setUpAll(() async {
@@ -178,33 +181,39 @@ Paragraf pembuka tentang **makronutrien** dan *energi*.
 
   group('Phase 2 & 4 — Mobile Article Reader & List Regression Suite', () {
     late MockArticleRepository mockRepo;
+    late ArticleProvider articleProvider;
 
     setUp(() {
       mockRepo = MockArticleRepository();
       registerFallbackValue(
-        ArticleItem(id: 0, title: '', slug: ''),
+        const ArticleItem(id: 0, title: '', slug: ''),
       );
       when(() => mockRepo.getCategories(forceRefresh: any(named: 'forceRefresh')))
-          .thenAnswer((_) async => [
-                CategoryItem(id: 4, name: 'Nutrition Fundamentals', slug: 'nutrition'),
-              ]);
+          .thenAnswer(
+            (_) async => const Success([
+              CategoryItem(id: 4, name: 'Nutrition Fundamentals', slug: 'nutrition'),
+            ]),
+          );
       when(() => mockRepo.getRelatedArticles(any(), limit: any(named: 'limit')))
-          .thenAnswer((_) async => [
-                ArticleItem(
-                  id: 99,
-                  title: 'Mengenal Perbedaan Kalori dan Kilokalori',
-                  slug: 'mengenal-perbedaan-kalori-dan-kilokalori',
-                  categoryId: 4,
-                  categoryName: 'Nutrition Fundamentals',
-                  status: 'published',
-                  readingTimeMinutes: 3,
-                  contentMarkdown: 'Penjelasan singkat kalori dan kilokalori.',
-                ),
-              ]);
+          .thenAnswer(
+            (_) async => const Success([
+              ArticleItem(
+                id: 99,
+                title: 'Mengenal Perbedaan Kalori dan Kilokalori',
+                slug: 'mengenal-perbedaan-kalori-dan-kilokalori',
+                categoryId: 4,
+                categoryName: 'Nutrition Fundamentals',
+                status: 'published',
+                readingTimeMinutes: 3,
+                contentMarkdown: 'Penjelasan singkat kalori dan kilokalori.',
+              ),
+            ]),
+          );
+      articleProvider = ArticleProvider(mockRepo);
     });
 
     testWidgets('ArticleDetailScreen renders CMS v2 formatted content without raw HTML/JSON, supports font size toggle, references, tags, and related articles navigation', (tester) async {
-      final richArticle = ArticleItem.fromJson({
+      final richArticle = ArticleModel.fromJson({
         'id': 1001,
         'title': 'Memahami Kalori: Apa Artinya bagi Tubuh?',
         'slug': 'memahami-kalori',
@@ -240,11 +249,11 @@ Paragraf pembuka tentang **makronutrien** dan *energi*.
             'internalLinkingSuggestions': ['mengenal-perbedaan-kalori-dan-kilokalori'],
           },
         }),
-      });
+      }).toEntity();
 
       await tester.pumpWidget(
-        Provider<ArticleRepository>.value(
-          value: mockRepo,
+        ChangeNotifierProvider<ArticleProvider>.value(
+          value: articleProvider,
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             routes: {
@@ -317,7 +326,7 @@ Paragraf pembuka tentang **makronutrien** dan *energi*.
     });
 
     testWidgets('ArticleDetailScreen handles broken cover image gracefully and renders long formatted Markdown without SEO metadata leak', (tester) async {
-      final longLegacyArticle = ArticleItem.fromJson({
+      final longLegacyArticle = ArticleModel.fromJson({
         'id': 1010,
         'title': 'Panduan Lengkap Pengolahan Makanan Nusantara',
         'slug': 'panduan-pengolahan-makanan',
@@ -350,7 +359,7 @@ Metode kukus membantu menjaga vitamin larut air tetap utuh.
 - **SEO Title**: Rahasia Internal SEO
 - **Tags**: pengolahan, TKPI
 ''',
-      });
+      }).toEntity();
 
       await tester.pumpWidget(
         MaterialApp(
@@ -381,8 +390,8 @@ Metode kukus membantu menjaga vitamin larut air tetap utuh.
       ).thenThrow(Exception('SocketException: Network unreachable'));
 
       await tester.pumpWidget(
-        Provider<ArticleRepository>.value(
-          value: mockRepo,
+        ChangeNotifierProvider<ArticleProvider>.value(
+          value: articleProvider,
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             home: const ArticleListScreen(isTab: false),

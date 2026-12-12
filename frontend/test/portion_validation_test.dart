@@ -1,16 +1,21 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:oopsieeats/features/scanner/providers/scan_flow_provider.dart';
-import 'package:oopsieeats/data/models/food.dart';
-import 'package:oopsieeats/data/models/meal.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:oopsieeats/data/repositories/food_repository.dart';
-import 'package:oopsieeats/data/repositories/meal_repository.dart';
+import 'package:oopsieeats/core/result/result.dart';
+import 'package:oopsieeats/features/food_scanning/domain/entities/food_entities.dart';
+import 'package:oopsieeats/features/food_scanning/domain/repositories/food_repository_contract.dart';
+import 'package:oopsieeats/features/food_scanning/presentation/providers/scan_flow_provider.dart';
+import 'package:oopsieeats/features/meal_history/domain/entities/meal_entities.dart';
+import 'package:oopsieeats/features/meal_history/domain/repositories/meal_repository_contract.dart';
 
-class MockFoodRepository extends Mock implements FoodRepository {}
+class MockFoodRepository extends Mock implements IFoodRepository {}
 
-class MockMealRepository extends Mock implements MealRepository {}
+class MockMealRepository extends Mock implements IMealRepository {}
 
 void main() {
+  setUpAll(() {
+    registerFallbackValue(DateTime(2026));
+  });
+
   group('Portion Validation & ScanFlow Tests', () {
     String? validatePortion(String? val) {
       if (val == null || val.trim().isEmpty) {
@@ -162,9 +167,10 @@ void main() {
           consumedAt: any(named: 'consumedAt'),
           items: any(named: 'items'),
           imageMetadata: any(named: 'imageMetadata'),
+          imageBytes: any(named: 'imageBytes'),
           customMealId: any(named: 'customMealId'),
         ),
-      ).thenAnswer((_) async => dummyRecord);
+      ).thenAnswer((_) async => Success(dummyRecord));
 
       final successSubmit = await provider.submitMeal();
       expect(successSubmit, isTrue);
