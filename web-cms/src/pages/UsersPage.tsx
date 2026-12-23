@@ -3,7 +3,7 @@ import { Ban, Camera, CheckCircle2, Eye, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { canManageTargetUser } from '../core/rbac';
 import { formatWibDateTime, isSafeHttpsUrl, sanitizeSearchQuery } from '../core/security';
-import { createSignedUserProfilePhotoUrlsBatch, isSupabaseConfigured } from '../core/supabase';
+import { isSupabaseConfigured, PROFILE_PHOTO_SIGNED_TTL_SECONDS } from '../core/supabase';
 import { AccountStatusBadge, PaginationBar, RoleBadge, UserAvatar, useIsMobileViewport } from '../components/NeoComponents';
 import {
   ConfirmDialog,
@@ -122,12 +122,13 @@ export const UsersPage: React.FC = () => {
       }
     }
     setRowPhotoUrls(direct);
-    if (toSign.length === 0 || !isSupabaseConfigured) return;
-    createSignedUserProfilePhotoUrlsBatch(toSign, 300)
+    if (toSign.length === 0 || !isSupabaseConfigured || !actor || !service.getUserProfilePhotoUrlsBatch) return;
+    service
+      .getUserProfilePhotoUrlsBatch(actor, toSign, PROFILE_PHOTO_SIGNED_TTL_SECONDS)
       .then((signed) => {
         if (cancelled) return;
         const merged = { ...direct };
-        for (const [uid, entry] of Object.entries(signed)) merged[uid] = entry.signedUrl;
+        for (const [uid, entry] of Object.entries(signed)) merged[uid] = entry.url;
         setRowPhotoUrls(merged);
       })
       .catch(() => {
@@ -136,7 +137,7 @@ export const UsersPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [pagedUsers, canReadPhotos]);
+  }, [pagedUsers, canReadPhotos, actor, service]);
 
   const loadInspectPhoto = useCallback(
     async (target: CmsUserRecord) => {

@@ -182,6 +182,17 @@ vi.stubGlobal(
           signedUrl: mockSignedUrl(path, 3600),
           expiresAt: new Date(Date.now() + 3600_000).toISOString(),
         });
+      case 'sign-media-batch': {
+        const paths = Array.isArray(body.storagePaths) ? (body.storagePaths as string[]) : [];
+        const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+        const urls: Record<string, { signedUrl: string; expiresAt: string }> = {};
+        for (const p of paths) {
+          if (mockStorageFiles.has(p)) {
+            urls[p] = { signedUrl: mockSignedUrl(p, 3600), expiresAt };
+          }
+        }
+        return jsonRes({ urls });
+      }
       case 'sign-media': {
         if (!mockStorageFiles.has(path)) return jsonRes({ error: 'Object not found' }, 500);
         const exp = Number(body.expiresInSeconds ?? 3600);
@@ -189,6 +200,19 @@ vi.stubGlobal(
           signedUrl: mockSignedUrl(path, exp),
           expiresAt: new Date(Date.now() + exp * 1000).toISOString(),
         });
+      }
+      case 'sign-profile-photos-batch': {
+        const items = Array.isArray(body.items)
+          ? (body.items as Array<{ targetUserId: string; storagePath: string }>)
+          : [];
+        const expiresAt = new Date(Date.now() + 3600_000).toISOString();
+        const urls: Record<string, { signedUrl: string; expiresAt: string }> = {};
+        for (const t of items) {
+          if (mockStorageFiles.has(t.storagePath)) {
+            urls[t.targetUserId] = { signedUrl: mockSignedUrl(t.storagePath, 3600), expiresAt };
+          }
+        }
+        return jsonRes({ urls });
       }
       case 'delete-media':
         mockStorageFiles.delete(path);
@@ -446,5 +470,160 @@ describe('FirebaseCmsDataService & Supabase Private Storage Integration Tests', 
     await waitFor(() => {
       expect(screen.getByTestId('media-empty')).toBeInTheDocument();
     });
+  });
+
+  it('mempromosikan konsumen legacy tanpa status menjadi active dan menjaga akun suspended tetap suspended (#7)', async () => {
+    mockFirestoreStore.set('users/legacy-active', {
+      email: 'legacy-active@gmail.com',
+      full_name: 'Legacy Active',
+      role: 'user',
+      is_active: true,
+      is_profile_complete: false,
+      created_at: '2025-12-01T00:00:00.000Z',
+    });
+    mockFirestoreStore.set('users/legacy-suspended', {
+      email: 'legacy-susp@gmail.com',
+      full_name: 'Legacy Suspended',
+      role: 'user',
+      is_active: false,
+      is_profile_complete: true,
+      created_at: '2025-12-02T00:00:00.000Z',
+    });
+
+    const svc = new FirebaseCmsDataService();
+    const superAdmin = await svc.loginStaff('super@oopsieeats.com', 'password123');
+
+    const promoted = await svc.updateStaffRoleAndPermissions(superAdmin, 'legacy-active', 'content_editor', []);
+    expect(promoted.status).toBe('active');
+    expect(promoted.is_profile_complete).toBe(true);
+    expect(mockFirestoreStore.get('users/legacy-active')?.status).toBe('active');
+
+    const keptSuspended = await svc.updateStaffRoleAndPermissions(superAdmin, 'legacy-suspended', 'content_editor', []);
+    expect(keptSuspended.status).toBe('suspended');
+    expect(mockFirestoreStore.get('users/legacy-suspended')?.status).toBe('suspended');
+  });
+
+  it('menormalisasi Firestore Timestamp ke ISO string dan mempertahankan category_id non-numerik (#14)', async () => {
+    const tsIso = '2026-10-15T07:30:00.000Z';
+    const tsLike = {
+      seconds: Math.floor(new Date(tsIso).getTime() / 1000),
+      nanoseconds: 0,
+      toDate: () => new Date(tsIso),
+    };
+    mockFirestoreStore.set('cms_audit_logs/log-ts-1', {
+      action: 'TEST_TS',
+      entity_type: 'article',
+      entity_id: 'art-ts',
+      user_id: 'sa-live',
+      user_email: 'super@oopsieeats.com',
+      performed_by: 'sa-live',
+      details: 'Timestamp check',
+      created_at: tsLike,
+    });
+    mockFirestoreStore.set('cms_articles/art-ts', {
+      title: 'Artikel TS',
+      slug: 'artikel-ts',
+      category_id: 'cat-nutrisi-harian',
+      summary: 'Ringkasan',
+      content_markdown: '# TS',
+      status: 'draft',
+      author_id: 'sa-live',
+      author_name: 'Super Live',
+      updated_at: tsLike,
+    });
+
+    const svc = new FirebaseCmsDataService();
+    const superAdmin = await svc.loginStaff('super@oopsieeats.com', 'password123');
+
+    const logs = await svc.listAuditLogs(superAdmin);
+    expect(logs.find((l) => l.id === 'log-ts-1')?.created_at).toBe(tsIso);
+
+    const saved = await svc.upsertArticle(superAdmin, {
+      id: 'art-non-numeric-cat',
+      title: 'Artikel Kategori String',
+      slug: 'artikel-kategori-string',
+      category_id: 'cat-nutrisi-harian',
+      summary: 'Ringkasan',
+      content_markdown: '# Isi',
+      status: 'draft',
+    });
+    expect(saved.category_id).toBe('cat-nutrisi-harian');
+    expect(mockFirestoreStore.get('cms_articles/art-non-numeric-cat')?.category_id).toBe('cat-nutrisi-harian');
+  });
+
+  it('melakukan batch sign foto profil lewat repository dan mencatat audit log (#15)', async () => {
+    const avatarPath = 'users/usr-live/profile/avatar_1.webp';
+    mockStorageFiles.add(avatarPath);
+
+    const svc = new FirebaseCmsDataService();
+    const superAdmin = await svc.loginStaff('super@oopsieeats.com', 'password123');
+
+    const urls = await svc.getUserProfilePhotoUrlsBatch(superAdmin, [
+      { targetUserId: 'usr-live', storagePath: avatarPath },
+    ]);
+    expect(urls['usr-live']?.url).toContain('token=signed-');
+
+    const logs = await svc.listAuditLogs(superAdmin);
+    expect(logs.some((l) => l.action === 'USER_PROFILE_PHOTO_VIEW' && l.entity_id === 'batch')).toBe(true);
+  });
+
+  it('menggabungkan query staf & pengguna terbaru di listUsers, serta bulkUpsertFoods memakai writeBatch dan tidak menelan SESSION_EXPIRED (#18)', async () => {
+    const { query, where, orderBy, limit, writeBatch } = await import('firebase/firestore');
+    const svc = new FirebaseCmsDataService();
+    const superAdmin = await svc.loginStaff('super@oopsieeats.com', 'password123');
+
+    vi.mocked(query).mockClear();
+    vi.mocked(where).mockClear();
+    vi.mocked(orderBy).mockClear();
+    vi.mocked(limit).mockClear();
+
+    const users = await svc.listUsers(superAdmin);
+    expect(users.some((u) => u.id === 'sa-live')).toBe(true);
+    expect(users.some((u) => u.id === 'usr-live')).toBe(true);
+    expect(where).toHaveBeenCalledWith('role', 'in', ['super_admin', 'admin', 'content_editor', 'staff']);
+    expect(orderBy).toHaveBeenCalledWith('created_at', 'desc');
+    expect(limit).toHaveBeenCalledWith(200);
+
+    vi.mocked(writeBatch).mockClear();
+    const bulkResult = await svc.bulkUpsertFoods(superAdmin, [
+      {
+        name: 'Gado-Gado',
+        category: 'Hidangan Utama',
+        yolo_class: 'gado_gado',
+        calories_per_100g: 130,
+        protein_per_100g: 6,
+        carbs_per_100g: 12,
+        fat_per_100g: 6.5,
+        is_active: true,
+      },
+      {
+        name: 'Bakso',
+        category: 'Hidangan Utama',
+        yolo_class: 'bakso',
+        calories_per_100g: 125,
+        protein_per_100g: 10,
+        carbs_per_100g: 9,
+        fat_per_100g: 5.5,
+        is_active: true,
+      },
+    ]);
+    expect(bulkResult).toEqual({ imported: 2, failed: 0 });
+    expect(writeBatch).toHaveBeenCalled();
+
+    svc.expireSession();
+    await expect(
+      svc.bulkUpsertFoods(superAdmin, [
+        {
+          name: 'Rendang',
+          category: 'Hidangan Utama',
+          yolo_class: 'rendang',
+          calories_per_100g: 193,
+          protein_per_100g: 22,
+          carbs_per_100g: 4,
+          fat_per_100g: 10,
+          is_active: true,
+        },
+      ]),
+    ).rejects.toThrow(CmsAuthError);
   });
 });

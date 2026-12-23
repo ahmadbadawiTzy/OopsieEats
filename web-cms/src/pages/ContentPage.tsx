@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { CmsAuthError } from '../services/cmsRepository';
 import { formatWibDateTime, isSafeHttpsUrl } from '../core/security';
 import { ArticleStatusBadge, PaginationBar, useIsMobileViewport } from '../components/NeoComponents';
 import {
@@ -109,7 +110,9 @@ export const ContentPage: React.FC = () => {
   } | null>(null);
 
   // Autosave & Preview State
-  const [autosaveState, setAutosaveState] = useState<'idle' | 'dirty' | 'saving' | 'saved'>('idle');
+  const [autosaveState, setAutosaveState] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle');
+  const editorSessionRef = useRef(0);
+  const autosaveTimerRef = useRef<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [previewArticleOverride, setPreviewArticleOverride] = useState<CmsArticleRecord | null>(null);
@@ -174,7 +177,7 @@ export const ContentPage: React.FC = () => {
         service.listArticles(actor),
         service.listCategories(actor),
         service.listAnnouncements(actor),
-        service.listMedia(actor).catch(() => [] as CmsMediaRecord[]),
+        service.listMedia(actor, { publicOnly: true }).catch(() => [] as CmsMediaRecord[]),
       ]);
       setArticles(artList);
       setCategories(catList);
@@ -229,8 +232,20 @@ export const ContentPage: React.FC = () => {
     ) {
       return;
     }
+    const isAdminActor = actor.role === 'super_admin' || actor.role === 'admin';
+    const currentRecord = articles.find((a) => a.id === editingArticleId);
+    const canAutosaveThis =
+      isAdminActor ||
+      (!currentRecord?.author_id || currentRecord.author_id === actor.id);
+    if (!canAutosaveThis) {
+      return;
+    }
+
+    let cancelled = false;
+    const runSession = editorSessionRef.current;
     const timer = window.setTimeout(() => {
       void (async () => {
+        if (cancelled || runSession !== editorSessionRef.current) return;
         setAutosaveState('saving');
         try {
           const payload = buildStructuredPayload();
@@ -255,17 +270,35 @@ export const ContentPage: React.FC = () => {
             structured_content: JSON.stringify(payload),
             cover_image_url: coverImageUrl.trim() || undefined,
             status: editingStatus,
+            isAutosave: true,
           });
+          if (cancelled || runSession !== editorSessionRef.current) return;
           setAutosaveState('saved');
           setIsDirty(false);
-        } catch {
-          setAutosaveState('dirty');
+        } catch (err) {
+          if (cancelled || runSession !== editorSessionRef.current) return;
+          // Stop retry loop on error; user must edit again or click Save manually.
+          setAutosaveState('error');
+          if (
+            err instanceof CmsAuthError &&
+            ['SESSION_EXPIRED', 'ACCOUNT_SUSPENDED', 'CONSUMER_FORBIDDEN'].includes(err.code)
+          ) {
+            handleServiceError(err);
+          }
         }
       })();
     }, 2500);
-    return () => window.clearTimeout(timer);
+    autosaveTimerRef.current = timer;
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (autosaveTimerRef.current === timer) {
+        autosaveTimerRef.current = null;
+      }
+    };
   }, [
     actor,
+    articles,
     editingArticleId,
     autosaveState,
     editingStatus,
@@ -279,6 +312,7 @@ export const ContentPage: React.FC = () => {
     references,
     citationStyle,
     buildStructuredPayload,
+    handleServiceError,
     service,
     setIsDirty,
   ]);
@@ -331,9 +365,29 @@ export const ContentPage: React.FC = () => {
 
   if (!actor) return null;
 
+  const isAdminOrAbove = actor.role === 'super_admin' || actor.role === 'admin';
   const canPublish = checkPermission('articles:publish');
+  const canArchive = checkPermission('articles:archive');
+  const canUnpublish = isAdminOrAbove;
   const canDelete = checkPermission('articles:delete');
   const canWriteAnn = checkPermission('announcements:write');
+  const canEditArticle = (art: CmsArticleRecord): boolean =>
+    isAdminOrAbove ||
+    ((art.status === 'draft' || art.status === 'in_review') &&
+      (!art.author_id || art.author_id === actor.id));
+  const canPublishArticle = (art: CmsArticleRecord): boolean =>
+    canPublish &&
+    (isAdminOrAbove
+      ? art.status !== 'published'
+      : art.status === 'draft' || art.status === 'in_review');
+
+  const invalidatePendingAutosave = () => {
+    editorSessionRef.current += 1;
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+  };
 
   const markDirty = () => {
     setIsDirty(true);
@@ -341,6 +395,7 @@ export const ContentPage: React.FC = () => {
   };
 
   const resetArticleForm = () => {
+    invalidatePendingAutosave();
     setEditingArticleId(undefined);
     setEditingStatus('draft');
     setEditingAuthorName(actor.name);
@@ -368,6 +423,7 @@ export const ContentPage: React.FC = () => {
   };
 
   const startEditArticle = (art: CmsArticleRecord) => {
+    invalidatePendingAutosave();
     const parsed = parseArticleToEditorial(art);
     setEditingArticleId(art.id);
     setEditingStatus(art.status);
@@ -420,6 +476,7 @@ export const ContentPage: React.FC = () => {
     }
 
     const doSave = async () => {
+      invalidatePendingAutosave();
       setSavingArticle(true);
       try {
         const payload = buildStructuredPayload();
@@ -678,7 +735,7 @@ export const ContentPage: React.FC = () => {
               <ArticleStatusBadge status={editingStatus} />
               <span
                 className={`neo-autosave-pill ${
-                  autosaveState === 'dirty'
+                  autosaveState === 'dirty' || autosaveState === 'error'
                     ? 'is-dirty'
                     : autosaveState === 'saved'
                       ? 'is-saved'
@@ -688,11 +745,13 @@ export const ContentPage: React.FC = () => {
               >
                 {autosaveState === 'saving'
                   ? 'Menyimpan otomatis...'
-                  : autosaveState === 'dirty'
-                    ? 'Perubahan belum disimpan'
-                    : autosaveState === 'saved'
-                      ? 'Tersimpan'
-                      : 'Draf baru'}
+                  : autosaveState === 'error'
+                    ? 'Autosave gagal — simpan manual'
+                    : autosaveState === 'dirty'
+                      ? 'Perubahan belum disimpan'
+                      : autosaveState === 'saved'
+                        ? 'Tersimpan'
+                        : 'Draf baru'}
               </span>
               <span className="neo-field-help" style={{ margin: 0 }}>
                 {wordCount} kata · {readingTimeMinutes} menit baca
@@ -754,7 +813,7 @@ export const ContentPage: React.FC = () => {
                 <Send size={14} aria-hidden="true" />
                 <span>Ajukan Review</span>
               </button>
-              {canPublish && editingStatus === 'published' && (
+              {canUnpublish && editingStatus === 'published' && (
                 <button
                   type="button"
                   data-testid="btn-unpublish-article"
@@ -1409,14 +1468,16 @@ export const ContentPage: React.FC = () => {
                               </td>
                               <td>
                                 <div className="neo-row">
-                                  <button
-                                    type="button"
-                                    data-testid={`btn-edit-article-${art.id}`}
-                                    className="neo-btn neo-btn-sm"
-                                    onClick={() => startEditArticle(art)}
-                                  >
-                                    Edit
-                                  </button>
+                                  {canEditArticle(art) && (
+                                    <button
+                                      type="button"
+                                      data-testid={`btn-edit-article-${art.id}`}
+                                      className="neo-btn neo-btn-sm"
+                                      onClick={() => startEditArticle(art)}
+                                    >
+                                      Edit
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="neo-btn neo-btn-sm"
@@ -1428,7 +1489,7 @@ export const ContentPage: React.FC = () => {
                                     <Eye size={13} aria-hidden="true" />
                                     <span>Baca</span>
                                   </button>
-                                  {art.status === 'draft' && (
+                                  {canEditArticle(art) && art.status === 'draft' && (
                                     <button
                                       type="button"
                                       data-testid={`btn-to-review-${art.id}`}
@@ -1438,7 +1499,7 @@ export const ContentPage: React.FC = () => {
                                       Ajukan Review
                                     </button>
                                   )}
-                                  {art.status === 'in_review' && (
+                                  {canEditArticle(art) && art.status === 'in_review' && (
                                     <button
                                       type="button"
                                       className="neo-btn neo-btn-sm"
@@ -1447,7 +1508,7 @@ export const ContentPage: React.FC = () => {
                                       Ke Draf
                                     </button>
                                   )}
-                                  {canPublish && art.status !== 'published' && (
+                                  {canPublishArticle(art) && (
                                     <button
                                       type="button"
                                       data-testid={`btn-to-publish-${art.id}`}
@@ -1457,7 +1518,7 @@ export const ContentPage: React.FC = () => {
                                       Terbitkan
                                     </button>
                                   )}
-                                  {canPublish && art.status === 'published' && (
+                                  {canArchive && art.status === 'published' && (
                                     <button
                                       type="button"
                                       data-testid={`btn-to-archive-${art.id}`}

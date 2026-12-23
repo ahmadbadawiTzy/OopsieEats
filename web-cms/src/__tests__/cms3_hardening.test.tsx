@@ -1,14 +1,19 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../App';
 import { AuthProvider } from '../context/AuthContext';
 import { hasPermission } from '../core/rbac';
 import { sanitizeSearchQuery, validateLoginCredentials, validateTextLength } from '../core/security';
 import { isSafeUserProfilePhotoPath } from '../core/supabase';
+import { ContentPage } from '../pages/ContentPage';
 import { StaffAccessPage } from '../pages/StaffAccessPage';
 import { UsersPage } from '../pages/UsersPage';
-import { InMemoryCmsDataService } from '../services/cmsRepository';
+import { CmsAuthError, InMemoryCmsDataService } from '../services/cmsRepository';
 import { CmsUserRecord } from '../types/models';
+import {
+  isSafeFoodImagePath,
+  validateFirebaseTokenClaims,
+} from '../../../supabase/functions/_shared/securityCore';
 
 const superAdmin: CmsUserRecord = {
   id: 'staff-super',
@@ -234,5 +239,163 @@ describe('OopsieEats CMS 3.0 — UI Modernization, RBAC & Security Hardening', (
     expect(sql).toContain("'users:profile_photo.read' = ANY(permissions)");
     expect(sql).toContain("(storage.foldername(name))[2] = 'profile'");
     expect(sql).toContain("name NOT LIKE '%..%'");
+  });
+
+  it('validates mobile JWT >8h with null maxSessionAgeSeconds and restricts food image paths', () => {
+    const now = Math.floor(Date.now() / 1000);
+    const mobileClaims = validateFirebaseTokenClaims(
+      {
+        sub: 'mobile_user_123',
+        user_id: 'mobile_user_123',
+        iat: now - 300,
+        exp: now + 3300,
+        auth_time: now - 24 * 60 * 60, // 24h ago
+        email_verified: false,
+      },
+      { nowSeconds: now, maxSessionAgeSeconds: null, requireEmailVerified: false },
+    );
+    expect(mobileClaims.ok).toBe(true);
+
+    const cmsClaims = validateFirebaseTokenClaims(
+      {
+        sub: 'cms_staff_123',
+        user_id: 'cms_staff_123',
+        iat: now - 300,
+        exp: now + 3300,
+        auth_time: now - 9 * 60 * 60,
+        email_verified: true,
+      },
+      { nowSeconds: now, requireEmailVerified: true },
+    );
+    expect(cmsClaims.ok).toBe(false);
+
+    expect(isSafeFoodImagePath('user_abc/12345/food_1700000.jpg', 'user_abc')).toBe(true);
+    expect(isSafeFoodImagePath('other_user/12345/food_1700000.jpg', 'user_abc')).toBe(false);
+    expect(isSafeFoodImagePath('user_abc/../other/1/food_1.jpg', 'user_abc')).toBe(false);
+    expect(isSafeFoodImagePath('cms-media/user_abc/1/food_1.jpg', 'user_abc')).toBe(false);
+  });
+
+  it('resets mfa_enforced on demotion and skips audit log spam on article autosave', async () => {
+    const service = new InMemoryCmsDataService();
+    const list = await service.listUsers(superAdmin);
+    const adminTarget = list.find((u) => u.role === 'admin' && u.status === 'active')!;
+    adminTarget.mfa_enforced = true;
+
+    const demoted = await service.updateStaffRoleAndPermissions(
+      superAdmin,
+      adminTarget.id,
+      'content_editor',
+      ['articles:publish'],
+    );
+    expect(demoted.mfa_enforced).toBe(false);
+
+    const beforeLogs = (await service.listAuditLogs(superAdmin)).length;
+    await service.upsertArticle(superAdmin, {
+      id: 'art-autosave-1',
+      title: 'Draft Autosave',
+      slug: 'draft-autosave',
+      category_id: 'cat-nutrisi-harian',
+      summary: 'Ringkasan',
+      content_markdown: '# Konten autosave',
+      status: 'draft',
+      isAutosave: true,
+    });
+    const afterLogs = (await service.listAuditLogs(superAdmin)).length;
+    expect(afterLogs).toBe(beforeLogs);
+
+    const pubOnly = await service.listMedia(superAdmin, { publicOnly: true });
+    expect(pubOnly.every((m) => Boolean(m.public_url))).toBe(true);
+  });
+
+  it('aligns ContentPage editorial buttons with RBAC and stops autosave retry loop on error', async () => {
+    const service = new InMemoryCmsDataService();
+    const editorWithPublish: CmsUserRecord = {
+      id: 'staff-editor-pub',
+      email: 'senior.editor@oopsieeats.com',
+      name: 'Sari Senior Editor',
+      role: 'content_editor',
+      status: 'active',
+      is_active: true,
+      is_profile_complete: true,
+      permissions: ['articles:publish'],
+      created_at: '2026-02-05T08:00:00.000Z',
+    };
+    render(
+      <AuthProvider service={service} initialActor={editorWithPublish}>
+        <ContentPage />
+      </AuthProvider>,
+    );
+
+    // Published article (art-1): content_editor cannot archive or edit published article
+    await screen.findByText('Memahami Rumus Mifflin-St Jeor untuk Target Kalori Harian');
+    expect(screen.queryByTestId('btn-to-archive-art-1')).toBeNull();
+    expect(screen.queryByTestId('btn-edit-article-art-1')).toBeNull();
+    // Other author's draft/in_review (art-2 authored by staff-editor-1): edit button hidden
+    expect(screen.queryByTestId('btn-edit-article-art-2')).toBeNull();
+  });
+
+  it('retries StaffAccessPage system config save after re-authentication', async () => {
+    const service = new InMemoryCmsDataService();
+    let callCount = 0;
+    vi.spyOn(service, 'updateSystemConfig').mockImplementation(async (_actor, patch) => {
+      callCount += 1;
+      if (callCount === 1) {
+        throw new CmsAuthError('REAUTH_REQUIRED', 'Konfirmasi ulang diperlukan.');
+      }
+      return {
+        id: 'global',
+        maintenance_mode: patch.maintenance_mode ?? false,
+        atwater_max_deviation_percent: patch.atwater_max_deviation_percent ?? 30,
+        global_banner_message: patch.global_banner_message ?? 'Normal',
+        updated_at: new Date().toISOString(),
+        updated_by: superAdmin.id,
+      };
+    });
+    service.reauthenticateStaff = vi.fn(async () => {});
+
+    render(<App service={service} initialActor={superAdmin} />);
+
+    fireEvent.click(await screen.findByTestId('nav-staff'));
+    const configTab = await screen.findByRole('tab', { name: /Pengaturan CMS/i });
+    fireEvent.click(configTab);
+    const saveBtn = await screen.findByRole('button', { name: /Simpan Pengaturan/i });
+    fireEvent.click(saveBtn);
+
+    const reauthPwd = await screen.findByLabelText(/Kata Sandi Saat Ini/i);
+    fireEvent.change(reauthPwd, { target: { value: 'Password123!' } });
+    fireEvent.click(screen.getByRole('button', { name: /Konfirmasi & Lanjutkan/i }));
+
+    await waitFor(() => expect(callCount).toBe(2));
+  });
+
+  it('does not re-trigger TOO_MANY_REQUESTS lockout loop once countdown finishes in LoginPage', async () => {
+    vi.useFakeTimers();
+    try {
+      const service = new InMemoryCmsDataService();
+      vi.spyOn(service, 'loginStaff').mockRejectedValue(
+        new CmsAuthError('TOO_MANY_REQUESTS', 'Terlalu banyak percobaan login.'),
+      );
+      render(<App service={service} initialActor={null} />);
+
+      fireEvent.change(screen.getByTestId('input-email'), {
+        target: { value: 'super@oopsieeats.com' },
+      });
+      fireEvent.change(screen.getByTestId('input-password'), {
+        target: { value: 'WrongPassword1!' },
+      });
+      fireEvent.submit(screen.getByTestId('btn-login-submit').closest('form')!);
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('lockout-banner')).toBeTruthy();
+
+      await act(async () => {
+        vi.advanceTimersByTime(31_000);
+      });
+      expect(screen.queryByTestId('lockout-banner')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -59,7 +59,9 @@ import {
 } from '../core/rbac';
 import {
   createSignedMediaUrl,
+  createSignedMediaUrlsBatch,
   createSignedUserProfilePhotoUrl,
+  createSignedUserProfilePhotoUrlsBatch,
   deletePrivateMediaFromStorage,
   isSafeUserProfilePhotoPath,
   isSignedUrlExpired,
@@ -146,6 +148,7 @@ export interface UpsertArticleInput {
   structured_content?: string;
   cover_image_url?: string;
   status: ArticleStatus;
+  isAutosave?: boolean;
 }
 
 export interface UpsertCategoryInput {
@@ -210,6 +213,11 @@ export interface CmsDataService {
     actor: CmsUserRecord,
     targetUserId: string,
   ): Promise<{ url: string; expiresAt: string; source: 'signed_storage' | 'verified_url' } | null>;
+  getUserProfilePhotoUrlsBatch?(
+    actor: CmsUserRecord,
+    targets: Array<{ targetUserId: string; storagePath: string }>,
+    expiresInSeconds?: number,
+  ): Promise<Record<string, { url: string; expiresAt: string }>>;
 
   listFoods(actor: CmsUserRecord): Promise<CmsFoodRecord[]>;
   upsertFood(actor: CmsUserRecord, input: UpsertFoodInput): Promise<CmsFoodRecord>;
@@ -250,7 +258,7 @@ export interface CmsDataService {
   ): Promise<CmsAnnouncementRecord>;
   deleteAnnouncement(actor: CmsUserRecord, announcementId: string): Promise<void>;
 
-  listMedia(actor: CmsUserRecord): Promise<CmsMediaRecord[]>;
+  listMedia(actor: CmsUserRecord, options?: { publicOnly?: boolean }): Promise<CmsMediaRecord[]>;
   uploadMedia(actor: CmsUserRecord, file: UploadMediaInput): Promise<CmsMediaRecord>;
   refreshMediaSignedUrl(actor: CmsUserRecord, mediaId: string): Promise<CmsMediaRecord>;
   deleteMedia(actor: CmsUserRecord, mediaId: string): Promise<void>;
@@ -335,8 +343,8 @@ function mapFirestoreUser(id: string, data: Record<string, unknown>): CmsUserRec
     photo_path: typeof data.photo_path === 'string' && data.photo_path.trim() ? data.photo_path.trim() : undefined,
     mfa_enforced: data.mfa_enforced === true,
     deactivation_reason: typeof data.deactivation_reason === 'string' ? data.deactivation_reason : undefined,
-    created_at: typeof data.created_at === 'string' ? data.created_at : new Date().toISOString(),
-    updated_at: typeof data.updated_at === 'string' ? data.updated_at : undefined,
+    created_at: normalizeAuditLogCreatedAt(data.created_at) || '',
+    updated_at: normalizeAuditLogCreatedAt(data.updated_at) || undefined,
     updated_by: typeof data.updated_by === 'string' ? data.updated_by : undefined,
   };
 }
@@ -908,8 +916,16 @@ export class InMemoryCmsDataService implements CmsDataService {
     const updated: CmsUserRecord = {
       ...target,
       role: newRole,
+      status:
+        newRole !== 'user' && target.status === 'pending_profile'
+          ? 'active'
+          : target.status,
       permissions: sanitizedPermissions,
       is_profile_complete: newRole !== 'user' ? true : target.is_profile_complete,
+      mfa_enforced:
+        newRole !== 'admin' && newRole !== 'super_admin' && target.mfa_enforced === true
+          ? false
+          : target.mfa_enforced,
       updated_at: new Date().toISOString(),
       updated_by: actor.id,
     };
@@ -1190,13 +1206,15 @@ export class InMemoryCmsDataService implements CmsDataService {
     this.articles = existing
       ? this.articles.map((a) => (a.id === id ? record : a))
       : [record, ...this.articles];
-    this.recordAudit(
-      actor,
-      `ARTICLE_${input.status.toUpperCase()}`,
-      'article',
-      record.id,
-      `Artikel "${record.title}" -> ${record.status}`,
-    );
+    if (!input.isAutosave) {
+      this.recordAudit(
+        actor,
+        `ARTICLE_${input.status.toUpperCase()}`,
+        'article',
+        record.id,
+        `Artikel "${record.title}" -> ${record.status}`,
+      );
+    }
     return record;
   }
 
@@ -1305,9 +1323,15 @@ export class InMemoryCmsDataService implements CmsDataService {
     this.recordAudit(actor, 'ANNOUNCEMENT_DELETE', 'announcement', target.id, `Menghapus pengumuman "${target.title}"`);
   }
 
-  public async listMedia(actor: CmsUserRecord): Promise<CmsMediaRecord[]> {
+  public async listMedia(
+    actor: CmsUserRecord,
+    options?: { publicOnly?: boolean },
+  ): Promise<CmsMediaRecord[]> {
     this.verifyActiveSession(actor);
     assertPermission(actor, 'media:upload');
+    if (options?.publicOnly) {
+      return this.media.filter((m) => Boolean(m.public_url));
+    }
     return [...this.media];
   }
 
@@ -1488,6 +1512,7 @@ export class FirebaseCmsDataService implements CmsDataService {
   private idTokenUnsubscribe?: Unsubscribe;
   private lastActivityMs = Date.now();
   private lastForcedRefreshMs = Date.now();
+  private liveSessionInFlight: Promise<void> | null = null;
   private lastVerificationResendMs = 0;
 
   private pendingMfaResolver: MultiFactorResolver | null = null;
@@ -1767,6 +1792,26 @@ export class FirebaseCmsDataService implements CmsDataService {
   }
 
   private async ensureLiveSession(
+    actor: CmsUserRecord,
+    options?: { forceTokenRefresh?: boolean },
+  ): Promise<void> {
+    if (!options?.forceTokenRefresh && this.liveSessionInFlight) {
+      return this.liveSessionInFlight;
+    }
+    const run = this.verifyLiveSessionOnce(actor, options);
+    if (!options?.forceTokenRefresh) {
+      this.liveSessionInFlight = run;
+    }
+    try {
+      await run;
+    } finally {
+      if (this.liveSessionInFlight === run) {
+        this.liveSessionInFlight = null;
+      }
+    }
+  }
+
+  private async verifyLiveSessionOnce(
     actor: CmsUserRecord,
     options?: { forceTokenRefresh?: boolean },
   ): Promise<void> {
@@ -2530,8 +2575,23 @@ export class FirebaseCmsDataService implements CmsDataService {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'users:read');
     const db = getFirebaseDb();
-    const snap = await getDocs(query(collection(db, 'users'), orderBy('created_at', 'desc'), limit(200)));
-    return snap.docs.map((d) => mapFirestoreUser(d.id, d.data() as Record<string, unknown>));
+    const [staffSnap, recentSnap] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, 'users'),
+          where('role', 'in', ['super_admin', 'admin', 'content_editor', 'staff']),
+          limit(200),
+        ),
+      ),
+      getDocs(query(collection(db, 'users'), orderBy('created_at', 'desc'), limit(200))),
+    ]);
+    const merged = new Map<string, CmsUserRecord>();
+    for (const d of [...staffSnap.docs, ...recentSnap.docs]) {
+      if (!merged.has(d.id)) {
+        merged.set(d.id, mapFirestoreUser(d.id, d.data() as Record<string, unknown>));
+      }
+    }
+    return sortAuditLogsByCreatedAtDesc(Array.from(merged.values()));
   }
 
   public async setUserSuspension(
@@ -2627,7 +2687,9 @@ export class FirebaseCmsDataService implements CmsDataService {
       throw new CmsAuthError('NOT_FOUND', 'Akun target tidak ditemukan di Firestore.');
     }
 
-    const target = mapFirestoreUser(snap.id, snap.data() as Record<string, unknown>);
+    const rawData = snap.data() as Record<string, unknown>;
+    const rawStatus = typeof rawData.status === 'string' ? rawData.status.trim() : '';
+    const target = mapFirestoreUser(snap.id, rawData);
     if (!canChangeRoleOrPermissions(actor, target)) {
       throw new CmsAuthError(
         'FORBIDDEN_HIERARCHY',
@@ -2644,7 +2706,14 @@ export class FirebaseCmsDataService implements CmsDataService {
     const nowIso = new Date().toISOString();
     const nextIsProfileComplete = newRole !== 'user' ? true : target.is_profile_complete;
     const nextStatus =
-      newRole !== 'user' && target.status === 'pending_profile' ? 'active' : target.status;
+      newRole !== 'user' &&
+      target.status !== 'suspended' &&
+      target.status !== 'deleted' &&
+      (target.status === 'pending_profile' || !rawStatus)
+        ? 'active'
+        : target.status;
+    const shouldResetMfa =
+      newRole !== 'admin' && newRole !== 'super_admin' && target.mfa_enforced === true;
     const updateFields: Record<string, unknown> = {
       role: newRole,
       permissions: sanitizedPermissions,
@@ -2652,8 +2721,11 @@ export class FirebaseCmsDataService implements CmsDataService {
       updated_at: nowIso,
       updated_by: actor.id,
     };
-    if (nextStatus !== target.status) {
+    if (nextStatus !== rawStatus) {
       updateFields.status = nextStatus;
+    }
+    if (shouldResetMfa) {
+      updateFields.mfa_enforced = false;
     }
 
     await this.writeAuditLog(
@@ -2675,6 +2747,7 @@ export class FirebaseCmsDataService implements CmsDataService {
       status: nextStatus,
       permissions: sanitizedPermissions,
       is_profile_complete: nextIsProfileComplete,
+      mfa_enforced: shouldResetMfa ? false : target.mfa_enforced,
       updated_at: nowIso,
       updated_by: actor.id,
     };
@@ -2730,6 +2803,38 @@ export class FirebaseCmsDataService implements CmsDataService {
       };
     }
     return null;
+  }
+
+  public async getUserProfilePhotoUrlsBatch(
+    actor: CmsUserRecord,
+    targets: Array<{ targetUserId: string; storagePath: string }>,
+    expiresInSeconds = PROFILE_PHOTO_SIGNED_TTL_SECONDS,
+  ): Promise<Record<string, { url: string; expiresAt: string }>> {
+    await this.ensureLiveSession(actor);
+    assertPermission(
+      actor,
+      'users:profile_photo.read',
+      'Otorisasi ditolak: Anda tidak memiliki izin membaca foto profil pengguna.',
+    );
+    if (targets.length === 0) return {};
+    const signed = await createSignedUserProfilePhotoUrlsBatch(targets, expiresInSeconds);
+    const out: Record<string, { url: string; expiresAt: string }> = {};
+    for (const [uid, entry] of Object.entries(signed)) {
+      if (entry?.signedUrl) {
+        out[uid] = { url: entry.signedUrl, expiresAt: entry.expiresAt };
+      }
+    }
+    const count = Object.keys(out).length;
+    if (count > 0) {
+      await this.writeAuditLog(
+        actor,
+        'USER_PROFILE_PHOTO_VIEW',
+        'user',
+        'batch',
+        `Batch preview ${count} foto profil pengguna via signed URL`,
+      );
+    }
+    return out;
   }
 
   public async listFoods(actor: CmsUserRecord): Promise<CmsFoodRecord[]> {
@@ -2923,16 +3028,104 @@ export class FirebaseCmsDataService implements CmsDataService {
   ): Promise<{ imported: number; failed: number }> {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'foods:write');
+    if (items.length === 0) return { imported: 0, failed: 0 };
+
+    const config = await this.getSystemConfig(actor);
+    const db = getFirebaseDb();
+    const nowIso = new Date().toISOString();
     let imported = 0;
     let failed = 0;
-    for (const item of items) {
+    const writes: Array<{ ref: DocumentReference; payload: Record<string, unknown> }> = [];
+    const baseNumericId = Date.now();
+
+    for (let i = 0; i < items.length; i++) {
+      const input = items[i];
       try {
-        await this.upsertFood(actor, item);
-        imported += 1;
-      } catch {
+        const parsedFood = upsertFoodInputSchema.safeParse(input);
+        if (!parsedFood.success) {
+          failed += 1;
+          continue;
+        }
+        const atwater = validateAtwater(
+          {
+            calories_per_100g: input.calories_per_100g,
+            protein_per_100g: input.protein_per_100g,
+            carbs_per_100g: input.carbs_per_100g,
+            fat_per_100g: input.fat_per_100g,
+          },
+          config.atwater_max_deviation_percent,
+        );
+        if (!atwater.isValid) {
+          failed += 1;
+          continue;
+        }
+        const numericId =
+          input.id && /^\d+$/.test(input.id) ? Number(input.id) : baseNumericId + i;
+        const id = input.id ?? String(numericId);
+        const hasNutrition =
+          input.calories_per_100g > 0 ||
+          input.protein_per_100g > 0 ||
+          input.carbs_per_100g > 0 ||
+          input.fat_per_100g > 0;
+        const payload = stripUndefined({
+          id: numericId,
+          name: input.name.trim(),
+          name_en: input.name_en?.trim() || null,
+          category: input.category.trim() || 'Makanan Utama',
+          yolo_class: input.yolo_class.trim(),
+          calories_kcal_per_100g: input.calories_per_100g,
+          protein_g_per_100g: input.protein_per_100g,
+          carbs_g_per_100g: input.carbs_per_100g,
+          fat_g_per_100g: input.fat_per_100g,
+          calories_per_100g: input.calories_per_100g,
+          protein_per_100g: input.protein_per_100g,
+          carbs_per_100g: input.carbs_per_100g,
+          fat_per_100g: input.fat_per_100g,
+          serving_size_g:
+            typeof input.serving_size_g === 'number' && input.serving_size_g > 0
+              ? input.serving_size_g
+              : null,
+          source: input.source?.trim() || 'Bulk Import CMS',
+          has_nutrition_data: hasNutrition,
+          deactivation_reason: input.is_active ? null : (input.deactivation_reason?.trim() || null),
+          is_active: input.is_active,
+          created_at: nowIso,
+          updated_at: nowIso,
+          updated_by: actor.id,
+        });
+        writes.push({ ref: doc(db, 'foods', id), payload });
+      } catch (err) {
+        if (
+          err instanceof CmsAuthError &&
+          ['SESSION_EXPIRED', 'ACCOUNT_SUSPENDED', 'CONSUMER_FORBIDDEN', 'FORBIDDEN_PERMISSION'].includes(err.code)
+        ) {
+          throw err;
+        }
         failed += 1;
       }
     }
+
+    const chunkSize = 400;
+    for (let i = 0; i < writes.length; i += chunkSize) {
+      const chunk = writes.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const entry of chunk) {
+        batch.set(entry.ref, entry.payload, { merge: true });
+      }
+      await batch.commit();
+      imported += chunk.length;
+    }
+
+    if (imported > 0) {
+      await this.writeAuditLog(
+        actor,
+        'FOOD_BULK_UPSERT',
+        'food',
+        'bulk',
+        `Bulk import makanan: ${imported} berhasil, ${failed} gagal`,
+      );
+    }
+
     return { imported, failed };
   }
 
@@ -2962,7 +3155,7 @@ export class FirebaseCmsDataService implements CmsDataService {
         slug: String(data.slug ?? d.id),
         description: String(data.description ?? ''),
         article_count: Number(data.article_count ?? 0),
-        updated_at: String(data.updated_at ?? ''),
+        updated_at: normalizeAuditLogCreatedAt(data.updated_at),
       };
     });
   }
@@ -3046,8 +3239,8 @@ export class FirebaseCmsDataService implements CmsDataService {
         status: (data.status as ArticleStatus) ?? 'draft',
         author_id: String(data.author_id ?? ''),
         author_name: String(data.author_name ?? 'Staf'),
-        updated_at: String(data.updated_at ?? ''),
-        published_at: typeof data.published_at === 'string' ? data.published_at : undefined,
+        updated_at: normalizeAuditLogCreatedAt(data.updated_at),
+        published_at: normalizeAuditLogCreatedAt(data.published_at) || undefined,
       };
     });
   }
@@ -3101,10 +3294,11 @@ export class FirebaseCmsDataService implements CmsDataService {
       }
     }
 
+    const existingPublishedAt = normalizeAuditLogCreatedAt(existingData?.published_at);
     const publishedAt =
       input.status === 'published'
-        ? (typeof existingData?.published_at === 'string' ? existingData.published_at : nowIso)
-        : (typeof existingData?.published_at === 'string' ? existingData.published_at : undefined);
+        ? (existingPublishedAt || nowIso)
+        : (existingPublishedAt || undefined);
 
     const structuredContent =
       input.structured_content ??
@@ -3129,11 +3323,16 @@ export class FirebaseCmsDataService implements CmsDataService {
       published_at: publishedAt,
     };
 
+    const resolvedCategoryId =
+      numericCategoryId !== null
+        ? numericCategoryId
+        : (input.category_id ? (existingData?.category_id ?? input.category_id) : null);
+
     const { structured_content: _omitStructured, ...firestoreRecord } = record;
     const payload = stripUndefined({
       ...firestoreRecord,
       id: numericId,
-      category_id: numericCategoryId,
+      category_id: resolvedCategoryId,
       excerpt: record.summary,
       content: structuredContent ?? record.content_markdown,
       cover_image_url: cleanCover ?? null,
@@ -3142,13 +3341,15 @@ export class FirebaseCmsDataService implements CmsDataService {
 
     await setDoc(doc(db, 'cms_articles', id), payload, { merge: true });
 
-    await this.writeAuditLog(
-      actor,
-      'ARTICLE_UPSERT',
-      'article',
-      id,
-      `Artikel "${record.title}" -> ${record.status}`,
-    );
+    if (!input.isAutosave) {
+      await this.writeAuditLog(
+        actor,
+        'ARTICLE_UPSERT',
+        'article',
+        id,
+        `Artikel "${record.title}" -> ${record.status}`,
+      );
+    }
     return record;
   }
 
@@ -3230,7 +3431,7 @@ export class FirebaseCmsDataService implements CmsDataService {
         body: String(data.body ?? data.message ?? ''),
         severity: ((data.severity ?? data.type) as CmsAnnouncementRecord['severity']) ?? 'info',
         is_active: data.is_active !== false,
-        updated_at: String(data.updated_at ?? ''),
+        updated_at: normalizeAuditLogCreatedAt(data.updated_at),
         updated_by: String(data.updated_by ?? ''),
       };
     });
@@ -3326,14 +3527,17 @@ export class FirebaseCmsDataService implements CmsDataService {
     );
   }
 
-  public async listMedia(actor: CmsUserRecord): Promise<CmsMediaRecord[]> {
+  public async listMedia(
+    actor: CmsUserRecord,
+    options?: { publicOnly?: boolean },
+  ): Promise<CmsMediaRecord[]> {
     await this.ensureLiveSession(actor);
     assertPermission(actor, 'media:upload');
     const db = getFirebaseDb();
     const snap = await getDocs(query(collection(db, 'cms_media'), orderBy('created_at', 'desc'), limit(100)));
 
-    return Promise.all(
-      snap.docs.map(async (d) => {
+    const rawItems = snap.docs
+      .map((d) => {
         const data = d.data() as Partial<CmsMediaRecord>;
         const bucket =
           data.bucket ??
@@ -3341,35 +3545,69 @@ export class FirebaseCmsDataService implements CmsDataService {
             ? SUPABASE_PUBLIC_MEDIA_BUCKET
             : SUPABASE_MEDIA_BUCKET);
         const isPublic = bucket === SUPABASE_PUBLIC_MEDIA_BUCKET && Boolean(data.public_url);
-        let signedUrl = isPublic ? (data.public_url ?? '') : (data.signed_url ?? '');
-        let expiresAt = isPublic ? '' : (data.signed_url_expires_at ?? '');
+        return { id: d.id, data, bucket, isPublic };
+      })
+      .filter((entry) => (!options?.publicOnly ? true : entry.isPublic));
 
-        if (!isPublic && data.storage_path && (!signedUrl || isSignedUrlExpired(expiresAt))) {
-          try {
-            const refreshed = await createSignedMediaUrl(data.storage_path);
-            signedUrl = refreshed.signedUrl;
-            expiresAt = refreshed.expiresAt;
-          } catch {
-            // Biarkan kosong jika storage gagal agar UI menampilkan tombol refresh
-          }
-        }
+    if (options?.publicOnly) {
+      return rawItems.map(({ id, data, bucket }) => ({
+        id,
+        file_name: data.file_name ?? id,
+        storage_path: data.storage_path ?? '',
+        signed_url: data.public_url ?? '',
+        signed_url_expires_at: '',
+        public_url: data.public_url,
+        bucket,
+        mime_type: data.mime_type ?? 'image/webp',
+        size_bytes: Number(data.size_bytes ?? 0),
+        uploaded_by: data.uploaded_by ?? '',
+        uploaded_by_name: data.uploaded_by_name ?? 'Staf',
+        created_at: normalizeAuditLogCreatedAt(data.created_at) || String(data.created_at ?? ''),
+      }));
+    }
 
-        return {
-          id: d.id,
-          file_name: data.file_name ?? d.id,
-          storage_path: data.storage_path ?? '',
-          signed_url: signedUrl,
-          signed_url_expires_at: expiresAt,
-          public_url: data.public_url,
-          bucket,
-          mime_type: data.mime_type ?? 'image/webp',
-          size_bytes: Number(data.size_bytes ?? 0),
-          uploaded_by: data.uploaded_by ?? '',
-          uploaded_by_name: data.uploaded_by_name ?? 'Staf',
-          created_at: normalizeAuditLogCreatedAt(data.created_at) || String(data.created_at ?? ''),
-        };
-      }),
-    );
+    const pathsToSign = rawItems
+      .filter(
+        ({ isPublic, data }) =>
+          !isPublic &&
+          Boolean(data.storage_path) &&
+          (!data.signed_url || isSignedUrlExpired(data.signed_url_expires_at ?? '')),
+      )
+      .map(({ data }) => data.storage_path!)
+      .filter(Boolean);
+
+    let batchUrls: Record<string, { signedUrl: string; expiresAt: string }> = {};
+    if (pathsToSign.length > 0) {
+      try {
+        batchUrls = await createSignedMediaUrlsBatch(pathsToSign);
+      } catch {
+        batchUrls = {};
+      }
+    }
+
+    return rawItems.map(({ id, data, bucket, isPublic }) => {
+      const refreshed = data.storage_path ? batchUrls[data.storage_path] : undefined;
+      const signedUrl = isPublic
+        ? (data.public_url ?? '')
+        : (refreshed?.signedUrl ?? data.signed_url ?? '');
+      const expiresAt = isPublic
+        ? ''
+        : (refreshed?.expiresAt ?? data.signed_url_expires_at ?? '');
+      return {
+        id,
+        file_name: data.file_name ?? id,
+        storage_path: data.storage_path ?? '',
+        signed_url: signedUrl,
+        signed_url_expires_at: expiresAt,
+        public_url: data.public_url,
+        bucket,
+        mime_type: data.mime_type ?? 'image/webp',
+        size_bytes: Number(data.size_bytes ?? 0),
+        uploaded_by: data.uploaded_by ?? '',
+        uploaded_by_name: data.uploaded_by_name ?? 'Staf',
+        created_at: normalizeAuditLogCreatedAt(data.created_at) || String(data.created_at ?? ''),
+      };
+    });
   }
 
   public async uploadMedia(actor: CmsUserRecord, file: UploadMediaInput): Promise<CmsMediaRecord> {

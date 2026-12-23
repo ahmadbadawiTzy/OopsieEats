@@ -222,6 +222,22 @@ export const StaffAccessPage: React.FC = () => {
     });
   };
 
+  const executeSaveConfig = async (parsedDev: number, cleanBanner: string) => {
+    setSavingConfig(true);
+    try {
+      const updated = await service.updateSystemConfig(actor, {
+        atwater_max_deviation_percent: parsedDev,
+        global_banner_message: cleanBanner,
+      });
+      setConfig(updated);
+      showToast('success', 'Pengaturan CMS berhasil disimpan.');
+    } catch (err) {
+      handleServiceError(err, () => executeSaveConfig(parsedDev, cleanBanner));
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageConfig) return;
@@ -230,19 +246,7 @@ export const StaffAccessPage: React.FC = () => {
       showToast('error', 'Batas deviasi Atwater harus antara 5% hingga 50%.');
       return;
     }
-    setSavingConfig(true);
-    try {
-      const updated = await service.updateSystemConfig(actor, {
-        atwater_max_deviation_percent: parsedDev,
-        global_banner_message: bannerInput.trim(),
-      });
-      setConfig(updated);
-      showToast('success', 'Pengaturan CMS berhasil disimpan.');
-    } catch (err) {
-      handleServiceError(err);
-    } finally {
-      setSavingConfig(false);
-    }
+    await executeSaveConfig(parsedDev, bannerInput.trim());
   };
 
   const handleToggleMaintenance = () => {
@@ -768,12 +772,23 @@ export const StaffAccessPage: React.FC = () => {
         loading={confirmLoading}
         onConfirm={async () => {
           if (!confirmAction) return;
+          const action = confirmAction;
           setConfirmLoading(true);
           try {
-            await confirmAction.run();
+            await action.run();
             setConfirmAction(null);
           } catch (err) {
-            handleServiceError(err);
+            handleServiceError(err, async () => {
+              setConfirmLoading(true);
+              try {
+                await action.run();
+                setConfirmAction(null);
+              } catch (retryErr) {
+                handleServiceError(retryErr);
+              } finally {
+                setConfirmLoading(false);
+              }
+            });
           } finally {
             setConfirmLoading(false);
           }

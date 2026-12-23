@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Eye,
@@ -90,6 +90,7 @@ export const LoginPage: React.FC = () => {
 
   const [mfaOtp, setMfaOtp] = useState('');
   const [mfaLocalError, setMfaLocalError] = useState<string | null>(null);
+  const rateLimitHandledRef = useRef(false);
 
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
@@ -131,20 +132,25 @@ export const LoginPage: React.FC = () => {
 
   // Segera aktifkan jeda keamanan bila Firebase Authentication mengembalikan rate-limit server
   useEffect(() => {
-    if (authErrorCode === 'TOO_MANY_REQUESTS' && lockoutSeconds <= 0) {
-      const nextStrikes = Math.max(strikes + 1, 1);
-      const cooldownSeconds = Math.min(30 * Math.pow(2, nextStrikes - 1), 120);
-      const lockedUntilMs = Date.now() + cooldownSeconds * 1000;
-      setStrikes(nextStrikes);
-      setFailedAttempts(5);
-      setLockoutSeconds(cooldownSeconds);
-      writeThrottleState({ attempts: 5, lockedUntilMs, strikes: nextStrikes });
+    if (authErrorCode !== 'TOO_MANY_REQUESTS') {
+      rateLimitHandledRef.current = false;
+      return;
     }
+    if (rateLimitHandledRef.current || lockoutSeconds > 0) return;
+    rateLimitHandledRef.current = true;
+    const nextStrikes = Math.max(strikes + 1, 1);
+    const cooldownSeconds = Math.min(30 * Math.pow(2, nextStrikes - 1), 120);
+    const lockedUntilMs = Date.now() + cooldownSeconds * 1000;
+    setStrikes(nextStrikes);
+    setFailedAttempts(5);
+    setLockoutSeconds(cooldownSeconds);
+    writeThrottleState({ attempts: 5, lockedUntilMs, strikes: nextStrikes });
   }, [authErrorCode, lockoutSeconds, strikes]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (lockoutSeconds > 0) return;
+    rateLimitHandledRef.current = false;
     setLocalError(null);
     setVerifyMessage(null);
     setVerifyError(null);
@@ -192,6 +198,7 @@ export const LoginPage: React.FC = () => {
 
   const handleGoogleSignIn = async () => {
     if (lockoutSeconds > 0 || submitting || googleSubmitting) return;
+    rateLimitHandledRef.current = false;
     setLocalError(null);
     setVerifyMessage(null);
     setVerifyError(null);

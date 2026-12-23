@@ -185,6 +185,24 @@ export async function createSignedMediaUrl(
   });
 }
 
+export async function createSignedMediaUrlsBatch(
+  storagePaths: string[],
+  expiresInSeconds = SIGNED_URL_TTL_SECONDS,
+): Promise<Record<string, { signedUrl: string; expiresAt: string }>> {
+  const validPaths = Array.from(
+    new Set(storagePaths.filter((p) => isSafeCmsStoragePath(p))),
+  );
+  if (validPaths.length === 0) return {};
+  const res = await callMediaAccessFunction<{
+    urls?: Record<string, { signedUrl: string; expiresAt: string }>;
+  }>({
+    action: 'sign-media-batch',
+    storagePaths: validPaths,
+    expiresInSeconds,
+  });
+  return res.urls ?? {};
+}
+
 export const PROFILE_PHOTO_SIGNED_TTL_SECONDS = 120; // 2 menit
 
 export function isSafeUserProfilePhotoPath(storagePath: string, targetUserId: string): boolean {
