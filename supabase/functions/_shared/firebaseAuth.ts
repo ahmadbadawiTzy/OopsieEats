@@ -131,12 +131,11 @@ export async function authenticateCmsRequest(
   };
 }
 
-export async function authenticateMobileUserRequest(
+export async function verifyMobileFirebaseJwt(
   req: Request,
   options: {
     firebaseProjectId: string;
-    maxSessionAgeSeconds?: number;
-    allowMissingUserDoc?: boolean;
+    maxSessionAgeSeconds?: number | null;
   },
 ): Promise<
   | {
@@ -172,50 +171,114 @@ export async function authenticateMobileUserRequest(
   }
 
   const claimsCheck = validateFirebaseTokenClaims(payload, {
-    maxSessionAgeSeconds: options.maxSessionAgeSeconds ?? SESSION_MAX_AGE_SECONDS,
+    maxSessionAgeSeconds:
+      options.maxSessionAgeSeconds === undefined ? null : options.maxSessionAgeSeconds,
     requireEmailVerified: false,
   });
   if (!claimsCheck.ok) {
     return claimsCheck;
   }
 
-  try {
-    const fields = await fetchFirestoreUserFields(
-      options.firebaseProjectId,
-      claimsCheck.claims.uid,
-      firebaseToken,
-    );
-    if (fields) {
-      const actor = decodeFirestoreActor(fields);
-      if (actor && (actor.status === 'suspended' || actor.status === 'deleted' || !actor.isActive)) {
-        return {
-          ok: false,
-          status: 403,
-          error: 'Akun Anda tidak aktif atau telah dinonaktifkan.',
-        };
-      }
-    } else if (!options.allowMissingUserDoc) {
-      return {
-        ok: false,
-        status: 403,
-        error: 'Profil akun tidak ditemukan.',
-      };
-    }
-  } catch (e) {
-    // Fail-closed only if user doc is required; if Firestore lookup transiently fails during cleanup, allow only when allowMissingUserDoc is true
-    if (!options.allowMissingUserDoc) {
-      return {
-        ok: false,
-        status: 503,
-        error: `Gagal memverifikasi status akun: ${e instanceof Error ? e.message : 'unknown'}`,
-      };
-    }
-  }
-
   return {
     ok: true,
     firebaseToken,
     claims: claimsCheck.claims,
+  };
+}
+
+export async function verifyMobileAccountStatus(options: {
+  firebaseProjectId: string;
+  uid: string;
+  firebaseToken: string;
+  allowMissingUserDoc?: boolean;
+}): Promise<
+  | {
+      ok: true;
+      fields: Record<string, Record<string, unknown>> | null;
+      actor: FirestoreActorRecord | null;
+    }
+  | { ok: false; status: number; error: string }
+> {
+  let fields: Record<string, Record<string, unknown>> | null;
+  try {
+    fields = await fetchFirestoreUserFields(
+      options.firebaseProjectId,
+      options.uid,
+      options.firebaseToken,
+    );
+  } catch (e) {
+    // Always fail-closed when Firestore lookup fails so suspended/deleted users cannot bypass checks.
+    return {
+      ok: false,
+      status: 503,
+      error: `Gagal memverifikasi status akun: ${e instanceof Error ? e.message : 'unknown'}`,
+    };
+  }
+
+  if (fields) {
+    const actor = decodeFirestoreActor(fields);
+    if (actor && (actor.status === 'suspended' || actor.status === 'deleted' || !actor.isActive)) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Akun Anda tidak aktif atau telah dinonaktifkan.',
+      };
+    }
+    return { ok: true, fields, actor };
+  }
+
+  if (!options.allowMissingUserDoc) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Profil akun tidak ditemukan.',
+    };
+  }
+
+  return { ok: true, fields: null, actor: null };
+}
+
+export async function authenticateMobileUserRequest(
+  req: Request,
+  options: {
+    firebaseProjectId: string;
+    maxSessionAgeSeconds?: number | null;
+    allowMissingUserDoc?: boolean;
+  },
+): Promise<
+  | {
+      ok: true;
+      firebaseToken: string;
+      claims: VerifiedFirebaseClaims;
+      fields: Record<string, Record<string, unknown>> | null;
+      actor: FirestoreActorRecord | null;
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const jwtResult = await verifyMobileFirebaseJwt(req, {
+    firebaseProjectId: options.firebaseProjectId,
+    maxSessionAgeSeconds: options.maxSessionAgeSeconds,
+  });
+  if (!jwtResult.ok) {
+    return jwtResult;
+  }
+
+  const statusResult = await verifyMobileAccountStatus({
+    firebaseProjectId: options.firebaseProjectId,
+    uid: jwtResult.claims.uid,
+    firebaseToken: jwtResult.firebaseToken,
+    allowMissingUserDoc: options.allowMissingUserDoc,
+  });
+  if (!statusResult.ok) {
+    return statusResult;
+  }
+
+  return {
+    ok: true,
+    firebaseToken: jwtResult.firebaseToken,
+    claims: jwtResult.claims,
+    fields: statusResult.fields,
+    actor: statusResult.actor,
   };
 }
 

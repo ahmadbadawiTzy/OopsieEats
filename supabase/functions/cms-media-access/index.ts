@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 import { z } from 'https://esm.sh/zod@3.24.2';
-import { authenticateCmsRequest } from '../_shared/firebaseAuth.ts';
+import { authenticateCmsRequest, fetchFirestoreUserFields } from '../_shared/firebaseAuth.ts';
 import {
   ALLOWED_MEDIA_MIMES,
   authorizeMediaAction,
@@ -13,11 +13,11 @@ import {
   SESSION_MAX_AGE_SECONDS,
 } from '../_shared/securityCore.ts';
 
-const FIREBASE_PROJECT_ID = Deno.env.get('FIREBASE_PROJECT_ID') || 'nutriview-943cd';
-const FIREBASE_PROJECT_NUMBER = Deno.env.get('FIREBASE_PROJECT_NUMBER') || '';
+const FIREBASE_PROJECT_ID = (Deno.env.get('FIREBASE_PROJECT_ID') ?? '').trim();
+const FIREBASE_PROJECT_NUMBER = (Deno.env.get('FIREBASE_PROJECT_NUMBER') ?? '').trim();
 const ENFORCE_APP_CHECK = (Deno.env.get('ENFORCE_APP_CHECK') || '').toLowerCase() === 'true';
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL') || '';
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').trim();
+const SUPABASE_SERVICE_ROLE_KEY = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '').trim();
 const ALLOWED_ORIGINS = parseAllowedOrigins(Deno.env.get('ALLOWED_ORIGINS'));
 
 const uidSchema = z.string().trim().regex(/^[a-zA-Z0-9_-]{4,128}$/, 'UID tidak valid.');
@@ -43,6 +43,11 @@ const mediaRequestSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('sign-media'),
     storagePath: z.string().trim().min(1).max(500),
+    expiresInSeconds: z.number().int().min(60).max(7200).optional(),
+  }).strict(),
+  z.object({
+    action: z.literal('sign-media-batch'),
+    storagePaths: z.array(z.string().trim().min(1).max(500)).min(1).max(100),
     expiresInSeconds: z.number().int().min(60).max(7200).optional(),
   }).strict(),
   z.object({
@@ -94,6 +99,9 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return jsonResponse(corsHeaders, { error: 'Method not allowed' }, 405);
   }
+  if (!FIREBASE_PROJECT_ID) {
+    return jsonResponse(corsHeaders, { error: 'Konfigurasi FIREBASE_PROJECT_ID belum disetel pada server.' }, 500);
+  }
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     return jsonResponse(corsHeaders, { error: 'Konfigurasi server penyimpanan tidak tersedia.' }, 500);
   }
@@ -140,6 +148,19 @@ Deno.serve(async (req) => {
         return jsonResponse(corsHeaders, { error: 'Path foto profil tidak valid.' }, 400);
       }
 
+      const targetFields = await fetchFirestoreUserFields(
+        FIREBASE_PROJECT_ID,
+        input.targetUserId,
+        authResult.auth.firebaseToken,
+      );
+      const authoritativePath =
+        typeof targetFields?.photo_path?.stringValue === 'string'
+          ? targetFields.photo_path.stringValue.trim().replace(/^\/+/, '')
+          : '';
+      if (!authoritativePath || authoritativePath !== storagePath) {
+        return jsonResponse(corsHeaders, { error: 'Path foto profil tidak cocok dengan data pengguna.' }, 403);
+      }
+
       const { data, error } = await supabaseAdmin.storage
         .from('food-history-images')
         .createSignedUrl(storagePath, expiresIn);
@@ -160,18 +181,47 @@ Deno.serve(async (req) => {
       const results: Record<string, { signedUrl: string; expiresAt: string }> = {};
       const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
 
+      const verifiedEntries: Array<{ targetUserId: string; storagePath: string }> = [];
       await Promise.all(
         input.items.map(async (item) => {
           const storagePath = item.storagePath.replace(/^\/+/, '');
           if (!isSafeProfilePhotoPath(storagePath, item.targetUserId)) return;
-          const { data } = await supabaseAdmin.storage
-            .from('food-history-images')
-            .createSignedUrl(storagePath, expiresIn);
-          if (data?.signedUrl) {
-            results[item.targetUserId] = { signedUrl: data.signedUrl, expiresAt };
+          try {
+            const targetFields = await fetchFirestoreUserFields(
+              FIREBASE_PROJECT_ID,
+              item.targetUserId,
+              authResult.auth.firebaseToken,
+            );
+            const authoritativePath =
+              typeof targetFields?.photo_path?.stringValue === 'string'
+                ? targetFields.photo_path.stringValue.trim().replace(/^\/+/, '')
+                : '';
+            if (authoritativePath && authoritativePath === storagePath) {
+              verifiedEntries.push({ targetUserId: item.targetUserId, storagePath });
+            }
+          } catch {
+            // Skip entries whose authoritative ownership cannot be verified.
           }
         }),
       );
+
+      if (verifiedEntries.length > 0) {
+        const paths = verifiedEntries.map((entry) => entry.storagePath);
+        const { data: batchData, error: batchError } = await supabaseAdmin.storage
+          .from('food-history-images')
+          .createSignedUrls(paths, expiresIn);
+        if (!batchError && Array.isArray(batchData)) {
+          const pathToUid = new Map(verifiedEntries.map((e) => [e.storagePath, e.targetUserId]));
+          for (const row of batchData) {
+            if (row?.path && row?.signedUrl) {
+              const uid = pathToUid.get(row.path);
+              if (uid) {
+                results[uid] = { signedUrl: row.signedUrl, expiresAt };
+              }
+            }
+          }
+        }
+      }
       return jsonResponse(corsHeaders, { urls: results });
     }
 
@@ -193,6 +243,39 @@ Deno.serve(async (req) => {
       }
       const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
       return jsonResponse(corsHeaders, { signedUrl: data.signedUrl, expiresAt });
+    }
+
+    if (input.action === 'sign-media-batch') {
+      const expiresIn = input.expiresInSeconds ?? 3600;
+      const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
+      const validPaths: string[] = [];
+      for (const rawPath of input.storagePaths) {
+        const authz = authorizeMediaAction(actor, claims.uid, 'sign-media', {
+          storagePath: rawPath,
+          bucket: 'food-history-images',
+        });
+        if (authz.allowed && !validPaths.includes(rawPath)) {
+          validPaths.push(rawPath);
+        }
+      }
+      const results: Record<string, { signedUrl: string; expiresAt: string }> = {};
+      if (validPaths.length > 0) {
+        const { data: batchData, error: batchError } = await supabaseAdmin.storage
+          .from('food-history-images')
+          .createSignedUrls(validPaths, expiresIn);
+        if (batchError) {
+          console.error('[cms-media-access] sign-media-batch failed:', batchError.message);
+          return jsonResponse(corsHeaders, { error: 'Gagal membuat tautan akses media secara batch.' }, 500);
+        }
+        if (Array.isArray(batchData)) {
+          for (const row of batchData) {
+            if (row?.path && row?.signedUrl) {
+              results[row.path] = { signedUrl: row.signedUrl, expiresAt };
+            }
+          }
+        }
+      }
+      return jsonResponse(corsHeaders, { urls: results });
     }
 
     if (input.action === 'upload-media') {

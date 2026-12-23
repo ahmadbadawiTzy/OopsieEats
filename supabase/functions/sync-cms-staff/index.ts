@@ -11,8 +11,8 @@ import {
   RECENT_AUTH_MAX_AGE_SECONDS,
 } from '../_shared/securityCore.ts';
 
-const FIREBASE_PROJECT_ID = Deno.env.get('FIREBASE_PROJECT_ID') || 'nutriview-943cd';
-const FIREBASE_PROJECT_NUMBER = Deno.env.get('FIREBASE_PROJECT_NUMBER') || '';
+const FIREBASE_PROJECT_ID = (Deno.env.get('FIREBASE_PROJECT_ID') ?? '').trim();
+const FIREBASE_PROJECT_NUMBER = (Deno.env.get('FIREBASE_PROJECT_NUMBER') ?? '').trim();
 const ENFORCE_APP_CHECK = (Deno.env.get('ENFORCE_APP_CHECK') || '').toLowerCase() === 'true';
 const ALLOWED_ORIGINS = parseAllowedOrigins(Deno.env.get('ALLOWED_ORIGINS'));
 
@@ -43,6 +43,9 @@ Deno.serve(async (req: Request) => {
   }
   if (req.method !== 'POST') {
     return jsonResponse(corsHeaders, 405, { error: 'Method not allowed' });
+  }
+  if (!FIREBASE_PROJECT_ID) {
+    return jsonResponse(corsHeaders, 500, { error: 'Konfigurasi FIREBASE_PROJECT_ID belum disetel pada server.' });
   }
 
   try {

@@ -94,12 +94,15 @@ export function validateFirebaseTokenClaims(
   payload: Record<string, unknown>,
   options: {
     nowSeconds?: number;
-    maxSessionAgeSeconds?: number;
+    maxSessionAgeSeconds?: number | null;
     requireEmailVerified?: boolean;
   } = {},
 ): { ok: true; claims: VerifiedFirebaseClaims } | { ok: false; status: number; error: string } {
   const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
-  const maxSessionAgeSeconds = options.maxSessionAgeSeconds ?? SESSION_MAX_AGE_SECONDS;
+  const maxSessionAgeSeconds =
+    options.maxSessionAgeSeconds === undefined
+      ? SESSION_MAX_AGE_SECONDS
+      : options.maxSessionAgeSeconds;
   const requireEmailVerified = options.requireEmailVerified ?? true;
 
   const sub = typeof payload.sub === 'string' ? payload.sub.trim() : '';
@@ -126,7 +129,7 @@ export function validateFirebaseTokenClaims(
   if (authTime <= 0 || authTime > nowSeconds + 60) {
     return { ok: false, status: 401, error: 'Klaim auth_time token Firebase tidak valid.' };
   }
-  if (nowSeconds - authTime > maxSessionAgeSeconds) {
+  if (maxSessionAgeSeconds !== null && nowSeconds - authTime > maxSessionAgeSeconds) {
     return {
       ok: false,
       status: 401,
@@ -221,6 +224,19 @@ export function isSafeProfilePhotoPath(storagePath: string, targetUserId: string
     normalized.startsWith(`${targetUserId}/profile/`) ||
     normalized.startsWith(`users/${targetUserId}/profile/`);
   return isProfileScoped && /^[a-zA-Z0-9._/-]+$/.test(normalized);
+}
+
+export function isSafeFoodImagePath(storagePath: string, targetUserId: string): boolean {
+  if (!storagePath || !isValidUid(targetUserId) || storagePath.includes('..') || storagePath.includes('\\')) {
+    return false;
+  }
+  const normalized = storagePath.replace(/^\/+/, '');
+  if (normalized.length > 500) return false;
+  if (normalized.startsWith('cms-media/') || normalized.startsWith('cms-public-media/')) {
+    return false;
+  }
+  const escapedUid = targetUserId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^${escapedUid}/[0-9]+/food_[0-9]+\\.(jpg|jpeg|png|webp)$`).test(normalized);
 }
 
 export function isSafeCmsStoragePath(
