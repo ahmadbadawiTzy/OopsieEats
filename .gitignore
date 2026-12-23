@@ -112,3 +112,24 @@ web-cms/dist/
 
 # Local Supabase stack (never committed)
 .local-supabase/
+
+# Supabase CLI temporary files
+supabase/.temp/
+
+# Local documentation, BRD generators, & one-off legacy scripts (kept locally, untracked on GitHub)
+docs/
+scripts/brd_compiler/
+scripts/compile_brd_docx.py
+scripts/compile_brd_pdf.py
+scripts/generate_brd_diagrams.py
+scripts/migrate_rbac_roles_and_status.js
+scripts/migrate_rbac_roles_and_status.test.js
+scripts/migrate_roles_to_binary.js
+scripts/migrate_to_firestore.py
+scripts/seed_articles_20.json
+scripts/sync_all_foods.py
+
+# Local publication, marketing, & open testing assets (kept locally, never committed)
+open-testing-site/
+play_store_listing/
+play_store_listing_v2/
