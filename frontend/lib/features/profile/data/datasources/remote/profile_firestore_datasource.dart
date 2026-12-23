@@ -65,11 +65,11 @@ class ProfileFirestoreDataSource {
     }, SetOptions(merge: true));
   }
 
-  Future<void> clearBiodata(String uid, {required String nextStatus}) async {
+  Future<void> clearBiodata(String uid, {String? nextStatus}) async {
     await _firebase.requireFirestore.collection('users').doc(uid).update({
       'profile': FieldValue.delete(),
       'daily_target': FieldValue.delete(),
-      'status': nextStatus,
+      if (nextStatus != null) 'status': nextStatus,
       'is_profile_complete': false,
       'updated_at': DateTime.now().toIso8601String(),
     });

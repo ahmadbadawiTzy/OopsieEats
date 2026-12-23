@@ -350,9 +350,10 @@ class _UnifiedBiodataFormState extends State<UnifiedBiodataForm> {
 
       if (success) {
         try {
-          final dash = context.read<DashboardProvider>();
-          dash.handleBiodataDeleted();
-          dash.loadDashboard(forceRefresh: true);
+          context.read<AuthProvider>().clearProfileCompletion();
+        } catch (_) {}
+        try {
+          context.read<DashboardProvider>().handleBiodataDeleted();
         } catch (_) {}
         NeoSnackBars.success(context, 'Biodata fisik berhasil dihapus.');
         Navigator.of(context).pop(true);

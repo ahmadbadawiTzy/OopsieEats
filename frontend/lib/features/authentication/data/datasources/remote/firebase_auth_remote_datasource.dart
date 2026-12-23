@@ -85,23 +85,33 @@ class FirebaseAuthRemoteDataSource {
       );
 
       final uid = cred.user?.uid ?? '';
-      await cred.user?.updateDisplayName(fullName);
+      try {
+        if (uid.isEmpty) {
+          throw ApiException(
+            statusCode: 500,
+            code: 'REGISTER_FAILED',
+            message: 'Gagal membuat profil pengguna. Silakan coba lagi.',
+          );
+        }
+        await cred.user?.updateDisplayName(fullName);
 
-      final userDoc = {
-        'id': uid.hashCode.abs(),
-        'uid': uid,
-        'email': email.trim(),
-        'full_name': fullName,
-        'role': 'user',
-        'status': AccountStatus.pendingProfile.value,
-        'is_active': true,
-        'is_profile_complete': false,
-        'created_at': DateTime.now().toIso8601String(),
-        'updated_at': DateTime.now().toIso8601String(),
-      };
+        final userDoc = {
+          'id': uid.hashCode.abs(),
+          'uid': uid,
+          'email': email.trim(),
+          'full_name': fullName,
+          'role': 'user',
+          'status': AccountStatus.pendingProfile.value,
+          'is_active': true,
+          'is_profile_complete': false,
+          'created_at': DateTime.now().toIso8601String(),
+          'updated_at': DateTime.now().toIso8601String(),
+        };
 
-      if (uid.isNotEmpty) {
         await db.collection('users').doc(uid).set(userDoc);
+      } catch (_) {
+        await _rollbackCreatedAuthUser(fbAuth, cred.user);
+        rethrow;
       }
 
       return (
@@ -148,6 +158,19 @@ class FirebaseAuthRemoteDataSource {
         code: 'INTERNAL_ERROR',
         message: 'Terjadi kesalahan sistem saat mendaftar.',
       );
+    }
+  }
+
+  Future<void> _rollbackCreatedAuthUser(
+    fb.FirebaseAuth fbAuth,
+    fb.User? createdUser,
+  ) async {
+    try {
+      await createdUser?.delete();
+    } catch (_) {
+      try {
+        await fbAuth.signOut();
+      } catch (_) {}
     }
   }
 
@@ -504,20 +527,46 @@ class FirebaseAuthRemoteDataSource {
 
   fb.User? get currentFirebaseUser => _firebase.authOrNull?.currentUser;
 
-  Future<({String? role, String? fullName, String? email, bool isDeactivated})>
+  Future<
+    ({
+      String? role,
+      String? fullName,
+      String? email,
+      bool isDeactivated,
+      bool? isProfileComplete,
+    })
+  >
   fetchServerRoleSnapshot() async {
     final user = _firebase.authOrNull?.currentUser;
     if (user == null) {
-      return (role: null, fullName: null, email: null, isDeactivated: false);
+      return (
+        role: null,
+        fullName: null,
+        email: null,
+        isDeactivated: false,
+        isProfileComplete: null,
+      );
     }
     final db = _firebase.firestoreOrNull;
     if (db == null) {
-      return (role: null, fullName: null, email: null, isDeactivated: false);
+      return (
+        role: null,
+        fullName: null,
+        email: null,
+        isDeactivated: false,
+        isProfileComplete: null,
+      );
     }
 
     final doc = await db.collection('users').doc(user.uid).get();
     if (!doc.exists || doc.data() == null) {
-      return (role: null, fullName: null, email: null, isDeactivated: false);
+      return (
+        role: null,
+        fullName: null,
+        email: null,
+        isDeactivated: false,
+        isProfileComplete: null,
+      );
     }
     final data = doc.data()!;
     final rawStatus = (data['status'] as String?)?.toLowerCase().trim();
@@ -527,18 +576,27 @@ class FirebaseAuthRemoteDataSource {
         rawStatus != AccountStatus.deleted.value;
     if (!isActive) {
       await _firebase.authOrNull?.signOut();
-      return (role: null, fullName: null, email: null, isDeactivated: true);
+      return (
+        role: null,
+        fullName: null,
+        email: null,
+        isDeactivated: true,
+        isProfileComplete: null,
+      );
     }
 
     final serverRole = (data['role'] as String?)?.toLowerCase().trim();
     final name = (data['full_name'] as String?)?.isNotEmpty == true
         ? data['full_name'] as String
         : (user.displayName ?? '');
+    final profile = _extractProfile(data);
+    final isProfileComplete = _extractProfileComplete(data, profile);
     return (
       role: serverRole,
       fullName: name,
       email: user.email ?? '',
       isDeactivated: false,
+      isProfileComplete: isProfileComplete,
     );
   }
 }

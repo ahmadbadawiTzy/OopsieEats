@@ -260,6 +260,7 @@ class AppDependencies {
       if (profileProvider.dailyTarget != null) {
         dashboardProvider.updateTargetFromBiodata(profileProvider.dailyTarget!);
       } else if (!profileProvider.hasProfile) {
+        authProvider.clearProfileCompletion();
         dashboardProvider.handleBiodataDeleted();
       }
     };

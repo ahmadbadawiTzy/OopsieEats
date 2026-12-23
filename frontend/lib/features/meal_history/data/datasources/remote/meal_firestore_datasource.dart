@@ -20,8 +20,7 @@ class MealFirestoreDataSource {
     required int mealId,
     required Map<String, dynamic> mealData,
   }) async {
-    final db = _firebase.firestoreOrNull;
-    if (db == null) return;
+    final db = _firebase.requireFirestore;
     await db
         .collection('users')
         .doc(uid)
@@ -35,8 +34,7 @@ class MealFirestoreDataSource {
     required String uid,
     required int mealId,
   }) async {
-    final db = _firebase.firestoreOrNull;
-    if (db == null) return null;
+    final db = _firebase.requireFirestore;
 
     final docRef = db
         .collection('users')
@@ -60,16 +58,37 @@ class MealFirestoreDataSource {
   Future<List<Map<String, dynamic>>> fetchMeals({
     required String uid,
     String? exactDateStr,
+    String? dateFromStr,
+    String? dateToStr,
+    int? limitCount,
   }) async {
     final db = _firebase.firestoreOrNull;
     if (db == null) return const [];
 
     final mealsCollection = db.collection('users').doc(uid).collection('meals');
-    final snapshot = exactDateStr != null
-        ? await mealsCollection
+    var query = exactDateStr != null
+        ? mealsCollection
               .where('consumed_date', isEqualTo: exactDateStr)
-              .get()
-        : await mealsCollection.get();
+              .orderBy('consumed_at', descending: true)
+        : (dateFromStr != null || dateToStr != null)
+        ? (() {
+            var q = mealsCollection.orderBy('consumed_date', descending: true);
+            if (dateFromStr != null) {
+              q = q.where('consumed_date', isGreaterThanOrEqualTo: dateFromStr);
+            }
+            if (dateToStr != null) {
+              q = q.where('consumed_date', isLessThanOrEqualTo: dateToStr);
+            }
+            return q;
+          })()
+        : mealsCollection.orderBy('consumed_at', descending: true);
+
+    final effectiveLimit = limitCount ?? (exactDateStr == null ? 50 : null);
+    if (effectiveLimit != null && effectiveLimit > 0) {
+      query = query.limit(effectiveLimit);
+    }
+
+    final snapshot = await query.get();
 
     return snapshot.docs
         .map((doc) => Map<String, dynamic>.from(doc.data()))

@@ -4,6 +4,7 @@ import 'package:oopsieeats/core/neo_tokens.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/features/dashboard/presentation/providers/dashboard_provider.dart';
 import 'package:oopsieeats/features/food_scanning/presentation/providers/scan_flow_provider.dart';
+import 'package:oopsieeats/features/meal_history/presentation/providers/meal_history_provider.dart';
 import 'package:oopsieeats/shared/neo/neo_back_button.dart';
 import 'package:oopsieeats/shared/neo/neo_badge.dart';
 import 'package:oopsieeats/shared/neo/neo_button.dart';
@@ -194,8 +195,13 @@ class _PortionInputScreenState extends State<PortionInputScreen> {
 
     final success = await flow.submitMeal();
     if (success && mounted) {
-      // Refresh dashboard
-      context.read<DashboardProvider>().loadDashboard();
+      // Refresh dashboard & invalidate meal history cache
+      final dash = context.read<DashboardProvider>();
+      dash.loadDashboard();
+      dash.loadMealsForSelectedDate();
+      try {
+        context.read<MealHistoryProvider>().invalidateCache();
+      } catch (_) {}
       Navigator.pushReplacementNamed(context, AppRoutes.mealResult);
     }
   }

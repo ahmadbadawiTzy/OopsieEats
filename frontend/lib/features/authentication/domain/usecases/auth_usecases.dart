@@ -9,12 +9,14 @@ class AuthSessionSnapshot {
   final String? role;
   final String? name;
   final String? email;
+  final bool? isProfileComplete;
 
   const AuthSessionSnapshot({
     required this.isLoggedIn,
     this.role,
     this.name,
     this.email,
+    this.isProfileComplete,
   });
 }
 
@@ -38,6 +40,7 @@ class CheckAuthStatusUseCase {
           return const Success(AuthSessionSnapshot(isLoggedIn: false));
         }
         final role = await _repository.getRole();
+        final isProfileComplete = _repository.isProfileCompleteSnapshot;
         final name = await _repository.getUserName();
         final email = await _repository.getUserEmail();
         return Success(
@@ -46,6 +49,7 @@ class CheckAuthStatusUseCase {
             role: role,
             name: name,
             email: email,
+            isProfileComplete: isProfileComplete,
           ),
         );
       },
@@ -108,20 +112,17 @@ class RegisterUserUseCase {
         ValidationFailure(message: 'Masukkan alamat email yang valid.'),
       );
     }
-    if (password.length < 6) {
+    if (password.length < 8) {
       return const Err(
-        ValidationFailure(message: 'Kata sandi minimal 6 karakter.'),
+        ValidationFailure(message: 'Kata sandi minimal 8 karakter.'),
       );
     }
 
-    final regResult = await _repository.register(
+    return _repository.register(
       email: cleanEmail,
       password: password,
       fullName: cleanName,
     );
-    if (regResult.isFailure) return regResult;
-
-    return _repository.login(email: cleanEmail, password: password);
   }
 }
 

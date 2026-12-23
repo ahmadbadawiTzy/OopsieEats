@@ -46,6 +46,7 @@ class AuthProvider extends ChangeNotifier {
   String? _savedRole;
   String? _savedName;
   String? _savedEmail;
+  bool? _savedIsProfileComplete;
   VoidCallback? onLogout;
 
   AuthProvider(
@@ -108,7 +109,8 @@ class AuthProvider extends ChangeNotifier {
   bool get isConsumerUser => role.toLowerCase().trim() == 'user';
   bool get isCmsStaff =>
       UserRole.cmsStaffValues.contains(role.toLowerCase().trim());
-  bool get isProfileComplete => _currentUser?.isProfileComplete ?? false;
+  bool get isProfileComplete =>
+      _currentUser?.isProfileComplete ?? _savedIsProfileComplete ?? false;
 
   // --- Provider Introspection ---
   List<String> get signInProviders => _authRepository.getSignInProviders();
@@ -160,6 +162,18 @@ class AuthProvider extends ChangeNotifier {
         profile: profile,
       );
     }
+    _savedIsProfileComplete = true;
+    notifyListeners();
+  }
+
+  void clearProfileCompletion() {
+    _savedIsProfileComplete = false;
+    if (_currentUser != null) {
+      _currentUser = _currentUser!.copyWith(
+        isProfileComplete: false,
+        clearProfile: true,
+      );
+    }
     notifyListeners();
   }
 
@@ -200,6 +214,7 @@ class AuthProvider extends ChangeNotifier {
     _savedRole = user.role;
     _savedName = user.fullName;
     _savedEmail = user.email;
+    _savedIsProfileComplete = user.isProfileComplete;
     notifyListeners();
   }
 
@@ -228,6 +243,14 @@ class AuthProvider extends ChangeNotifier {
             _savedRole = snapshot.role;
             _savedName = snapshot.name;
             _savedEmail = snapshot.email;
+            if (snapshot.isProfileComplete != null) {
+              _savedIsProfileComplete = snapshot.isProfileComplete;
+              if (_currentUser != null) {
+                _currentUser = _currentUser!.copyWith(
+                  isProfileComplete: snapshot.isProfileComplete,
+                );
+              }
+            }
             _lifecycleState = AuthLifecycleState.authenticated;
           } else {
             _resetSessionState();
@@ -291,6 +314,7 @@ class AuthProvider extends ChangeNotifier {
           _savedRole = user.role;
           _savedName = user.fullName;
           _savedEmail = user.email;
+          _savedIsProfileComplete = user.isProfileComplete;
           _lifecycleState = AuthLifecycleState.authenticated;
           return user;
         },
@@ -331,6 +355,7 @@ class AuthProvider extends ChangeNotifier {
           _savedRole = user.role;
           _savedName = user.fullName;
           _savedEmail = user.email;
+          _savedIsProfileComplete = user.isProfileComplete;
           _lifecycleState = AuthLifecycleState.authenticated;
           return user;
         },
@@ -396,6 +421,7 @@ class AuthProvider extends ChangeNotifier {
           _savedRole = user.role;
           _savedName = user.fullName;
           _savedEmail = user.email;
+          _savedIsProfileComplete = user.isProfileComplete;
           _lifecycleState = AuthLifecycleState.authenticated;
           return user;
         },
@@ -486,6 +512,7 @@ class AuthProvider extends ChangeNotifier {
     _savedRole = null;
     _savedName = null;
     _savedEmail = null;
+    _savedIsProfileComplete = null;
     _errorMessage = null;
     _errorCode = null;
   }

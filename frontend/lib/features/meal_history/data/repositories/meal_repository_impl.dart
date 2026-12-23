@@ -115,6 +115,10 @@ class MealRepositoryImpl implements IMealRepository {
         totalCarbs += itemCarb;
         totalFat += itemFat;
 
+        final itemSource = rawItem.source.trim().isNotEmpty
+            ? rawItem.source.trim()
+            : foodDetail.source;
+
         processedItems.add({
           'id': i + 1,
           'food_id': rawItem.foodId,
@@ -124,7 +128,7 @@ class MealRepositoryImpl implements IMealRepository {
           'protein_g': itemPro,
           'carbs_g': itemCarb,
           'fat_g': itemFat,
-          'source': foodDetail.source,
+          'source': itemSource,
           'detection_confidence': rawItem.detectionConfidence,
         });
       }
@@ -218,17 +222,22 @@ class MealRepositoryImpl implements IMealRepository {
       final uid = await _firestoreDataSource.resolveUserId();
 
       String? exactDate;
-      if (dateFrom != null && dateTo != null) {
-        final fromStr = formatIsoDate(dateFrom);
-        final toStr = formatIsoDate(dateTo);
-        if (fromStr == toStr) {
-          exactDate = fromStr;
-        }
+      final fromStr = dateFrom != null ? formatIsoDate(dateFrom) : null;
+      final toStr = dateTo != null ? formatIsoDate(dateTo) : null;
+      if (fromStr != null && toStr != null && fromStr == toStr) {
+        exactDate = fromStr;
       }
+
+      final safePage = page < 1 ? 1 : page;
+      final safePageSize = pageSize < 1 ? 20 : pageSize;
+      final fetchLimit = safePage * safePageSize;
 
       final rawDocs = await _firestoreDataSource.fetchMeals(
         uid: uid,
         exactDateStr: exactDate,
+        dateFromStr: exactDate == null ? fromStr : null,
+        dateToStr: exactDate == null ? toStr : null,
+        limitCount: fetchLimit,
       );
 
       var meals = rawDocs
@@ -236,14 +245,12 @@ class MealRepositoryImpl implements IMealRepository {
           .toList();
 
       if (exactDate == null) {
-        if (dateFrom != null) {
-          final fromStr = formatIsoDate(dateFrom);
+        if (fromStr != null) {
           meals = meals
               .where((m) => m.consumedDate.compareTo(fromStr) >= 0)
               .toList();
         }
-        if (dateTo != null) {
-          final toStr = formatIsoDate(dateTo);
+        if (toStr != null) {
           meals = meals
               .where((m) => m.consumedDate.compareTo(toStr) <= 0)
               .toList();
@@ -251,11 +258,11 @@ class MealRepositoryImpl implements IMealRepository {
       }
 
       meals.sort((a, b) => b.consumedAt.compareTo(a.consumedAt));
-      final startIndex = (page - 1) * pageSize;
+      final startIndex = (safePage - 1) * safePageSize;
       if (startIndex >= meals.length) {
         return const Success(<MealRecord>[]);
       }
-      return Success(meals.skip(startIndex).take(pageSize).toList());
+      return Success(meals.skip(startIndex).take(safePageSize).toList());
     } catch (e) {
       return Err(
         ErrorMapper.mapException(

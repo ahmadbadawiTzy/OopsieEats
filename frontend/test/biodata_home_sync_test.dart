@@ -15,7 +15,11 @@ import 'package:oopsieeats/features/articles/domain/repositories/article_reposit
 import 'package:oopsieeats/features/articles/domain/usecases/article_usecases.dart';
 import 'package:oopsieeats/features/articles/presentation/providers/article_provider.dart';
 import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
+import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
 import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
+import 'package:oopsieeats/features/profile/data/datasources/remote/profile_firestore_datasource.dart';
+import 'package:oopsieeats/features/profile/data/repositories/profile_repository_impl.dart';
+import 'package:oopsieeats/core/storage/media_storage_gateway.dart';
 import 'package:oopsieeats/features/biodata/domain/entities/user_profile.dart';
 import 'package:oopsieeats/features/biodata/presentation/pages/biodata_screen.dart';
 import 'package:oopsieeats/features/dashboard/data/datasources/remote/dashboard_remote_datasource.dart';
@@ -38,6 +42,10 @@ class MockProfileRepository extends Mock implements IProfileRepository {}
 class MockMealRepository extends Mock implements IMealRepository {}
 class MockArticleRepository extends Mock implements IArticleRepository {}
 class MockSessionStorage extends Mock implements SessionStorage {}
+class MockDashboardRemoteDataSource extends Mock implements DashboardRemoteDataSource {}
+class MockProfileFirestoreDataSource extends Mock implements ProfileFirestoreDataSource {}
+class MockMediaStorageGateway extends Mock implements MediaStorageGateway {}
+class MockAuthRepo extends Mock implements IAuthRepository {}
 
 /// A testable implementation of IDashboardRepository that faithfully mimics
 /// the 15-minute TTL caching behavior and forceRefresh of the production DashboardRepositoryImpl.
@@ -842,6 +850,127 @@ void main() {
         dashboardProvider.dashboard!.target.caloriesKcal,
         equals(expectedLatestTarget.caloriesKcal.toDouble()),
       );
+    });
+
+    test('DashboardRepositoryImpl returns PROFILE_INCOMPLETE instead of hardcoded 2000 kcal when user profile and daily_target are missing', () async {
+      final mockRemote = MockDashboardRemoteDataSource();
+      when(
+        () => mockRemote.fetchDailySnapshot(any(), forceRefresh: any(named: 'forceRefresh')),
+      ).thenAnswer(
+        (_) async => const DashboardRawSnapshot(
+          mealCount: 0,
+          consumedCalories: 0,
+          consumedProtein: 0,
+          consumedCarbs: 0,
+          consumedFat: 0,
+          userData: {'role': 'user', 'is_profile_complete': false},
+        ),
+      );
+
+      final repo = DashboardRepositoryImpl(mockRemote);
+      final result = await repo.getDailyDashboard(DateTime(2026, 12, 19));
+      expect(result.isFailure, isTrue);
+      expect(result.failureOrNull?.code, 'PROFILE_INCOMPLETE');
+    });
+
+    test('AuthProvider.clearProfileCompletion clears isProfileComplete and profile snapshot', () {
+      final auth = AuthProvider(MockAuthRepo());
+      auth.setCurrentUser(
+        User(
+          id: 1,
+          email: 'user@test.com',
+          fullName: 'User Test',
+          role: 'user',
+          isProfileComplete: true,
+        ),
+      );
+      expect(auth.isProfileComplete, isTrue);
+
+      auth.clearProfileCompletion();
+      expect(auth.isProfileComplete, isFalse);
+      expect(auth.currentUser?.isProfileComplete, isFalse);
+    });
+
+    test('ProfileRepositoryImpl omits status field for staff accounts and includes it for consumer accounts', () async {
+      final mockFs = MockProfileFirestoreDataSource();
+      final mockStorage = MockSessionStorage();
+      final mockGateway = MockMediaStorageGateway();
+      when(() => mockFs.requireUid()).thenReturn('uid-1');
+      when(() => mockFs.mergeUserDocument(any(), any())).thenAnswer((_) async {});
+      when(
+        () => mockFs.clearBiodata(any(), nextStatus: any(named: 'nextStatus')),
+      ).thenAnswer((_) async {});
+
+      final repo = ProfileRepositoryImpl(
+        firestoreDataSource: mockFs,
+        sessionStorage: mockStorage,
+        storageGateway: mockGateway,
+      );
+      const profile = UserProfile(
+        age: 25,
+        sex: 'male',
+        weightKg: 70,
+        heightCm: 175,
+        activityLevel: 'moderate',
+        goal: 'maintain_weight',
+      );
+
+      // Staff account: must NOT write `status`
+      when(() => mockStorage.getRole()).thenAnswer((_) async => 'admin');
+      await repo.updateProfile(profile);
+      final staffPayload = verify(
+        () => mockFs.mergeUserDocument('uid-1', captureAny()),
+      ).captured.single as Map<String, dynamic>;
+      expect(staffPayload.containsKey('status'), isFalse);
+
+      await repo.deleteBiodata();
+      verify(() => mockFs.clearBiodata('uid-1', nextStatus: null)).called(1);
+
+      // Consumer account: writes `status`
+      when(() => mockStorage.getRole()).thenAnswer((_) async => 'user');
+      await repo.updateProfile(profile);
+      final userPayload = verify(
+        () => mockFs.mergeUserDocument('uid-1', captureAny()),
+      ).captured.single as Map<String, dynamic>;
+      expect(userPayload['status'], 'active');
+
+      await repo.deleteBiodata();
+      verify(() => mockFs.clearBiodata('uid-1', nextStatus: 'pending_profile'))
+          .called(1);
+    });
+
+    test('MealHistoryProvider.invalidateCache forces fresh fetch on subsequent calendar lookup', () async {
+      final date = DateTime(2026, 12, 19);
+      when(
+        () => mockMealRepo.getMeals(
+          dateFrom: any(named: 'dateFrom'),
+          dateTo: any(named: 'dateTo'),
+          page: any(named: 'page'),
+          pageSize: any(named: 'pageSize'),
+        ),
+      ).thenAnswer((_) async => const Success(<MealRecord>[]));
+
+      await mealHistoryProvider.fetchMealsForDate(date);
+      await mealHistoryProvider.fetchMealsForDate(date);
+      verify(
+        () => mockMealRepo.getMeals(
+          dateFrom: any(named: 'dateFrom'),
+          dateTo: any(named: 'dateTo'),
+          page: any(named: 'page'),
+          pageSize: any(named: 'pageSize'),
+        ),
+      ).called(1);
+
+      mealHistoryProvider.invalidateCache();
+      await mealHistoryProvider.fetchMealsForDate(date);
+      verify(
+        () => mockMealRepo.getMeals(
+          dateFrom: any(named: 'dateFrom'),
+          dateTo: any(named: 'dateTo'),
+          page: any(named: 'page'),
+          pageSize: any(named: 'pageSize'),
+        ),
+      ).called(1);
     });
   });
 }

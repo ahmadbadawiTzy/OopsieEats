@@ -52,7 +52,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _currentTab = tab;
       });
       if (tab == NeoNavTab.home) {
-        context.read<DashboardProvider>().loadDashboard(forceRefresh: true);
+        final dash = context.read<DashboardProvider>();
+        dash.loadDashboard(forceRefresh: true);
+        dash.loadMealsForSelectedDate();
       }
     }
   }
@@ -71,7 +73,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           setState(() {
             _currentTab = NeoNavTab.home;
           });
-          context.read<DashboardProvider>().loadDashboard(forceRefresh: true);
+          final dash = context.read<DashboardProvider>();
+          dash.loadDashboard(forceRefresh: true);
+          dash.loadMealsForSelectedDate();
         }
       },
       child: Scaffold(
@@ -228,16 +232,10 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
 
     try {
       final dash = context.read<DashboardProvider>();
-      List<MealRecord> meals = await dash.fetchMealsForCalendarDate(date);
-      if (meals.isEmpty) {
-        try {
-          final historyProv = context.read<MealHistoryProvider>();
-          meals = await historyProv.fetchMealsForDate(date);
-        } catch (_) {}
-      }
+      await dash.loadMealsForSelectedDate();
       if (mounted) {
         setState(() {
-          _todayMeals = meals;
+          _todayMeals = dash.selectedDateMeals;
           _isLoadingMeals = false;
         });
       }
@@ -374,7 +372,7 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
                                   <DateTime, List<NeoCalendarActivityItem>>{};
                               final selectedNorm =
                                   normalizeLocalDate(dash.selectedDate);
-                              final todayItems = _todayMeals
+                              final todayItems = dash.selectedDateMeals
                                   .map(NeoCalendarActivityItem.fromMealRecord)
                                   .toList()
                                 ..sort((a, b) => a.sortKey.compareTo(b.sortKey));
@@ -517,8 +515,10 @@ class _DashboardHomeViewState extends State<DashboardHomeView>
 
                     // D. Makanan Terakhir: Today's Intake Section
                     TodaysIntakeSection(
-                      meals: _todayMeals,
-                      isLoading: _isLoadingMeals,
+                      meals: dash.selectedDateMeals.isNotEmpty || !_isLoadingMeals
+                          ? dash.selectedDateMeals
+                          : _todayMeals,
+                      isLoading: _isLoadingMeals || dash.isLoadingMeals,
                       errorMessage: _mealsError,
                       onRetry: () => _loadTodayMeals(dash.selectedDate),
                       onScanPressed: () {

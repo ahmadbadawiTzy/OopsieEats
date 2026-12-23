@@ -1,4 +1,5 @@
 import 'package:oopsieeats/core/errors/error_mapper.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
 import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/utils/date_utils.dart';
 import 'package:oopsieeats/features/biodata/data/models/user_profile_model.dart';
@@ -29,38 +30,58 @@ class DashboardRepositoryImpl implements IDashboardRepository {
         forceRefresh: forceRefresh,
       );
 
-      double targetCalories = 2000.0;
-      double targetProtein = 50.0;
-      double targetCarbs = 250.0;
-      double targetFat = 65.0;
-
       final userData = snapshot.userData;
-      if (userData != null) {
-        if (userData['profile'] is Map) {
-          final profile = UserProfileModel.fromJson(
-            Map<String, dynamic>.from(userData['profile'] as Map),
-          ).toEntity();
-          final calculated = NutritionCalculator.calculateDailyTarget(
-            age: profile.calculatedAge,
-            sex: profile.sex,
-            weightKg: profile.weightKg,
-            heightCm: profile.heightCm,
-            activityLevel: profile.activityLevel,
-            goal: profile.goal,
+      if (userData == null ||
+          (userData['profile'] is! Map && userData['daily_target'] is! Map)) {
+        return const Err(
+          ValidationFailure(
+            code: 'PROFILE_INCOMPLETE',
+            message:
+                'Profil Anda belum lengkap. Silakan lengkapi biodata terlebih dahulu.',
+          ),
+        );
+      }
+
+      late final double targetCalories;
+      late final double targetProtein;
+      late final double targetCarbs;
+      late final double targetFat;
+
+      if (userData['profile'] is Map) {
+        final profile = UserProfileModel.fromJson(
+          Map<String, dynamic>.from(userData['profile'] as Map),
+        ).toEntity();
+        final calculated = NutritionCalculator.calculateDailyTarget(
+          age: profile.calculatedAge,
+          sex: profile.sex,
+          weightKg: profile.weightKg,
+          heightCm: profile.heightCm,
+          activityLevel: profile.activityLevel,
+          goal: profile.goal,
+        );
+        targetCalories = calculated.caloriesKcal.toDouble();
+        targetProtein = calculated.proteinG;
+        targetCarbs = calculated.carbsG;
+        targetFat = calculated.fatG;
+      } else {
+        final dt = Map<String, dynamic>.from(userData['daily_target'] as Map);
+        final cal = (dt['calories_kcal'] as num?)?.toDouble();
+        final pro = (dt['protein_g'] as num?)?.toDouble();
+        final carb = (dt['carbs_g'] as num?)?.toDouble();
+        final fat = (dt['fat_g'] as num?)?.toDouble();
+        if (cal == null || pro == null || carb == null || fat == null) {
+          return const Err(
+            ValidationFailure(
+              code: 'PROFILE_INCOMPLETE',
+              message:
+                  'Target nutrisi harian belum lengkap. Silakan lengkapi biodata terlebih dahulu.',
+            ),
           );
-          targetCalories = calculated.caloriesKcal.toDouble();
-          targetProtein = calculated.proteinG;
-          targetCarbs = calculated.carbsG;
-          targetFat = calculated.fatG;
-        } else if (userData['daily_target'] is Map) {
-          final dt = Map<String, dynamic>.from(userData['daily_target'] as Map);
-          targetCalories =
-              (dt['calories_kcal'] as num?)?.toDouble() ?? targetCalories;
-          targetProtein =
-              (dt['protein_g'] as num?)?.toDouble() ?? targetProtein;
-          targetCarbs = (dt['carbs_g'] as num?)?.toDouble() ?? targetCarbs;
-          targetFat = (dt['fat_g'] as num?)?.toDouble() ?? targetFat;
         }
+        targetCalories = cal;
+        targetProtein = pro;
+        targetCarbs = carb;
+        targetFat = fat;
       }
 
       return Success(

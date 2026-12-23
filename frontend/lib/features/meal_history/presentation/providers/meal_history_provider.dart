@@ -145,6 +145,11 @@ class MealHistoryProvider extends ChangeNotifier {
     );
   }
 
+  void invalidateCache() {
+    _fetchedDates.clear();
+    _mealsByDate.clear();
+  }
+
   void clearFilter() {
     loadMeals(date: null);
   }

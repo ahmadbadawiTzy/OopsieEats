@@ -1,22 +1,53 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:oopsieeats/core/errors/exceptions.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
 import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
+import 'package:oopsieeats/core/storage/session_storage.dart';
 import 'package:oopsieeats/core/theme.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/local/auth_local_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/datasources/remote/firebase_auth_remote_datasource.dart';
+import 'package:oopsieeats/features/authentication/data/repositories/auth_repository_impl.dart';
 import 'package:oopsieeats/features/authentication/domain/entities/user_entity.dart';
 import 'package:oopsieeats/features/authentication/domain/repositories/auth_repository_contract.dart';
+import 'package:oopsieeats/features/authentication/domain/usecases/auth_usecases.dart';
 import 'package:oopsieeats/features/authentication/presentation/providers/auth_provider.dart';
 import 'package:oopsieeats/features/authentication/presentation/pages/login_screen.dart';
 import 'package:oopsieeats/features/splash/presentation/pages/splash_screen.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 import 'package:oopsieeats/infrastructure/local/secure_session_storage.dart';
 import 'package:provider/provider.dart';
 
 class _MockSecureStorage extends Mock implements FlutterSecureStorage {}
 
 class _MockAuthRepository extends Mock implements IAuthRepository {}
+
+class _MockSessionStorage extends Mock implements SessionStorage {}
+
+class _MockFirebaseAuth extends Mock implements fb.FirebaseAuth {}
+
+class _MockFirebaseFirestore extends Mock implements FirebaseFirestore {}
+
+class _MockUserCredential extends Mock implements fb.UserCredential {}
+
+class _MockFbUser extends Mock implements fb.User {}
+
+// ignore: subtype_of_sealed_class
+class _MockCollectionReference extends Mock
+    implements CollectionReference<Map<String, dynamic>> {}
+
+// ignore: subtype_of_sealed_class
+class _MockDocumentReference extends Mock
+    implements DocumentReference<Map<String, dynamic>> {}
+
+// ignore: subtype_of_sealed_class
+class _MockDocumentSnapshot extends Mock
+    implements DocumentSnapshot<Map<String, dynamic>> {}
 
 void main() {
   group('Conventional Auth — Legacy Biometric Migration Safety', () {
@@ -310,6 +341,229 @@ void main() {
 
       await tester.pumpAndSettle();
       expect(find.text('COMPLETE_PROFILE'), findsOneWidget);
+    });
+  });
+
+  group('Conventional Auth — Regression Fixes', () {
+    test('RegisterUserUseCase rejects passwords shorter than 8 characters without calling repository', () async {
+      final mockRepo = _MockAuthRepository();
+      final useCase = RegisterUserUseCase(mockRepo);
+
+      for (final shortPassword in ['123456', '1234567']) {
+        final result = await useCase(
+          email: 'user@example.com',
+          password: shortPassword,
+          fullName: 'Budi',
+        );
+
+        expect(result.isFailure, isTrue);
+        expect(result.failureOrNull, isA<ValidationFailure>());
+        expect(
+          result.failureOrNull?.userMessage,
+          'Kata sandi minimal 8 karakter.',
+        );
+      }
+
+      verifyNever(
+        () => mockRepo.register(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+          fullName: any(named: 'fullName'),
+        ),
+      );
+      verifyNever(
+        () => mockRepo.login(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      );
+    });
+
+    test('RegisterUserUseCase does not call login again after successful register', () async {
+      final mockRepo = _MockAuthRepository();
+      final useCase = RegisterUserUseCase(mockRepo);
+      final registeredUser = User(
+        id: 7,
+        email: 'user@example.com',
+        fullName: 'Budi',
+        role: 'user',
+        isProfileComplete: false,
+      );
+
+      when(
+        () => mockRepo.register(
+          email: 'user@example.com',
+          password: 'Password1',
+          fullName: 'Budi',
+        ),
+      ).thenAnswer((_) async => Success(registeredUser));
+
+      final result = await useCase(
+        email: '  user@example.com  ',
+        password: 'Password1',
+        fullName: '  Budi  ',
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(result.dataOrNull, registeredUser);
+      verify(
+        () => mockRepo.register(
+          email: 'user@example.com',
+          password: 'Password1',
+          fullName: 'Budi',
+        ),
+      ).called(1);
+      verifyNever(
+        () => mockRepo.login(
+          email: any(named: 'email'),
+          password: any(named: 'password'),
+        ),
+      );
+    });
+
+    test('AuthRepositoryImpl.register rolls back created Firebase Auth user when Firestore write fails', () async {
+      final mockAuth = _MockFirebaseAuth();
+      final mockFirestore = _MockFirebaseFirestore();
+      final mockSession = _MockSessionStorage();
+      final mockCred = _MockUserCredential();
+      final mockUser = _MockFbUser();
+      final mockCollection = _MockCollectionReference();
+      final mockDocRef = _MockDocumentReference();
+
+      when(() => mockCred.user).thenReturn(mockUser);
+      when(() => mockUser.uid).thenReturn('new_uid_123');
+      when(() => mockUser.updateDisplayName('Budi')).thenAnswer((_) async {});
+      when(() => mockUser.delete()).thenAnswer((_) async {});
+      when(
+        () => mockAuth.createUserWithEmailAndPassword(
+          email: 'budi@example.com',
+          password: 'Password1',
+        ),
+      ).thenAnswer((_) async => mockCred);
+      when(() => mockFirestore.collection('users')).thenReturn(mockCollection);
+      when(() => mockCollection.doc('new_uid_123')).thenReturn(mockDocRef);
+      when(() => mockDocRef.set(any())).thenThrow(Exception('network down'));
+
+      final repo = AuthRepositoryImpl(
+        remoteDataSource: FirebaseAuthRemoteDataSource(
+          firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+        ),
+        localDataSource: AuthLocalDataSource(mockSession),
+      );
+
+      final result = await repo.register(
+        email: 'budi@example.com',
+        password: 'Password1',
+        fullName: 'Budi',
+      );
+
+      expect(result.isFailure, isTrue);
+      verify(() => mockUser.delete()).called(1);
+      verifyNever(() => mockAuth.signOut());
+      verifyNever(() => mockSession.saveToken(any()));
+      verifyNever(
+        () => mockSession.saveUserSession(
+          role: any(named: 'role'),
+          name: any(named: 'name'),
+          email: any(named: 'email'),
+        ),
+      );
+    });
+
+    test('AuthRepositoryImpl.register falls back to signOut when rollback user deletion also fails', () async {
+      final mockAuth = _MockFirebaseAuth();
+      final mockFirestore = _MockFirebaseFirestore();
+      final mockSession = _MockSessionStorage();
+      final mockCred = _MockUserCredential();
+      final mockUser = _MockFbUser();
+      final mockCollection = _MockCollectionReference();
+      final mockDocRef = _MockDocumentReference();
+
+      when(() => mockCred.user).thenReturn(mockUser);
+      when(() => mockUser.uid).thenReturn('new_uid_456');
+      when(() => mockUser.updateDisplayName('Siti')).thenAnswer((_) async {});
+      when(() => mockUser.delete()).thenThrow(Exception('delete failed'));
+      when(() => mockAuth.signOut()).thenAnswer((_) async {});
+      when(
+        () => mockAuth.createUserWithEmailAndPassword(
+          email: 'siti@example.com',
+          password: 'Password1',
+        ),
+      ).thenAnswer((_) async => mockCred);
+      when(() => mockFirestore.collection('users')).thenReturn(mockCollection);
+      when(() => mockCollection.doc('new_uid_456')).thenReturn(mockDocRef);
+      when(() => mockDocRef.set(any())).thenThrow(Exception('firestore error'));
+
+      final repo = AuthRepositoryImpl(
+        remoteDataSource: FirebaseAuthRemoteDataSource(
+          firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+        ),
+        localDataSource: AuthLocalDataSource(mockSession),
+      );
+
+      final result = await repo.register(
+        email: 'siti@example.com',
+        password: 'Password1',
+        fullName: 'Siti',
+      );
+
+      expect(result.isFailure, isTrue);
+      verify(() => mockUser.delete()).called(1);
+      verify(() => mockAuth.signOut()).called(1);
+      verifyNever(() => mockSession.saveToken(any()));
+    });
+
+    test('AuthProvider.checkAuthStatus synchronizes isProfileComplete from Firestore snapshot on startup', () async {
+      final mockAuth = _MockFirebaseAuth();
+      final mockFirestore = _MockFirebaseFirestore();
+      final mockSession = _MockSessionStorage();
+      final mockUser = _MockFbUser();
+      final mockCollection = _MockCollectionReference();
+      final mockDocRef = _MockDocumentReference();
+      final mockSnapshot = _MockDocumentSnapshot();
+
+      when(() => mockAuth.currentUser).thenReturn(mockUser);
+      when(() => mockUser.uid).thenReturn('active_uid_789');
+      when(() => mockUser.email).thenReturn('active@example.com');
+      when(() => mockUser.displayName).thenReturn('Active User');
+      when(() => mockSession.clearLegacyBiometricData())
+          .thenAnswer((_) async {});
+      when(
+        () => mockSession.saveUserSession(
+          role: any(named: 'role'),
+          name: any(named: 'name'),
+          email: any(named: 'email'),
+        ),
+      ).thenAnswer((_) async {});
+      when(() => mockSession.getUserName())
+          .thenAnswer((_) async => 'Active User');
+      when(() => mockSession.getUserEmail())
+          .thenAnswer((_) async => 'active@example.com');
+      when(() => mockFirestore.collection('users')).thenReturn(mockCollection);
+      when(() => mockCollection.doc('active_uid_789')).thenReturn(mockDocRef);
+      when(() => mockDocRef.get()).thenAnswer((_) async => mockSnapshot);
+      when(() => mockSnapshot.exists).thenReturn(true);
+      when(() => mockSnapshot.data()).thenReturn({
+        'role': 'user',
+        'full_name': 'Active User',
+        'is_active': true,
+        'status': 'active',
+        'is_profile_complete': true,
+      });
+
+      final repo = AuthRepositoryImpl(
+        remoteDataSource: FirebaseAuthRemoteDataSource(
+          firebase: FirebaseService(auth: mockAuth, firestore: mockFirestore),
+        ),
+        localDataSource: AuthLocalDataSource(mockSession),
+      );
+      final authProvider = AuthProvider(repo);
+
+      await authProvider.checkAuthStatus();
+
+      expect(authProvider.isAuthenticated, isTrue);
+      expect(authProvider.isProfileComplete, isTrue);
+      expect(authProvider.role, 'user');
     });
   });
 }

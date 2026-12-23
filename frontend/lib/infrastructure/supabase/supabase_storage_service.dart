@@ -272,19 +272,37 @@ class SupabaseStorageService implements MediaStorageGateway {
 
     // 2. Generate unique, collision-resistant path under user-isolated directory
     final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final objectPath = '$userId/$mealId/food_$timestamp.jpg';
+    var objectPath = '$userId/$mealId/food_$timestamp.jpg';
 
-    // 3. Upload binary to private bucket
-    await sb.storage
-        .from(_bucket)
-        .uploadBinary(
-          objectPath,
-          compressed.bytes,
-          fileOptions: const FileOptions(
-            contentType: 'image/jpeg',
-            upsert: true,
-          ),
-        );
+    // 3. Upload binary via authenticated Edge Function when configured, else direct storage client
+    if (canUseAccountEdgeFunction) {
+      final res = await _invokeAccountService(
+        sb,
+        {
+          'action': 'upload-food-image',
+          'mealId': mealId,
+          'mimeType': 'image/jpeg',
+          'base64Data': base64Encode(compressed.bytes),
+        },
+        timeout: const Duration(seconds: 25),
+      );
+      final serverPath = res['path'] as String?;
+      if (serverPath == null || serverPath.isEmpty || !isSafePath(serverPath)) {
+        throw StateError('Path foto makanan tidak valid dari server.');
+      }
+      objectPath = serverPath;
+    } else {
+      await sb.storage
+          .from(_bucket)
+          .uploadBinary(
+            objectPath,
+            compressed.bytes,
+            fileOptions: const FileOptions(
+              contentType: 'image/jpeg',
+              upsert: true,
+            ),
+          );
+    }
 
     return MealImageMetadata(
       provider: 'supabase',
@@ -374,11 +392,14 @@ class SupabaseStorageService implements MediaStorageGateway {
     final stopwatch = Stopwatch()..start();
     try {
       final String signedUrl;
-      if (path.contains('/profile/') && canUseAccountEdgeFunction) {
+      if (canUseAccountEdgeFunction) {
+        final action = path.contains('/profile/')
+            ? 'sign-profile-photo'
+            : 'sign-food-image';
         final res = await _invokeAccountService(
           sb,
           {
-            'action': 'sign-profile-photo',
+            'action': action,
             'storagePath': path,
             'expiresInSeconds': effectiveExpiresIn.inSeconds,
           },
@@ -441,7 +462,18 @@ class SupabaseStorageService implements MediaStorageGateway {
     if (sb == null) return;
 
     try {
-      await sb.storage.from(_bucket).remove([path]);
+      if (canUseAccountEdgeFunction) {
+        await _invokeAccountService(
+          sb,
+          {
+            'action': 'delete-food-image',
+            'storagePath': path,
+          },
+          timeout: const Duration(seconds: 10),
+        );
+      } else {
+        await sb.storage.from(_bucket).remove([path]);
+      }
     } catch (e) {
       if (kDebugMode) {
         debugPrint(

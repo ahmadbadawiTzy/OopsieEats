@@ -24,6 +24,7 @@ abstract interface class IAuthRepository {
 
   Future<Result<bool>> isLoggedIn();
   Future<String?> getRole();
+  bool? get isProfileCompleteSnapshot;
   Future<String?> getUserName();
   Future<String?> getUserEmail();
 

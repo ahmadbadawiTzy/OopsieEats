@@ -10,12 +10,16 @@ import 'package:oopsieeats/features/authentication/domain/repositories/auth_repo
 class AuthRepositoryImpl implements IAuthRepository {
   final FirebaseAuthRemoteDataSource _remoteDataSource;
   final AuthLocalDataSource _localDataSource;
+  bool? _lastKnownProfileComplete;
 
-  const AuthRepositoryImpl({
+  AuthRepositoryImpl({
     required FirebaseAuthRemoteDataSource remoteDataSource,
     required AuthLocalDataSource localDataSource,
   }) : _remoteDataSource = remoteDataSource,
        _localDataSource = localDataSource;
+
+  @override
+  bool? get isProfileCompleteSnapshot => _lastKnownProfileComplete;
 
   @override
   Future<Result<User>> register({
@@ -35,6 +39,7 @@ class AuthRepositoryImpl implements IAuthRepository {
         name: result.user.fullName,
         email: result.user.email,
       );
+      _lastKnownProfileComplete = result.user.isProfileComplete;
       return Success(result.user);
     } catch (e) {
       return Err(
@@ -64,6 +69,7 @@ class AuthRepositoryImpl implements IAuthRepository {
         name: result.user.fullName,
         email: result.user.email,
       );
+      _lastKnownProfileComplete = result.user.isProfileComplete;
       return Success(result.user);
     } catch (e) {
       return Err(
@@ -88,6 +94,7 @@ class AuthRepositoryImpl implements IAuthRepository {
         name: result.user.fullName,
         email: result.user.email,
       );
+      _lastKnownProfileComplete = result.user.isProfileComplete;
       return Success(result.user);
     } catch (e) {
       return Err(
@@ -104,6 +111,7 @@ class AuthRepositoryImpl implements IAuthRepository {
     try {
       await _remoteDataSource.signOut();
     } finally {
+      _lastKnownProfileComplete = null;
       await _localDataSource.clearLegacyBiometricData();
       await _localDataSource.clearSession();
     }
@@ -147,6 +155,7 @@ class AuthRepositoryImpl implements IAuthRepository {
     try {
       final snapshot = await _remoteDataSource.fetchServerRoleSnapshot();
       if (snapshot.isDeactivated) {
+        _lastKnownProfileComplete = null;
         await _localDataSource.clearLegacyBiometricData();
         await _localDataSource.clearSession();
         throw AuthException(
@@ -155,6 +164,7 @@ class AuthRepositoryImpl implements IAuthRepository {
           message: 'Akun Anda telah dinonaktifkan oleh administrator.',
         );
       }
+      _lastKnownProfileComplete = snapshot.isProfileComplete;
       if (snapshot.role != null && snapshot.role!.isNotEmpty) {
         await _localDataSource.saveUserSession(
           role: snapshot.role!,

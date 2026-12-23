@@ -123,10 +123,27 @@ class ProfileRepositoryImpl implements IProfileRepository {
     }
   }
 
+  /// Checks whether the signed-in user is a consumer account (`role == 'user'`).
+  /// Firestore rules forbid non-consumer staff accounts from modifying their own `status` field.
+  Future<bool> _isConsumerAccount(String uid) async {
+    String? role;
+    try {
+      role = await _sessionStorage.getRole();
+    } catch (_) {}
+    if (role == null || role.trim().isEmpty) {
+      try {
+        final data = await _firestoreDataSource.fetchUserDocument(uid);
+        role = data?['role'] as String?;
+      } catch (_) {}
+    }
+    return (role ?? 'user').toLowerCase().trim() == 'user';
+  }
+
   @override
   Future<Result<UserProfile>> updateProfile(UserProfile profile) async {
     try {
       final uid = _firestoreDataSource.requireUid();
+      final isConsumer = await _isConsumerAccount(uid);
       final target = NutritionCalculator.calculateDailyTarget(
         age: profile.calculatedAge,
         sex: profile.sex,
@@ -148,7 +165,7 @@ class ProfileRepositoryImpl implements IProfileRepository {
       await _firestoreDataSource.mergeUserDocument(uid, {
         'profile': UserProfileModel.fromEntity(profile).toJson(),
         'daily_target': targetMap,
-        'status': AccountStatus.active.value,
+        if (isConsumer) 'status': AccountStatus.active.value,
         'is_profile_complete': true,
         'updated_at': DateTime.now().toIso8601String(),
       });
@@ -461,9 +478,10 @@ class ProfileRepositoryImpl implements IProfileRepository {
   Future<Result<void>> deleteBiodata() async {
     try {
       final uid = _firestoreDataSource.requireUid();
+      final isConsumer = await _isConsumerAccount(uid);
       await _firestoreDataSource.clearBiodata(
         uid,
-        nextStatus: AccountStatus.pendingProfile.value,
+        nextStatus: isConsumer ? AccountStatus.pendingProfile.value : null,
       );
       return const Success(null);
     } catch (e) {
@@ -483,6 +501,7 @@ class ProfileRepositoryImpl implements IProfileRepository {
   }) async {
     try {
       final uid = _firestoreDataSource.requireUid();
+      final isConsumer = await _isConsumerAccount(uid);
       final target = NutritionCalculator.calculateDailyTarget(
         age: profile.calculatedAge,
         sex: profile.sex,
@@ -505,7 +524,7 @@ class ProfileRepositoryImpl implements IProfileRepository {
         'full_name': fullName.trim(),
         'profile': UserProfileModel.fromEntity(profile).toJson(),
         'daily_target': targetMap,
-        'status': AccountStatus.active.value,
+        if (isConsumer) 'status': AccountStatus.active.value,
         'is_profile_complete': true,
         'updated_at': DateTime.now().toIso8601String(),
       });

@@ -78,15 +78,22 @@ class ArticleFirestoreDataSource {
       return data;
     }
 
-    final doc = await db.collection('cms_articles').doc(slug).get();
-    if (doc.exists &&
-        doc.data() != null &&
-        doc.data()!['status'] == 'published') {
-      final data = Map<String, dynamic>.from(doc.data()!);
-      if (!data.containsKey('id')) {
-        data['id'] = int.tryParse(doc.id) ?? doc.id.hashCode.abs();
+    try {
+      final doc = await db.collection('cms_articles').doc(slug).get();
+      if (doc.exists &&
+          doc.data() != null &&
+          doc.data()!['status'] == 'published') {
+        final data = Map<String, dynamic>.from(doc.data()!);
+        if (!data.containsKey('id')) {
+          data['id'] = int.tryParse(doc.id) ?? doc.id.hashCode.abs();
+        }
+        return data;
       }
-      return data;
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied' || e.code == 'not-found') {
+        return null;
+      }
+      rethrow;
     }
 
     return null;

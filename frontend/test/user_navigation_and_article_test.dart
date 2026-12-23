@@ -1,14 +1,19 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
+import 'package:oopsieeats/core/failures/failure.dart';
 import 'package:oopsieeats/core/result/result.dart';
 import 'package:oopsieeats/core/routes.dart';
 import 'package:oopsieeats/core/theme.dart';
 import 'package:oopsieeats/features/account_deletion/domain/repositories/account_deletion_repository_contract.dart';
 import 'package:oopsieeats/features/account_deletion/presentation/pages/delete_account_screen.dart';
+import 'package:oopsieeats/features/articles/data/datasources/remote/article_firestore_datasource.dart';
+import 'package:oopsieeats/features/articles/data/repositories/article_repository_impl.dart';
 import 'package:oopsieeats/features/articles/domain/entities/article_entities.dart';
+import 'package:oopsieeats/infrastructure/firebase/firebase_service.dart';
 import 'package:oopsieeats/features/articles/domain/repositories/article_repository_contract.dart';
 import 'package:oopsieeats/features/articles/domain/usecases/article_usecases.dart';
 import 'package:oopsieeats/features/articles/presentation/pages/article_detail_screen.dart';
@@ -47,6 +52,25 @@ class MockProfileRepository extends Mock implements IProfileRepository {}
 class MockArticleRepository extends Mock implements IArticleRepository {}
 
 class MockMealRepository extends Mock implements IMealRepository {}
+
+class _MockFirebaseService extends Mock implements FirebaseService {}
+
+class _MockFirebaseFirestore extends Mock implements FirebaseFirestore {}
+
+// ignore: subtype_of_sealed_class
+class _MockArticleCollection extends Mock
+    implements CollectionReference<Map<String, dynamic>> {}
+
+// ignore: subtype_of_sealed_class
+class _MockArticleQuery extends Mock
+    implements Query<Map<String, dynamic>> {}
+
+class _MockArticleQuerySnapshot extends Mock
+    implements QuerySnapshot<Map<String, dynamic>> {}
+
+// ignore: subtype_of_sealed_class
+class _MockArticleDocRef extends Mock
+    implements DocumentReference<Map<String, dynamic>> {}
 
 void main() {
   setUpAll(() async {
@@ -615,6 +639,52 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Tampilkan Semua Artikel'), findsOneWidget);
+      },
+    );
+
+    test(
+      'ArticleFirestoreDataSource returns null and repo returns ARTICLE_NOT_FOUND when fallback doc get throws permission-denied (#12)',
+      () async {
+        final mockFirebase = _MockFirebaseService();
+        final mockDb = _MockFirebaseFirestore();
+        final mockCol = _MockArticleCollection();
+        final mockQuery = _MockArticleQuery();
+        final mockQuerySnap = _MockArticleQuerySnapshot();
+        final mockDocRef = _MockArticleDocRef();
+
+        when(() => mockFirebase.firestoreOrNull).thenReturn(mockDb);
+        when(() => mockDb.collection('cms_articles')).thenReturn(mockCol);
+        when(() => mockCol.where('slug', isEqualTo: 'draft-slug'))
+            .thenReturn(mockQuery);
+        when(() => mockQuery.where('status', isEqualTo: 'published'))
+            .thenReturn(mockQuery);
+        when(() => mockQuery.limit(1)).thenReturn(mockQuery);
+        when(() => mockQuery.get()).thenAnswer((_) async => mockQuerySnap);
+        when(() => mockQuerySnap.docs).thenReturn(const []);
+        when(() => mockCol.doc('draft-slug')).thenReturn(mockDocRef);
+        when(() => mockDocRef.get()).thenThrow(
+          FirebaseException(
+            plugin: 'cloud_firestore',
+            code: 'permission-denied',
+            message: 'Missing or insufficient permissions.',
+          ),
+        );
+
+        final ds = ArticleFirestoreDataSource(mockFirebase);
+        final raw = await ds.fetchArticleBySlug('draft-slug');
+        expect(raw, isNull);
+
+        final repo = ArticleRepositoryImpl(ds);
+        final result = await repo.getArticleDetail('draft-slug');
+        expect(result.isFailure, isTrue);
+        expect(
+          result.failureOrNull,
+          isA<NotFoundFailure>().having(
+            (f) => f.code,
+            'code',
+            'ARTICLE_NOT_FOUND',
+          ),
+        );
       },
     );
   });
